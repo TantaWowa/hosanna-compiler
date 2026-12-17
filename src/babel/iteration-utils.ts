@@ -1,0 +1,619 @@
+import { ArrayPattern, BreakStatement, ContinueStatement, DoWhileStatement, ForInStatement, ForOfStatement, ForStatement, Identifier, isArrayPattern, isBlockStatement, isCallExpression, isMemberExpression, isObjectPattern, isVariableDeclaration, Node, ObjectPattern, VariableDeclaration, VariableDeclarator, WhileStatement } from '@babel/types'
+
+import { indentNode } from '../lib/SourceIndentationUtil';
+import { classifyForInRhs, getCachedType, getIteratorTypeForNode, getNullSafeTrueValueChunks } from '../TypeUtils';
+import { chunks, createSourceNode, getSourceNodeAtEndOfBlockStatement, getTempVariableName, HsIndent, HsOutdent } from './BabelUtils';
+import { TranspileState } from './TranspileState';
+import { HSBabelNode, IteratorType } from '../interfaces';
+import { addTranspileDiagnostic } from '../diagnosticUtils';
+import { DiagnosticMessages } from '../DiagnosticMessages';
+import * as ts from 'typescript';
+import { getAllEnums } from './enumMap';
+import { getEmittedLocalNameForNode } from './LocalIdentifierBindings';
+
+export enum LoopType {
+  For,
+  While,
+  Other
+}
+
+function isArrayEntriesCall(node: HSBabelNode, state: TranspileState): boolean {
+  if (!isCallExpression(node) || !isMemberExpression(node.callee) || node.callee.computed) {
+    return false;
+  }
+  if (node.callee.property.type !== 'Identifier' || node.callee.property.name !== 'entries') {
+    return false;
+  }
+  return getIteratorTypeForNode(state, true, node.callee.object as HSBabelNode) === IteratorType.Array;
+}
+
+function getEnumName(node: any, state: TranspileState): string | undefined {
+
+  // Check if this is an identifier that matches an enum name
+  if (node.type === 'Identifier') {
+    const enumName = node.name;
+    const allEnums = getAllEnums();
+    if (allEnums[enumName]) {
+      return enumName;
+    }
+  }
+
+  // Fallback to type checking
+  try {
+    const type = getCachedType(state.file.typeChecker, node);
+    if (type.symbol && (type.symbol.flags & ts.SymbolFlags.Enum)) {
+      return type.symbol.name;
+    }
+  } catch {
+    // If type checking fails, fall back to undefined
+  }
+  return undefined;
+}
+
+export function onEnterForInStatement(node: ForInStatement, state: TranspileState) {
+  const leftDeclarator = (node.left as any)?.declarations[0] as VariableDeclarator;
+  if (leftDeclarator) {
+
+    leftDeclarator.id['isLoopIndexDeclaration'] = true;
+    leftDeclarator['isLoopIndexDeclaration'] = true;
+    if ((leftDeclarator.id as any)?.name) {
+      const binding = state.nodePath.scope.getBinding((leftDeclarator.id as any).name);
+      if (binding) {
+        binding.path['isLoopIndex'] = true;
+        binding['isLoopIndex'] = true;
+        binding['loopNode'] = node;
+
+        //might not need to loop the binding - to save time
+        const allRefs = binding.referencePaths;
+        for (const ref of allRefs) {
+          const refNode = ref.node;
+          if (refNode.type === 'Identifier') {
+            refNode['isLoopIndex'] = true;
+          }
+        }
+      }
+    }
+  }
+}
+
+
+export function onEnterForStatement(node: ForStatement, state: TranspileState) {
+  const init = node.init;
+  //this wont' catch any other types of initializers
+  if (init && init.type === 'VariableDeclaration') {
+    for (const declarator of init.declarations)
+      if (declarator && declarator.id?.type === 'Identifier') {
+        // ✅ Mark the declaration and its ID
+        declarator.id['isLoopIndexDeclaration'] = true;
+        declarator['isLoopIndexDeclaration'] = true;
+
+        if (declarator.id.name) {
+          const binding = state.nodePath.scope.getBinding(declarator.id.name);
+          if (binding) {
+            // ✅ Mark the binding path and the binding itself
+            binding.path['isLoopIndex'] = true;
+            binding['isLoopIndex'] = true;
+            binding['loopNode'] = node;
+
+            // ✅ Mark all reference paths
+            const allRefs = binding.referencePaths;
+            for (const ref of allRefs) {
+              const refNode = ref.node;
+              if (refNode.type === 'Identifier') {
+                refNode['isLoopIndex'] = true;
+              }
+            }
+          }
+        }
+      }
+  }
+}
+
+export function onEnterForOfStatement(node: ForOfStatement, state: TranspileState) {
+  const leftDeclarator = (node.left as any)?.declarations[0] as VariableDeclarator;
+  if (leftDeclarator) {
+
+    leftDeclarator.id['isLoopIndexDeclaration'] = true;
+    leftDeclarator['isLoopIndexDeclaration'] = true;
+    if ((leftDeclarator.id as any)?.name) {
+      const binding = state.nodePath.scope.getBinding((leftDeclarator.id as any).name);
+      if (binding) {
+        binding.path['isLoopIndex'] = true;
+        binding['isLoopIndex'] = true;
+        binding['loopNode'] = node;
+
+        //might not need to loop the binding - to save time
+        const allRefs = binding.referencePaths;
+        for (const ref of allRefs) {
+          const refNode = ref.node;
+          if (refNode.type === 'Identifier') {
+            refNode['isLoopIndex'] = true;
+          }
+        }
+      }
+    }
+  }
+}
+
+
+export function handleDoWhileStatement(node: DoWhileStatement, state: TranspileState) {
+  if ((node as any).hsFlatten) {
+    return createSourceNode(node, '');
+  }
+  node['transpiledLoopType'] = 'while';
+  const testChunks = getNullSafeTrueValueChunks(node.test as any, state);
+  updateBreakStatements(node, LoopType.While);
+  updateContinueStatements(node, LoopType.While, '');
+  const endWhileTarget = getSourceNodeAtEndOfBlockStatement(node.body);
+
+  // For single-statement bodies (not BlockStatement), we need to explicitly indent
+  const bodyChunks = isBlockStatement(node.body)
+    ? chunks(node.body)
+    : indentNode(node.body, chunks(node.body));
+
+  return createSourceNode(node, [
+    indentNode(node, 'while true\n'),
+    HsIndent,
+    bodyChunks,
+    state.newline,
+    createSourceNode(node, [
+      'if not (',
+      ...testChunks,
+      ') then\n',
+      'exit while\n',
+      'end if\n',
+    ]),
+    HsOutdent,
+    indentNode(endWhileTarget, 'end while\n')
+  ]);
+}
+
+export function handleWhileStatement(node: WhileStatement, state: TranspileState) {
+  if ((node as any).hsFlatten) {
+    return createSourceNode(node, '');
+  }
+  updateBreakStatements(node, LoopType.While);
+  updateContinueStatements(node, LoopType.While, '');
+  const testChunks = getNullSafeTrueValueChunks(node.test as any, state);
+
+  // For single-statement bodies (not BlockStatement), we need to explicitly indent
+  const bodyChunks = isBlockStatement(node.body)
+    ? chunks(node.body)
+    : indentNode(node.body, chunks(node.body));
+
+  //if this is a do while loop
+  return createSourceNode(node, [
+    indentNode(node, `while `),
+    HsIndent,
+    ...testChunks,
+    state.newline,
+    bodyChunks,
+    state.newline,
+    HsOutdent,
+    indentNode(node, 'end while'),
+    '\n'
+  ]);
+}
+
+export function handleForStatement(node: ForStatement, state: TranspileState) {
+  const init = chunks(node.init);
+  const test = getNullSafeTrueValueChunks(node.test as any, state);
+
+  const update = chunks(node.update);
+  // For single-statement bodies (not BlockStatement), we need to explicitly indent
+  const bodyChunks = isBlockStatement(node.body)
+    ? chunks(node.body)
+    : indentNode(node.body, chunks(node.body));
+
+  updateBreakStatements(node, LoopType.While);
+  updateContinueStatements(node, LoopType.While, update);
+  const whileLoop = [
+    indentNode(node, `while `),
+    test,
+    state.newline,
+    HsIndent,
+    bodyChunks,
+    state.newline,
+    indentNode(node.update, update),
+    state.newline,
+    HsOutdent,
+    indentNode(node, 'end while'),
+    '\n'
+  ];
+
+  return createSourceNode(node, [
+    init,
+    // A VariableDeclaration init ends with its own newline, but an expression
+    // init (e.g. `for (j = 0; ...)`) does not — without one, the init and the
+    // `while` keyword land on the same line and fail to parse
+    node.init && !isVariableDeclaration(node.init) ? state.newline : '',
+    ...whileLoop
+  ]);
+}
+
+export function handleForInStatement(node: ForInStatement, state: TranspileState) {
+  const left = node.left as VariableDeclaration;
+  const leftDeclarator = left.declarations[0] as VariableDeclarator;
+  const leftIdentifier = leftDeclarator.id as Identifier;
+  const right = node.right;
+
+  // For single-statement bodies (not BlockStatement), we need to explicitly indent
+  const bodyChunks = isBlockStatement(node.body)
+    ? chunks(node.body)
+    : indentNode(node.body, chunks(node.body));
+
+  // Check if iterating over an enum
+  const enumName = getEnumName(right, state);
+  if (enumName) {
+    updateBreakStatements(node, LoopType.For);
+    updateContinueStatements(node, LoopType.For, '');
+    const endForTarget = getSourceNodeAtEndOfBlockStatement(node.body);
+
+    return indentNode(node, [
+      `for each ${getEmittedLocalNameForNode(leftIdentifier, state)} in hs_getEnumKeys("${enumName}")`,
+      state.newline,
+      HsIndent,
+      bodyChunks,
+      state.newline,
+      HsOutdent,
+      indentNode(endForTarget, 'end for'),
+      '\n'
+    ]);
+  }
+
+  let iteratorType = getIteratorTypeForNode(state, true, right as HSBabelNode);
+  const rightTs = (right as HSBabelNode).tsNode;
+  if (iteratorType === IteratorType.Array && rightTs) {
+    const nt = getCachedType(state.file.typeChecker, rightTs as ts.Node);
+    if (nt && (nt.flags & ts.TypeFlags.Any) !== 0) {
+      // `any` is array-like to TypeScript, but JS for-in enumerates keys on objects — use hs_for_in_rhs path.
+      iteratorType = IteratorType.None;
+    }
+    if (nt && (nt.flags & ts.TypeFlags.Unknown) !== 0) {
+      iteratorType = IteratorType.None;
+    }
+  }
+  const endForTarget = getSourceNodeAtEndOfBlockStatement(node.body);
+
+  if (iteratorType === IteratorType.Array) {
+    // Transpile for-in on an array to a for loop with index
+    addTranspileDiagnostic(DiagnosticMessages.forInOnArray(), state);
+    updateBreakStatements(node, LoopType.For);
+    updateContinueStatements(node, LoopType.For, '');
+    const indexName = getTempVariableName();
+
+    return createSourceNode(node, [
+      indentNode(node, `for ${indexName} = 0 to hs_loop_length(`),
+      chunks(right),
+      ') - 1',
+      HsIndent,
+      state.newline,
+      indentNode(leftIdentifier, [chunks(leftIdentifier), ` = hs_toString(${indexName})`]),
+      state.newline,
+      bodyChunks,
+      state.newline,
+      HsOutdent,
+      indentNode(endForTarget, 'end for'),
+      '\n'
+    ]);
+  } else {
+    // `hs_for_in_rhs` returns plain roAssociativeArray unchanged (live iteration),
+    // roSGNode -> getFields() AA, strings -> index list, invalid/other -> {}.
+    const rhsClass = classifyForInRhs(state, right as HSBabelNode, iteratorType);
+    if (rhsClass === 'sgnode') {
+      addTranspileDiagnostic(DiagnosticMessages.forInOverSceneGraphNode(), state, false, (right as HSBabelNode).tsNode);
+    } else if (rhsClass === 'unsupported') {
+      addTranspileDiagnostic(DiagnosticMessages.forInRhsUnsupportedType(), state, false, (right as HSBabelNode).tsNode);
+    }
+    updateBreakStatements(node, LoopType.For);
+    updateContinueStatements(node, LoopType.For, '');
+    return indentNode(node, [
+      `for each ${getEmittedLocalNameForNode(leftIdentifier, state)} in hs_for_in_rhs(`,
+      chunks(right),
+      ')',
+      state.newline,
+      HsIndent,
+      bodyChunks,
+      state.newline,
+      HsOutdent,
+      indentNode(endForTarget, 'end for'),
+      '\n'
+    ]);
+  }
+}
+
+export function handleForOfStatement(node: ForOfStatement, state: TranspileState) {
+  const right = node.right as HSBabelNode;
+  if ((node as any).hsFlatten) {
+    if (!node.await) {
+      const iteratorType = getIteratorTypeForNode(state, true, right);
+      if (iteratorType === IteratorType.None) {
+        addTranspileDiagnostic(DiagnosticMessages.forOfOnNonArray(), state, false);
+      }
+    }
+    return createSourceNode(node, '');
+  }
+  if (node.await) {
+    return createSourceNode(node, '');
+  }
+
+  const left = node.left as VariableDeclaration;
+  const leftDeclarator = left.declarations[0] as VariableDeclarator;
+  const leftIdentifier = leftDeclarator.id as Identifier;
+
+  // For single-statement bodies (not BlockStatement), we need to explicitly indent
+  const bodyChunks = isBlockStatement(node.body)
+    ? chunks(node.body)
+    : indentNode(node.body, chunks(node.body));
+
+  const endForTarget = getSourceNodeAtEndOfBlockStatement(node.body);
+  const iteratorType = getIteratorTypeForNode(state, true, right);
+  const iterableChunks = iteratorType === IteratorType.OtherIterable
+    ? ['hs_iterable_toArray(', chunks(right), ')']
+    : chunks(right);
+  const usesSyntheticArrayEntryPairs = iteratorType === IteratorType.OtherIterable && isArrayEntriesCall(right, state);
+  // console.info('>>> FOR OF DETECTED - TYPE: ' + iteratorType);
+
+  if (iteratorType === IteratorType.Array || iteratorType === IteratorType.OtherIterable) {
+    updateBreakStatements(node, LoopType.For);
+    updateContinueStatements(node, LoopType.For, '');
+    if (isArrayPattern(leftIdentifier)) {
+      //if we are an array call, jus tpull out the items by index
+      if (iteratorType === IteratorType.Array || !usesSyntheticArrayEntryPairs) {
+
+        const tmpVarName = getTempVariableName();
+        const identifierInitializerChunks = (leftIdentifier as ArrayPattern).elements.map((element, index) => [chunks(element), ` = ${tmpVarName}[${index}]`, state.newline]);
+        //get chunks for pulling out the elements of the tmpVarName
+        return indentNode(node, [
+          `for each ${tmpVarName} in `,
+          iterableChunks,
+          state.newline,
+          identifierInitializerChunks,
+          HsIndent,
+          bodyChunks,
+          state.newline,
+          HsOutdent,
+          indentNode(endForTarget, 'end for'),
+          '\n'
+        ]);
+      } else {
+        // Setup temporary index and value variables
+        const tmpIndexVarName = getTempVariableName();
+        const tmpValueVarName = getTempVariableName();
+
+        // Get destructured elements (index, value, and any extra variables)
+        const variableNodes = (leftIdentifier as ArrayPattern).elements.map((el, i) =>
+          el
+            ? indentNode(leftIdentifier, [
+              chunks(el),
+              ` = ${i === 0 ? tmpIndexVarName : i === 1 ? tmpValueVarName : 'invalid'}`,
+              '\n'
+            ])
+            : ''
+        );
+
+        return createSourceNode(node, [
+          indentNode(node, `${tmpIndexVarName} = 0`), // Initialize index
+          state.newline,
+          indentNode(node, `for each ${tmpValueVarName} in `),
+          iterableChunks, // Iterate over array entries
+          state.newline,
+
+          // Assign destructured elements (index, value, and extra variables)
+          ...variableNodes,
+          state.newline,
+
+          HsIndent,
+          bodyChunks, // Process loop body
+          state.newline,
+
+          indentNode(node, `${tmpIndexVarName}++`), // Increment index
+          state.newline,
+
+          HsOutdent,
+          indentNode(node, 'end for'),
+          '\n'
+        ]);
+      }
+    } else if (isObjectPattern(leftIdentifier)) {
+      const tmpVarName = getTempVariableName();
+      const identifierInitializerChunks = (leftIdentifier as ObjectPattern).properties.map((property) => {
+        const key = (property as any).key as Identifier;
+        const value = (property as any).value as Identifier;
+        return [chunks(value), ` = ${tmpVarName}.${key.name}`, state.newline];
+      });
+      return indentNode(node, [
+        `for each ${tmpVarName} in `,
+        iterableChunks,
+        state.newline,
+        identifierInitializerChunks,
+        HsIndent,
+        bodyChunks,
+        state.newline,
+        HsOutdent,
+        indentNode(endForTarget, 'end for'),
+        '\n'
+      ]);
+    } else {
+      // Transpile for-of on an array to a for each loop
+      return indentNode(node, [
+        `for each ${getEmittedLocalNameForNode(leftIdentifier, state)} in `,
+        iterableChunks,
+        state.newline,
+        HsIndent,
+        bodyChunks,
+        state.newline,
+        HsOutdent,
+        indentNode(endForTarget, 'end for'),
+        '\n'
+      ]);
+    }
+  } else if (iteratorType === IteratorType.Map) {
+    // console.debug('Transpiling for-of on a Map');
+    //in this case we need to add .items() to the map call AND assign the key and value to the
+    //left side, which may include = and destructuring assignment
+
+    updateBreakStatements(node, LoopType.For);
+    updateContinueStatements(node, LoopType.For, '');
+    const mapInitializeVariableChunks = [];
+
+    let keyName = '';
+
+    if (isArrayPattern(leftDeclarator.id)) {
+      keyName = getTempVariableName();
+      const [keyIdentifier, valueIdentifier] = (leftDeclarator.id as ArrayPattern).elements;
+
+      if (keyIdentifier) {
+        mapInitializeVariableChunks.push(...chunks(keyIdentifier));
+        mapInitializeVariableChunks.push(` = ${keyName}.key`);
+        mapInitializeVariableChunks.push(state.newline);
+      }
+
+      if (valueIdentifier) {
+        mapInitializeVariableChunks.push(...chunks(valueIdentifier));
+        mapInitializeVariableChunks.push(` = ${keyName}.value`);
+        mapInitializeVariableChunks.push(state.newline);
+      }
+    } else {
+      const leftIdentifier = leftDeclarator.id as Identifier;
+      keyName = getEmittedLocalNameForNode(leftIdentifier, state);
+    }
+
+    return indentNode(node, [
+      `for each ${keyName} in `,
+      chunks(right),
+      '.items?()',
+      state.newline,
+      HsIndent,
+      ...mapInitializeVariableChunks,
+      bodyChunks,
+      state.newline,
+      HsOutdent,
+      indentNode(endForTarget, 'end for'),
+      state.newline,
+    ]);
+  } else if (iteratorType === IteratorType.Set) {
+    // console.debug('Transpiling for-of on a Set');
+    //in this case, we have to add .values() to the set expression before iterating on it.
+
+    updateBreakStatements(node, LoopType.For);
+    updateContinueStatements(node, LoopType.For, '');
+
+    return indentNode(node, [
+      `for each ${getEmittedLocalNameForNode(leftIdentifier, state)} in `,
+      chunks(right),
+      '?.valuesArray?()',
+      state.newline,
+      HsIndent,
+      bodyChunks,
+      state.newline,
+      HsOutdent,
+      indentNode(endForTarget, 'end for'),
+      state.newline,
+    ]);
+  } else {
+    addTranspileDiagnostic(DiagnosticMessages.forOfOnNonArray(), state, false);
+  }
+}
+
+export function updateBreakStatements(node: Node, loopType: LoopType) {
+  for (const sourceNode of node['breakStatements'] ?? []) {
+    //FIXME - this is actually really hard to fix indentation for!
+    sourceNode.chunks = [loopType === LoopType.For ? 'exit for' : 'exit while'];
+  }
+}
+
+export function updateContinueStatements(node: Node, loopType: LoopType, incrementorChunks: any) {
+  for (const sourceNode of node['continueStatements'] ?? []) {
+    sourceNode.chunks = ['\n', indentNode(node, [incrementorChunks ? [incrementorChunks, '\n'] : '', indentNode(node, [loopType === LoopType.For ? 'continue for' : 'continue while'])])];
+  }
+}
+
+export function isNodeLoopStatement(node: Node) {
+  return node.type === 'ForStatement' || node.type === 'WhileStatement' || node.type === 'DoWhileStatement' || node.type === 'ForInStatement' || node.type === 'ForOfStatement';
+}
+
+function findOutermostFinallyBetween(startPath: any, ancestorPath: any): any | undefined {
+  let cur = startPath;
+  let outermost: any | undefined;
+  while (cur && cur !== ancestorPath && cur.parentPath) {
+    const parent = cur.parentPath;
+    if (parent.node.type === 'TryStatement') {
+      const tryNode = parent.node as any;
+      if (tryNode.finalizer && (cur.node === tryNode.block || cur.node === tryNode.handler)) {
+        outermost = tryNode;
+      }
+    }
+    if (
+      parent.node.type === 'ForOfStatement'
+      && (parent.node as any).await
+      && (parent.node as any).hsFlatten
+      && cur.node === (parent.node as any).body
+    ) {
+      outermost = parent.node;
+    }
+    cur = parent;
+  }
+  return outermost;
+}
+
+export function handleContinueStatement(node: ContinueStatement, state: TranspileState) {
+  // Find the closest ancestor that is a loop statement
+  const loopPath = state.nodePath.findParent(parentPath => isNodeLoopStatement(parentPath.node as any));
+
+  if (loopPath) {
+    const ancestorNode = loopPath.node;
+    let continueStatements = ancestorNode['continueStatements'];
+    if (!continueStatements) {
+      continueStatements = [];
+      ancestorNode['continueStatements'] = continueStatements;
+    }
+    // Code is provided later, based on the loop type
+    const continueNode = createSourceNode(node, '');
+    if ((ancestorNode as any).hsFlatten) {
+      const outermostFinally = findOutermostFinallyBetween(state.nodePath, loopPath);
+      if (outermostFinally) {
+        (continueNode as any)._hsOutermostFinally = outermostFinally;
+      }
+    }
+    continueStatements.push(continueNode);
+    return indentNode(node, continueNode);
+  }
+
+  return createSourceNode(node, '');
+}
+export function handleBreakStatement(node: BreakStatement, state: TranspileState) {
+  // Walk up the AST to determine what this break is breaking out of
+  const controlAncestor = state.nodePath.findParent(parentPath => {
+    return parentPath.isLoop() || parentPath.node.type === 'SwitchStatement';
+  });
+
+  if (!controlAncestor) {
+    // No enclosing loop or switch — might be invalid or top-level
+    return createSourceNode(node, '');
+  }
+
+  if (controlAncestor.node.type === 'SwitchStatement') {
+    // Break inside switch — emit nothing
+    return createSourceNode(node, []);
+  }
+
+  // Otherwise, it breaks out of a loop — emit exit statement
+  const loopPath = controlAncestor;
+  const ancestorNode = loopPath.node;
+  let breakStatements = ancestorNode['breakStatements'];
+  if (!breakStatements) {
+    breakStatements = [];
+    ancestorNode['breakStatements'] = breakStatements;
+  }
+
+  const breakNode = createSourceNode(node, '');
+  if ((ancestorNode as any).hsFlatten) {
+    const outermostFinally = findOutermostFinallyBetween(state.nodePath, loopPath);
+    if (outermostFinally) {
+      (breakNode as any)._hsOutermostFinally = outermostFinally;
+    }
+  }
+  breakStatements.push(breakNode);
+  return indentNode(node, breakNode);
+}

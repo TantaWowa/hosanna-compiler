@@ -1,0 +1,18 @@
+{
+  "folders": [
+    {
+      "path": "..",
+      "name": "hosanna-compiler"
+    }
+  ],
+  "settings": {
+    "github-actions.workflows.pinned.workflows": [
+      ".github/workflows/npm-release.yml"
+    ],
+    "eslint.workingDirectories": [
+      {
+        "mode": "auto"
+      }
+    ]
+  }
+}

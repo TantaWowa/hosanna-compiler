@@ -1,0 +1,57 @@
+{
+    "compilerOptions": {
+        "noImplicitAny": false,
+        "target": "es2020",
+        "module": "CommonJS",
+        "sourceMap": true,
+        "declaration": true,
+        "strict": false,
+        "strictNullChecks": false,
+        "experimentalDecorators": true,
+        "preserveConstEnums": true,
+        "downlevelIteration": true,
+        "allowSyntheticDefaultImports": true,
+        "resolveJsonModule": true,
+        "rootDir": "src",
+        "lib": [
+            "es2017",
+            "es2019.array",
+            "dom"
+        ],
+        "outDir": "dist",
+    },
+    "include": [
+        "./src/**/*.ts",
+        "./src/**/*.xml",
+        "./src/*.ts",
+        "./src/globals.d.ts",
+    ],
+    "exclude": [
+        "node_modules",
+        "node_modules/**/*",
+        "**/*.test.ts",
+        "src/**/*.test.ts",
+        "**/*.spec.ts",
+        "src/**/*.spec.ts",
+        "src/**/web/*.*",
+        "**/tests",
+        "src/tests/**/*.ts",
+        "src/brs-tests/*/*.ts",
+        "**/web/*",
+        "**/web/*.*",
+        "**/web/**/*.*",
+        "**/web/**/*",
+        "**/VideoRig.*",
+        "**/hosanna-list/*.*",
+        "**/hosanna-list/**/*.*",
+        "**/LaunchSequence.*", // Excluded from this fixture compilation
+        "**/ComboBox.*", // Excluded from this fixture compilation
+
+    ],
+    "ts-node": {
+        "transpileOnly": true,
+        "compilerOptions": {
+            "lib": [ "es2017", "es2019.array", "dom" ]
+        }
+    }
+}

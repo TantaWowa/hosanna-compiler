@@ -1,0 +1,1038 @@
+{
+  "_comment": "Transpiled BrightScript runtime benchmark baselines keyed by machine hardware fingerprint and feature ID.",
+  "schemaVersion": 1,
+  "baselines": [
+    {
+      "fingerprint": "e1740e3d94d3428d",
+      "label": "Apple M4 Max (16 cores, 64GB)",
+      "cpu": "Apple M4 Max",
+      "cpuCores": 16,
+      "totalMemoryGB": 64,
+      "platform": "darwin",
+      "arch": "arm64",
+      "tolerancePercent": 25,
+      "minDeltaMs": 2,
+      "updatedAt": "2026-12-17T12:07:31.580Z",
+      "gitRef": "v1.44.0",
+      "gitSha": "e1b136b67fe2ec4e0939524231005cd02073b821",
+      "features": {
+        "closures": {
+          "usPerOp": 433.3333,
+          "medianMs": 260,
+          "iterations": 600
+        },
+        "closures:capture-read": {
+          "usPerOp": 233.3333,
+          "medianMs": 140,
+          "iterations": 600
+        },
+        "closures:capture-write": {
+          "usPerOp": 296.6667,
+          "medianMs": 178,
+          "iterations": 600
+        },
+        "closures:factory-escape": {
+          "usPerOp": 291.6667,
+          "medianMs": 175,
+          "iterations": 600
+        },
+        "equality": {
+          "usPerOp": 270,
+          "medianMs": 162,
+          "iterations": 600
+        },
+        "equality:strict-primitive": {
+          "usPerOp": 111.6667,
+          "medianMs": 67,
+          "iterations": 600
+        },
+        "equality:union-nullable": {
+          "usPerOp": 141.6667,
+          "medianMs": 85,
+          "iterations": 600
+        },
+        "equality:union-mixed": {
+          "usPerOp": 123.3333,
+          "medianMs": 74,
+          "iterations": 600
+        },
+        "calls": {
+          "usPerOp": 263.3333,
+          "medianMs": 158,
+          "iterations": 600
+        },
+        "calls:direct-function": {
+          "usPerOp": 245,
+          "medianMs": 147,
+          "iterations": 600
+        },
+        "calls:method-dispatch": {
+          "usPerOp": 200,
+          "medianMs": 120,
+          "iterations": 600
+        },
+        "calls:dynamic-receiver": {
+          "usPerOp": 235,
+          "medianMs": 141,
+          "iterations": 600
+        },
+        "arrays": {
+          "usPerOp": 220,
+          "medianMs": 132,
+          "iterations": 600
+        },
+        "arrays:loops-and-typed-length": {
+          "usPerOp": 78.3333,
+          "medianMs": 47,
+          "iterations": 600
+        },
+        "arrays:spread-and-build": {
+          "usPerOp": 258.3333,
+          "medianMs": 155,
+          "iterations": 600
+        },
+        "arrays:dynamic-length": {
+          "usPerOp": 165,
+          "medianMs": 99,
+          "iterations": 600
+        },
+        "strings": {
+          "usPerOp": 255,
+          "medianMs": 153,
+          "iterations": 600
+        },
+        "strings:concat-and-slice": {
+          "usPerOp": 155,
+          "medianMs": 93,
+          "iterations": 600
+        },
+        "strings:last-index-of": {
+          "usPerOp": 173.3333,
+          "medianMs": 104,
+          "iterations": 600
+        },
+        "strings:spread-and-split": {
+          "usPerOp": 295,
+          "medianMs": 177,
+          "iterations": 600
+        },
+        "objects": {
+          "usPerOp": 233.3333,
+          "medianMs": 140,
+          "iterations": 600
+        },
+        "objects:record-literals": {
+          "usPerOp": 191.6667,
+          "medianMs": 115,
+          "iterations": 600
+        },
+        "objects:spread-merge": {
+          "usPerOp": 171.6667,
+          "medianMs": 103,
+          "iterations": 600
+        },
+        "objects:property-access": {
+          "usPerOp": 368.3333,
+          "medianMs": 221,
+          "iterations": 600
+        },
+        "classes": {
+          "usPerOp": 325,
+          "medianMs": 195,
+          "iterations": 600
+        },
+        "classes:construct-and-fields": {
+          "usPerOp": 293.3333,
+          "medianMs": 176,
+          "iterations": 600
+        },
+        "classes:inheritance-dispatch": {
+          "usPerOp": 180,
+          "medianMs": 108,
+          "iterations": 600
+        },
+        "classes:super-chain": {
+          "usPerOp": 153.3333,
+          "medianMs": 92,
+          "iterations": 600
+        },
+        "operators": {
+          "usPerOp": 510.4167,
+          "medianMs": 245,
+          "iterations": 480
+        },
+        "operators:nullish-coalescing": {
+          "usPerOp": 204.1667,
+          "medianMs": 98,
+          "iterations": 480
+        },
+        "operators:ternary": {
+          "usPerOp": 212.5,
+          "medianMs": 102,
+          "iterations": 480
+        },
+        "operators:logical": {
+          "usPerOp": 316.6667,
+          "medianMs": 152,
+          "iterations": 480
+        },
+        "numeric": {
+          "usPerOp": 387.5,
+          "medianMs": 186,
+          "iterations": 480
+        },
+        "numeric:int-and-math": {
+          "usPerOp": 387.5,
+          "medianMs": 186,
+          "iterations": 480
+        },
+        "numeric:float-and-inc": {
+          "usPerOp": 133.3333,
+          "medianMs": 64,
+          "iterations": 480
+        },
+        "numeric:epoch-arithmetic": {
+          "usPerOp": 329.1667,
+          "medianMs": 158,
+          "iterations": 480
+        },
+        "try-finally": {
+          "usPerOp": 248.6111,
+          "medianMs": 179,
+          "iterations": 720
+        },
+        "try-finally:normal-path": {
+          "usPerOp": 123.6111,
+          "medianMs": 89,
+          "iterations": 720
+        },
+        "try-finally:catch-recovery": {
+          "usPerOp": 186.1111,
+          "medianMs": 134,
+          "iterations": 720
+        },
+        "try-finally:nested": {
+          "usPerOp": 126.3889,
+          "medianMs": 91,
+          "iterations": 720
+        }
+      }
+    },
+    {
+      "fingerprint": "e1740e3d94d3428d",
+      "label": "Apple M4 Max (16 cores, 64GB)",
+      "cpu": "Apple M4 Max",
+      "cpuCores": 16,
+      "totalMemoryGB": 64,
+      "platform": "darwin",
+      "arch": "arm64",
+      "tolerancePercent": 25,
+      "minDeltaMs": 2,
+      "updatedAt": "2026-12-17T12:09:37.310Z",
+      "gitRef": "v1.53.0",
+      "gitSha": "bb1500fb4e3e019e38dc11218a9cc2b18c82f921",
+      "features": {
+        "closures": {
+          "usPerOp": 381.6667,
+          "medianMs": 229,
+          "iterations": 600
+        },
+        "closures:capture-read": {
+          "usPerOp": 236.6667,
+          "medianMs": 142,
+          "iterations": 600
+        },
+        "closures:capture-write": {
+          "usPerOp": 300,
+          "medianMs": 180,
+          "iterations": 600
+        },
+        "closures:factory-escape": {
+          "usPerOp": 300,
+          "medianMs": 180,
+          "iterations": 600
+        },
+        "equality": {
+          "usPerOp": 248.3333,
+          "medianMs": 149,
+          "iterations": 600
+        },
+        "equality:strict-primitive": {
+          "usPerOp": 115,
+          "medianMs": 69,
+          "iterations": 600
+        },
+        "equality:union-nullable": {
+          "usPerOp": 125,
+          "medianMs": 75,
+          "iterations": 600
+        },
+        "equality:union-mixed": {
+          "usPerOp": 106.6667,
+          "medianMs": 64,
+          "iterations": 600
+        },
+        "calls": {
+          "usPerOp": 270,
+          "medianMs": 162,
+          "iterations": 600
+        },
+        "calls:direct-function": {
+          "usPerOp": 261.6667,
+          "medianMs": 157,
+          "iterations": 600
+        },
+        "calls:method-dispatch": {
+          "usPerOp": 211.6667,
+          "medianMs": 127,
+          "iterations": 600
+        },
+        "calls:dynamic-receiver": {
+          "usPerOp": 246.6667,
+          "medianMs": 148,
+          "iterations": 600
+        },
+        "arrays": {
+          "usPerOp": 248.3333,
+          "medianMs": 149,
+          "iterations": 600
+        },
+        "arrays:loops-and-typed-length": {
+          "usPerOp": 80,
+          "medianMs": 48,
+          "iterations": 600
+        },
+        "arrays:spread-and-build": {
+          "usPerOp": 285,
+          "medianMs": 171,
+          "iterations": 600
+        },
+        "arrays:dynamic-length": {
+          "usPerOp": 161.6667,
+          "medianMs": 97,
+          "iterations": 600
+        },
+        "strings": {
+          "usPerOp": 271.6667,
+          "medianMs": 163,
+          "iterations": 600
+        },
+        "strings:concat-and-slice": {
+          "usPerOp": 168.3333,
+          "medianMs": 101,
+          "iterations": 600
+        },
+        "strings:last-index-of": {
+          "usPerOp": 228.3333,
+          "medianMs": 137,
+          "iterations": 600
+        },
+        "strings:spread-and-split": {
+          "usPerOp": 360,
+          "medianMs": 216,
+          "iterations": 600
+        },
+        "objects": {
+          "usPerOp": 246.6667,
+          "medianMs": 148,
+          "iterations": 600
+        },
+        "objects:record-literals": {
+          "usPerOp": 200,
+          "medianMs": 120,
+          "iterations": 600
+        },
+        "objects:spread-merge": {
+          "usPerOp": 176.6667,
+          "medianMs": 106,
+          "iterations": 600
+        },
+        "objects:property-access": {
+          "usPerOp": 383.3333,
+          "medianMs": 230,
+          "iterations": 600
+        },
+        "classes": {
+          "usPerOp": 336.6667,
+          "medianMs": 202,
+          "iterations": 600
+        },
+        "classes:construct-and-fields": {
+          "usPerOp": 315,
+          "medianMs": 189,
+          "iterations": 600
+        },
+        "classes:inheritance-dispatch": {
+          "usPerOp": 190,
+          "medianMs": 114,
+          "iterations": 600
+        },
+        "classes:super-chain": {
+          "usPerOp": 166.6667,
+          "medianMs": 100,
+          "iterations": 600
+        },
+        "operators": {
+          "usPerOp": 479.1667,
+          "medianMs": 230,
+          "iterations": 480
+        },
+        "operators:nullish-coalescing": {
+          "usPerOp": 154.1667,
+          "medianMs": 74,
+          "iterations": 480
+        },
+        "operators:ternary": {
+          "usPerOp": 195.8333,
+          "medianMs": 94,
+          "iterations": 480
+        },
+        "operators:logical": {
+          "usPerOp": 333.3333,
+          "medianMs": 160,
+          "iterations": 480
+        },
+        "numeric": {
+          "usPerOp": 412.5,
+          "medianMs": 198,
+          "iterations": 480
+        },
+        "numeric:int-and-math": {
+          "usPerOp": 397.9167,
+          "medianMs": 191,
+          "iterations": 480
+        },
+        "numeric:float-and-inc": {
+          "usPerOp": 145.8333,
+          "medianMs": 70,
+          "iterations": 480
+        },
+        "numeric:epoch-arithmetic": {
+          "usPerOp": 362.5,
+          "medianMs": 174,
+          "iterations": 480
+        },
+        "try-finally": {
+          "usPerOp": 263.8889,
+          "medianMs": 190,
+          "iterations": 720
+        },
+        "try-finally:normal-path": {
+          "usPerOp": 126.3889,
+          "medianMs": 91,
+          "iterations": 720
+        },
+        "try-finally:catch-recovery": {
+          "usPerOp": 187.5,
+          "medianMs": 135,
+          "iterations": 720
+        },
+        "try-finally:nested": {
+          "usPerOp": 125,
+          "medianMs": 90,
+          "iterations": 720
+        }
+      }
+    },
+    {
+      "fingerprint": "e1740e3d94d3428d",
+      "label": "Apple M4 Max (16 cores, 64GB)",
+      "cpu": "Apple M4 Max",
+      "cpuCores": 16,
+      "totalMemoryGB": 64,
+      "platform": "darwin",
+      "arch": "arm64",
+      "tolerancePercent": 25,
+      "minDeltaMs": 2,
+      "updatedAt": "2026-12-17T12:03:35.618Z",
+      "gitSha": "85e1c7f7fdb3e4af00b7c0a5245950bdef2f0ee4",
+      "features": {
+        "closures": {
+          "usPerOp": 303.3333,
+          "medianMs": 182,
+          "iterations": 600
+        },
+        "closures:capture-read": {
+          "usPerOp": 208.3333,
+          "medianMs": 125,
+          "iterations": 600
+        },
+        "closures:capture-write": {
+          "usPerOp": 261.6667,
+          "medianMs": 157,
+          "iterations": 600
+        },
+        "closures:factory-escape": {
+          "usPerOp": 226.6667,
+          "medianMs": 136,
+          "iterations": 600
+        },
+        "equality": {
+          "usPerOp": 288.3333,
+          "medianMs": 173,
+          "iterations": 600
+        },
+        "equality:strict-primitive": {
+          "usPerOp": 106.6667,
+          "medianMs": 64,
+          "iterations": 600
+        },
+        "equality:union-nullable": {
+          "usPerOp": 131.6667,
+          "medianMs": 79,
+          "iterations": 600
+        },
+        "equality:union-mixed": {
+          "usPerOp": 146.6667,
+          "medianMs": 88,
+          "iterations": 600
+        },
+        "calls": {
+          "usPerOp": 283.3333,
+          "medianMs": 170,
+          "iterations": 600
+        },
+        "calls:direct-function": {
+          "usPerOp": 250,
+          "medianMs": 150,
+          "iterations": 600
+        },
+        "calls:method-dispatch": {
+          "usPerOp": 198.3333,
+          "medianMs": 119,
+          "iterations": 600
+        },
+        "calls:dynamic-receiver": {
+          "usPerOp": 260,
+          "medianMs": 156,
+          "iterations": 600
+        },
+        "arrays": {
+          "usPerOp": 288.3333,
+          "medianMs": 173,
+          "iterations": 600
+        },
+        "arrays:loops-and-typed-length": {
+          "usPerOp": 75,
+          "medianMs": 45,
+          "iterations": 600
+        },
+        "arrays:spread-and-build": {
+          "usPerOp": 290,
+          "medianMs": 174,
+          "iterations": 600
+        },
+        "arrays:dynamic-length": {
+          "usPerOp": 235,
+          "medianMs": 141,
+          "iterations": 600
+        },
+        "strings": {
+          "usPerOp": 305,
+          "medianMs": 183,
+          "iterations": 600
+        },
+        "strings:concat-and-slice": {
+          "usPerOp": 146.6667,
+          "medianMs": 88,
+          "iterations": 600
+        },
+        "strings:last-index-of": {
+          "usPerOp": 190,
+          "medianMs": 114,
+          "iterations": 600
+        },
+        "strings:spread-and-split": {
+          "usPerOp": 341.6667,
+          "medianMs": 205,
+          "iterations": 600
+        },
+        "objects": {
+          "usPerOp": 280,
+          "medianMs": 168,
+          "iterations": 600
+        },
+        "objects:record-literals": {
+          "usPerOp": 246.6667,
+          "medianMs": 148,
+          "iterations": 600
+        },
+        "objects:spread-merge": {
+          "usPerOp": 161.6667,
+          "medianMs": 97,
+          "iterations": 600
+        },
+        "objects:property-access": {
+          "usPerOp": 350,
+          "medianMs": 210,
+          "iterations": 600
+        },
+        "classes": {
+          "usPerOp": 315,
+          "medianMs": 189,
+          "iterations": 600
+        },
+        "classes:construct-and-fields": {
+          "usPerOp": 293.3333,
+          "medianMs": 176,
+          "iterations": 600
+        },
+        "classes:inheritance-dispatch": {
+          "usPerOp": 175,
+          "medianMs": 105,
+          "iterations": 600
+        },
+        "classes:super-chain": {
+          "usPerOp": 146.6667,
+          "medianMs": 88,
+          "iterations": 600
+        },
+        "operators": {
+          "usPerOp": 445.8333,
+          "medianMs": 214,
+          "iterations": 480
+        },
+        "operators:nullish-coalescing": {
+          "usPerOp": 139.5833,
+          "medianMs": 67,
+          "iterations": 480
+        },
+        "operators:ternary": {
+          "usPerOp": 181.25,
+          "medianMs": 87,
+          "iterations": 480
+        },
+        "operators:logical": {
+          "usPerOp": 308.3333,
+          "medianMs": 148,
+          "iterations": 480
+        },
+        "numeric": {
+          "usPerOp": 385.4167,
+          "medianMs": 185,
+          "iterations": 480
+        },
+        "numeric:int-and-math": {
+          "usPerOp": 377.0833,
+          "medianMs": 181,
+          "iterations": 480
+        },
+        "numeric:float-and-inc": {
+          "usPerOp": 131.25,
+          "medianMs": 63,
+          "iterations": 480
+        },
+        "numeric:epoch-arithmetic": {
+          "usPerOp": 320.8333,
+          "medianMs": 154,
+          "iterations": 480
+        },
+        "try-finally": {
+          "usPerOp": 250,
+          "medianMs": 180,
+          "iterations": 720
+        },
+        "try-finally:normal-path": {
+          "usPerOp": 122.2222,
+          "medianMs": 88,
+          "iterations": 720
+        },
+        "try-finally:catch-recovery": {
+          "usPerOp": 184.7222,
+          "medianMs": 133,
+          "iterations": 720
+        },
+        "try-finally:nested": {
+          "usPerOp": 125,
+          "medianMs": 90,
+          "iterations": 720
+        },
+        "async-await": {
+          "usPerOp": 2025,
+          "medianMs": 324,
+          "iterations": 160
+        },
+        "async-await:fast-return": {
+          "usPerOp": 693.75,
+          "medianMs": 111,
+          "iterations": 160
+        },
+        "async-await:sequential-await": {
+          "usPerOp": 1356.25,
+          "medianMs": 217,
+          "iterations": 160
+        },
+        "async-await:try-finally": {
+          "usPerOp": 1068.75,
+          "medianMs": 171,
+          "iterations": 160
+        },
+        "strict-object-equality": {
+          "usPerOp": 378.3333,
+          "medianMs": 227,
+          "iterations": 600
+        },
+        "strict-object-equality:object-ref": {
+          "usPerOp": 238.3333,
+          "medianMs": 143,
+          "iterations": 600
+        },
+        "strict-object-equality:array-ref": {
+          "usPerOp": 105,
+          "medianMs": 63,
+          "iterations": 600
+        },
+        "strict-object-equality:union-mixed": {
+          "usPerOp": 150,
+          "medianMs": 90,
+          "iterations": 600
+        }
+      }
+    },
+    {
+      "fingerprint": "0cd901d4d9e50940",
+      "label": "AMD EPYC 9V74 80-Core Processor (2 cores, 8GB)",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "cpuCores": 2,
+      "totalMemoryGB": 8,
+      "platform": "linux",
+      "arch": "x64",
+      "tolerancePercent": 30,
+      "minDeltaMs": 2,
+      "updatedAt": "2026-12-17T12:53:34.662Z",
+      "gitSha": "c5b634033e8237d957d4be8637401198b6bfc03b",
+      "features": {
+        "closures": {
+          "usPerOp": 495,
+          "medianMs": 297,
+          "iterations": 600
+        },
+        "closures:capture-read": {
+          "usPerOp": 331.6667,
+          "medianMs": 199,
+          "iterations": 600
+        },
+        "closures:capture-write": {
+          "usPerOp": 446.6667,
+          "medianMs": 268,
+          "iterations": 600
+        },
+        "closures:factory-escape": {
+          "usPerOp": 355,
+          "medianMs": 213,
+          "iterations": 600
+        },
+        "equality": {
+          "usPerOp": 458.3333,
+          "medianMs": 275,
+          "iterations": 600
+        },
+        "equality:strict-primitive": {
+          "usPerOp": 173.3333,
+          "medianMs": 104,
+          "iterations": 600
+        },
+        "equality:union-nullable": {
+          "usPerOp": 206.6667,
+          "medianMs": 124,
+          "iterations": 600
+        },
+        "equality:union-mixed": {
+          "usPerOp": 233.3333,
+          "medianMs": 140,
+          "iterations": 600
+        },
+        "calls": {
+          "usPerOp": 455,
+          "medianMs": 273,
+          "iterations": 600
+        },
+        "calls:direct-function": {
+          "usPerOp": 383.3333,
+          "medianMs": 230,
+          "iterations": 600
+        },
+        "calls:method-dispatch": {
+          "usPerOp": 308.3333,
+          "medianMs": 185,
+          "iterations": 600
+        },
+        "calls:dynamic-receiver": {
+          "usPerOp": 410,
+          "medianMs": 246,
+          "iterations": 600
+        },
+        "arrays": {
+          "usPerOp": 450,
+          "medianMs": 270,
+          "iterations": 600
+        },
+        "arrays:loops-and-typed-length": {
+          "usPerOp": 120,
+          "medianMs": 72,
+          "iterations": 600
+        },
+        "arrays:spread-and-build": {
+          "usPerOp": 448.3333,
+          "medianMs": 269,
+          "iterations": 600
+        },
+        "arrays:dynamic-length": {
+          "usPerOp": 363.3333,
+          "medianMs": 218,
+          "iterations": 600
+        },
+        "strings": {
+          "usPerOp": 505,
+          "medianMs": 303,
+          "iterations": 600
+        },
+        "strings:concat-and-slice": {
+          "usPerOp": 240,
+          "medianMs": 144,
+          "iterations": 600
+        },
+        "strings:last-index-of": {
+          "usPerOp": 326.6667,
+          "medianMs": 196,
+          "iterations": 600
+        },
+        "strings:spread-and-split": {
+          "usPerOp": 540,
+          "medianMs": 324,
+          "iterations": 600
+        },
+        "objects": {
+          "usPerOp": 481.6667,
+          "medianMs": 289,
+          "iterations": 600
+        },
+        "objects:record-literals": {
+          "usPerOp": 411.6667,
+          "medianMs": 247,
+          "iterations": 600
+        },
+        "objects:spread-merge": {
+          "usPerOp": 293.3333,
+          "medianMs": 176,
+          "iterations": 600
+        },
+        "objects:property-access": {
+          "usPerOp": 573.3333,
+          "medianMs": 344,
+          "iterations": 600
+        },
+        "classes": {
+          "usPerOp": 530,
+          "medianMs": 318,
+          "iterations": 600
+        },
+        "classes:construct-and-fields": {
+          "usPerOp": 476.6667,
+          "medianMs": 286,
+          "iterations": 600
+        },
+        "classes:inheritance-dispatch": {
+          "usPerOp": 273.3333,
+          "medianMs": 164,
+          "iterations": 600
+        },
+        "classes:super-chain": {
+          "usPerOp": 226.6667,
+          "medianMs": 136,
+          "iterations": 600
+        },
+        "operators": {
+          "usPerOp": 710.4167,
+          "medianMs": 341,
+          "iterations": 480
+        },
+        "operators:nullish-coalescing": {
+          "usPerOp": 220.8333,
+          "medianMs": 106,
+          "iterations": 480
+        },
+        "operators:ternary": {
+          "usPerOp": 295.8333,
+          "medianMs": 142,
+          "iterations": 480
+        },
+        "operators:logical": {
+          "usPerOp": 504.1667,
+          "medianMs": 242,
+          "iterations": 480
+        },
+        "numeric": {
+          "usPerOp": 622.9167,
+          "medianMs": 299,
+          "iterations": 480
+        },
+        "numeric:int-and-math": {
+          "usPerOp": 595.8333,
+          "medianMs": 286,
+          "iterations": 480
+        },
+        "numeric:float-and-inc": {
+          "usPerOp": 208.3333,
+          "medianMs": 100,
+          "iterations": 480
+        },
+        "numeric:epoch-arithmetic": {
+          "usPerOp": 512.5,
+          "medianMs": 246,
+          "iterations": 480
+        },
+        "try-finally": {
+          "usPerOp": 408.3333,
+          "medianMs": 294,
+          "iterations": 720
+        },
+        "try-finally:normal-path": {
+          "usPerOp": 193.0556,
+          "medianMs": 139,
+          "iterations": 720
+        },
+        "try-finally:catch-recovery": {
+          "usPerOp": 298.6111,
+          "medianMs": 215,
+          "iterations": 720
+        },
+        "try-finally:nested": {
+          "usPerOp": 194.4444,
+          "medianMs": 140,
+          "iterations": 720
+        }
+      }
+    },
+    {
+      "fingerprint": "30578db37d73afbc",
+      "label": "AMD EPYC 9V45 96-Core Processor (2 cores, 8GB)",
+      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "cpuCores": 2,
+      "totalMemoryGB": 8,
+      "platform": "linux",
+      "arch": "x64",
+      "tolerancePercent": 30,
+      "minDeltaMs": 2,
+      "updatedAt": "2026-12-17T12:40:00.761Z",
+      "gitSha": "c5b634033e8237d957d4be8637401198b6bfc03b",
+      "features": {
+        "closures": {
+          "usPerOp": 473.3333,
+          "medianMs": 71,
+          "iterations": 150
+        },
+        "equality": {
+          "usPerOp": 400,
+          "medianMs": 60,
+          "iterations": 150
+        },
+        "calls": {
+          "usPerOp": 346.6667,
+          "medianMs": 52,
+          "iterations": 150
+        },
+        "arrays": {
+          "usPerOp": 326.6667,
+          "medianMs": 49,
+          "iterations": 150
+        },
+        "strings": {
+          "usPerOp": 386.6667,
+          "medianMs": 58,
+          "iterations": 150
+        },
+        "objects": {
+          "usPerOp": 366.6667,
+          "medianMs": 55,
+          "iterations": 150
+        },
+        "classes": {
+          "usPerOp": 393.3333,
+          "medianMs": 59,
+          "iterations": 150
+        },
+        "operators": {
+          "usPerOp": 525,
+          "medianMs": 63,
+          "iterations": 120
+        },
+        "numeric": {
+          "usPerOp": 475,
+          "medianMs": 57,
+          "iterations": 120
+        },
+        "try-finally": {
+          "usPerOp": 305.5556,
+          "medianMs": 55,
+          "iterations": 180
+        }
+      }
+    },
+    {
+      "fingerprint": "ab94295f7e0307f7",
+      "label": "Intel(R) Xeon(R) 6975P-C (2 cores, 8GB)",
+      "cpu": "Intel(R) Xeon(R) 6975P-C",
+      "cpuCores": 2,
+      "totalMemoryGB": 8,
+      "platform": "linux",
+      "arch": "x64",
+      "tolerancePercent": 30,
+      "minDeltaMs": 2,
+      "updatedAt": "2026-12-17T13:03:36.740Z",
+      "gitSha": "c5b634033e8237d957d4be8637401198b6bfc03b",
+      "features": {
+        "closures": {
+          "usPerOp": 566.6667,
+          "medianMs": 85,
+          "iterations": 150
+        },
+        "equality": {
+          "usPerOp": 486.6667,
+          "medianMs": 73,
+          "iterations": 150
+        },
+        "calls": {
+          "usPerOp": 426.6667,
+          "medianMs": 64,
+          "iterations": 150
+        },
+        "arrays": {
+          "usPerOp": 413.3333,
+          "medianMs": 62,
+          "iterations": 150
+        },
+        "strings": {
+          "usPerOp": 480,
+          "medianMs": 72,
+          "iterations": 150
+        },
+        "objects": {
+          "usPerOp": 460,
+          "medianMs": 69,
+          "iterations": 150
+        },
+        "classes": {
+          "usPerOp": 493.3333,
+          "medianMs": 74,
+          "iterations": 150
+        },
+        "operators": {
+          "usPerOp": 658.3333,
+          "medianMs": 79,
+          "iterations": 120
+        },
+        "numeric": {
+          "usPerOp": 675,
+          "medianMs": 81,
+          "iterations": 120
+        },
+        "try-finally": {
+          "usPerOp": 377.7778,
+          "medianMs": 68,
+          "iterations": 180
+        }
+      }
+    }
+  ]
+}

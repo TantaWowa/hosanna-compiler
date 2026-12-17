@@ -1,0 +1,609 @@
+import * as ts from 'typescript';
+import * as parser from "@babel/parser";
+import { HsFile } from '../HsFile.js';
+import { FinalizedHsConfig } from '../HsConfig.js';
+import { DiagnosticMessages } from '../DiagnosticMessages.js';
+import { createRange } from '../utils.js';
+import { Identifier, NumericLiteral, StringLiteral, Program, isProgram, isExportNamedDeclaration, isImportDeclaration, ImportDeclaration, ClassDeclaration, isCallExpression, isOptionalCallExpression, isFunctionExpression, isFunctionDeclaration, isClassMethod, isForInStatement, isForOfStatement, isForStatement, isArrowFunctionExpression, isClassProperty, isClassDeclaration, isIdentifier, isVariableDeclarator } from '@babel/types';
+import { traverseEnterHandlers, traverseExitHandlers } from './BabelVisitor.js';
+import { HSBabelNode, IProgram } from '../interfaces.js';
+import { getEnumValue, queuePendingEnumValue, resolveMemberExpression, setEnumValue } from './enumMap.js';
+import { TranspileState } from './TranspileState.js';
+import { Node, NodePath } from '@babel/traverse';
+// import traverse, { Node, NodePath } from '@babel/traverse';
+import { chunks, createSourceNode, getSourceNodeWithComments } from './BabelUtils.js';
+
+
+import * as babelTraverse from "@babel/traverse";
+import { registerPotentialStructCall } from './StructData.js';
+import { onEnterForInStatement, onEnterForOfStatement, onEnterForStatement } from './iteration-utils.js';
+import { onPreprocessCallExpressionEnter } from './CallExpression-utils.js';
+import { getCachedType } from '../TypeUtils.js';
+import { isTypeRoLongInteger } from './BabelUtils.js';
+import { hasExcludeFromPlatformRokuDirective } from '../lib/excludeFromPlatformDirective.js';
+import { sanitizeDisplayPath } from '../diagnostic-path.js';
+import { isNestedSynchronousFunctionDeclaration } from './LocalIdentifierBindings.js';
+
+const traverse = babelTraverse.default;
+
+export const attachTypescriptNodespedBabelNodeTypes = {
+  CallExpression: true,
+  BinaryExpression: true,
+  Identifier: true,
+  FunctionDeclaration: true,
+  VariableDeclaration: true,
+  VariableDeclarator: true,
+  MemberExpression: true,
+  ArrayExpression: true,
+  ArrowFunctionExpression: true,
+  // Add other relevant types as needed
+};
+
+const validNodeTypes = new Set([
+  // 'TemplateElement',
+  // 'ClassBody',
+  // 'TSInterfaceDeclaration',
+  'TSInterfaceBody',
+  'TSTypeAnnotation',
+  'TSTypeAliasDeclaration',
+  'TSEnumDeclaration',
+  'Program'
+]);
+
+function markParamRoLongIntegerIfNeeded(param: any, tsParam?: ts.ParameterDeclaration, state?: TranspileState) {
+  const unwrapped = param?.type === 'TSParameterProperty' ? param.parameter : param;
+  const target = unwrapped?.type === 'AssignmentPattern' ? unwrapped.left : unwrapped;
+  if (!target) return;
+  const isDirectRoLong = target?.typeAnnotation?.typeAnnotation?.typeName?.name === 'roLongInteger';
+  const isTypedRoLong = !isDirectRoLong
+    && tsParam
+    && state?.file?.typeChecker
+    && ts.isIdentifier(tsParam.name)
+    && tsParam.name.text === target.name
+    && isTypeRoLongInteger(getCachedType(state.file.typeChecker, tsParam), state);
+  if (!isDirectRoLong && !isTypedRoLong) return;
+  if (!target.extra) target.extra = {};
+  target.extra.isRoLongInteger = true;
+}
+
+export function attachTypescriptNodes(path: NodePath, file: HsFile) {
+  const babelNode = path.node as any;
+  const loc = babelNode.loc.start;
+  const endLoc = babelNode.loc.end;
+  const position = file.tsSourceFile.getPositionOfLineAndCharacter(loc.line - 1, loc.column);
+  const endPosition = file.tsSourceFile.getPositionOfLineAndCharacter(endLoc.line - 1, endLoc.column);
+  const key = `${position}.${endPosition}`;
+  const onlyNode = file.tsNodeMap.get(key);
+  const nodeByEnd = file.tsNodeByEndPositionMap.get(`${endPosition}`);
+
+  // console.info(' CHECKING PATH ', path.toString());
+  if (onlyNode) {
+    if (babelNode.tsNode) {
+      console.warn(`!!! TS NODE already exists for ${babelNode.type} at file: ${file.srcPath} line ${loc.line}: ${babelNode.tsNode.getText()}`);
+    }
+    // console.debug(`attaching ts node for ${babelNode.type} at file: ${file.srcPath} line ${loc.line}`);
+    babelNode.tsNode = onlyNode;
+    onlyNode['babelNode'] = babelNode;
+  } else if (validNodeTypes.has(babelNode.type)) {
+    // do nothing
+    // console.error(`!!!MISSING TYPE file: ${file.srcPath}   line ${loc.line} type: ${babelNode.type}`);
+
+  } else {
+    // console.error(`!!!!COULD NOT find ts node for position ${file.srcPath} ${position} line ${loc.line} type: ${babelNode.type} key ${key}`);
+    //if it's a class delcaration, see if we have it in our map!
+    if (babelNode.type === 'ClassDeclaration') {
+      if (nodeByEnd) {
+        // console.warn('Managed to match a class declaration by end position');
+        //check if the tsnode is a ts.class declaration
+        if (ts.isClassDeclaration(nodeByEnd as any)) {
+          // console.debug(`found ts node ${nodeByEnd.getText()} in map`);
+          babelNode.tsNode = nodeByEnd;
+          nodeByEnd['babelNode'] = babelNode;
+        }
+      }
+    } else if (babelNode.type === 'TSInterfaceDeclaration') {
+      if (nodeByEnd) {
+        // console.warn('Managed to match a class declaration by end position');
+        //check if the tsnode is a ts.class declaration
+        if (ts.isInterfaceDeclaration(nodeByEnd as any)) {
+          // console.debug(`found ts node ${nodeByEnd.getText()} in map`);
+          babelNode.tsNode = nodeByEnd;
+          nodeByEnd['babelNode'] = babelNode;
+        }
+      }
+    } else if (babelNode.type === 'Identifier') {
+      //it might have been a variable declaration, that clashed with a type
+      if (nodeByEnd && (nodeByEnd?.parent as any)?.name) {
+        // console.warn('Managed to match an identifier by end position');
+        //check if the tsnode is a ts.class declaration
+        if (ts.isIdentifier((nodeByEnd.parent as any)?.name as any)) {
+          // console.debug(`found ts node ${nodeByEnd.getText()} in map`);
+          babelNode.tsNode = (nodeByEnd.parent as any).name;
+          (nodeByEnd.parent as any).name['babelNode'] = babelNode;
+        }
+      }
+    }
+  }
+}
+
+export class BabelProgram {
+
+
+  constructor(private config: FinalizedHsConfig, private program: IProgram) {
+
+  }
+
+  parse(file: HsFile) {
+    const code = file.fileContents;
+    // Set isExcludedFromPlatform early so we never report diagnostics for excluded files
+    if (hasExcludeFromPlatformRokuDirective(code)) {
+      file.isExcludedFromPlatform = true;
+    }
+    try {
+
+      const ast = parser.parse(code, {
+        sourceType: 'module', // or 'unambiguous' depending on your code
+        plugins: [
+          'typescript',
+          'nullishCoalescingOperator',
+          'optionalChaining',
+          ['decorators', { decoratorsBeforeExport: true }],
+          'classProperties'
+        ],
+      });
+      file.ast = ast;
+      file.program = this.program;
+
+      if (!file.ast) {
+        file.addDiagnostic({
+          ...DiagnosticMessages.genericParserMessage('file ast was corrupt after parsing'),
+          range: createRange(0, 0, 0, 0)
+        })
+      }
+
+      return true;
+    } catch (error: any) {
+      const hsFile = new HsFile(file.srcPath, code, undefined);
+      hsFile.program = this.program;
+
+      //get the file location from the path
+      const details = `\nLocation: ${sanitizeDisplayPath(file.srcPath, this.config.cwd, this.config.emitFullPaths, this.config.rootDir)}`;
+      const rawMessage = `Error occurred during Babel transpile: ${error.message}
+          \n ${details}
+          Stack Trace:
+          ${formatStackTrace(error.stack)}`;
+      const diagnostic = {
+        ...DiagnosticMessages.genericParserMessage(rawMessage),
+        range: createRange(0, 0, 0, 0)
+      };
+      hsFile.addDiagnostic(diagnostic)
+      file.addDiagnostic(diagnostic);
+
+      // hsFile.addDiagnostic({
+      //   ...DiagnosticMessages.genericParserMessage(error.message),
+      //   range: createRange(0, 0, 0, 0)
+      // })
+      return false;
+    }
+  }
+
+
+  transpile(file: HsFile, state: TranspileState): boolean {
+    if (file.extension !== '.ts') {
+      return true;
+    }
+    if (!file.ast) {
+      console.error(`cannot transpile file ${file.srcPath} because it has no ast`);
+      file.addDiagnostic({
+        ...DiagnosticMessages.genericParserMessage('ERROR. File has no ast after babel transpile!'),
+        range: createRange(0, 0, 0, 0)
+      })
+      return false;
+    }
+
+
+    if ((file.ast as any)?.comments && (file.ast as any)?.comments?.length > 0) {
+      const comment = (file.ast as any).comments[0];
+      if (comment.value.includes(`hs:exclude-from-platform roku`)) {
+        console.debug('[SKIP PLATFORM ROKU] - not parsing or transpiling: ', file.srcPath);
+        file.isExcludedFromPlatform = true;
+        return true;
+      }
+      if (comment.value.includes(`hs:exclude-from-platform {name:roku,  transpile:parseOnly}`)) {
+        console.debug('[PARSE ONLY ROKU] - not transpiling: ', file.srcPath);
+        file.isNotWriting = true;
+      }
+
+    }
+
+    //FIXME - check for actula running platform
+    //first attach scope to the ast
+    // this.attachScopeInfo(file.ast);
+    const isIncludingComments = state.config.transpileOptions.includeComments === true;
+    try {
+      traverse(file.ast, {
+        exit(path: NodePath) {
+
+          if (chunks(path.node)) {
+            console.debug('was already processed');
+            return;
+          }
+          if (state.isErrorDetected) {
+            console.debug('error detected during transpile - ignoring');
+            path.stop(); // Stop traversal
+            return;
+          }
+          const node = path.node;
+          // console.info(`got node ${node.type}`);
+          const handler = traverseExitHandlers[node.type];
+          if (handler) {
+            node.loc['filename'] = file.srcPath;
+            //FIXME - babel type issues
+            addFilenameToComments(node);
+            state.nodePath = path;
+            state.node = path.node as HSBabelNode;
+            if (isSkippingNode(node as any)) {
+              node['bs'] = createSourceNode(node as any, '');
+              return;
+            }
+            let sourceNode = handler(node, state);
+            if (sourceNode && node['hsAsyncSlot']) {
+              // The async assembler evaluates this operand before suspending.
+              node['hsAsyncValue'] = sourceNode;
+              sourceNode = createSourceNode(node, [node['hsAsyncSlot']]);
+            }
+            if (sourceNode) {
+              node['bs'] = {
+                sourceNode: isIncludingComments ? getSourceNodeWithComments(node as any, sourceNode) : [sourceNode],
+                originalLocation: node.loc
+              }
+            }
+          } else {
+            // console.warn(`>>> !!! NO EXIT HANDLER !!! nodeType: ${node.type}`);
+          }
+        },
+        enter(path: NodePath) {
+          const node = path.node;
+
+          const traverseHandler = traverseEnterHandlers[node.type];
+          if (traverseHandler) {
+            node.loc['filename'] = file.srcPath;
+            state.nodePath = path;
+            state.node = path.node as HSBabelNode;
+            traverseHandler(node, state);
+          }
+        }
+      });
+    } catch (error: any) {
+      state.isErrorDetected = true;
+      const sourceCode = (state.nodePath?.isProgram() ? state.nodePath : state.nodePath?.getStatementParent())?.toString();
+      //get the file location from the path
+      const fileLocation = state.nodePath?.node?.loc;
+      const sourcePath = fileLocation?.filename || file.srcPath;
+      const displayPath = sanitizeDisplayPath(sourcePath, this.config.cwd, this.config.emitFullPaths, this.config.rootDir);
+      const fileLocationText = `${displayPath}:${fileLocation?.start.line ?? 0}:${fileLocation?.start.column ?? 0}`;
+      const details = `\nLocation: ${fileLocationText}\nStatement: ${sourceCode}`;
+      const rawMessage = `Error occurred during Babel transpile: ${error.message}
+          \n ${details}
+          Stack Trace:
+          ${formatStackTrace(error.stack)}`;
+      file.addDiagnostic({
+        ...DiagnosticMessages.genericParserMessage(rawMessage),
+        range: createRange(0, 0, 0, 0)
+      })
+    }
+
+    file.isErrorDetected = state.isErrorDetected;
+    // console.info('creating source from map');
+    if (state.isErrorDetected) {
+      console.warn(`error detected during transpile - skipping file: ${file.srcPath} `);
+      // file.addDiagnostic({
+      //   ...DiagnosticMessages.genericParserMessage('error detected during transpile'),
+      //   range: createRange(0, 0, 0, 0)
+      // })
+    }
+
+    // console.info(`got source ${file.transpiledCode}`)
+    return !state.isErrorDetected;
+  }
+
+
+  preprocessAST(file: HsFile, transpileState: TranspileState) {
+    // const transpileState = new TranspileState(this.program);
+    transpileState.file = file;
+    transpileState.config = this.config;
+
+    const moduleManager = this.program.moduleManager;
+    console.debug('Preprocessing AST for file', file.srcPath);
+    traverse(file.ast, {
+      enter(path: NodePath<any>) {
+        const node = path.node;
+        transpileState.nodePath = path;
+        // console.info(`zzzz ${node?.type}`);
+        // if (path) {
+        //   try {
+        //     console.info(`zzzz ${path?.toString()}`);
+        //   } catch (error) {
+        //     console.error(`Error converting path to string: ${error.message}`);
+        //   }
+        // }
+        attachTypescriptNodes(path, file);
+        if (isProgram(node)) {
+          moduleManager.addModule(file, path as NodePath<Program>, transpileState);
+        } else if (isImportDeclaration(node)) {
+          moduleManager.handleImportDeclaration(path as NodePath<ImportDeclaration>, file, transpileState.config, transpileState);
+        } else if (isExportNamedDeclaration(node)) {
+          //ignore
+
+        } else if (isFunctionExpression(node)) {
+          transpileState.pushFunction(path as any);
+
+          const isTopLevelFunction = path.scope.parent === null;
+          const isHSImport = node['isHSImport'];
+
+          if (!isTopLevelFunction && !isHSImport) {
+            node['isFunctionObject'] = true;
+            node['isArrowFunction'] = true;
+            transpileState.pushClosureFunction(path as any);
+          }
+
+          node['paramIndexMap'] = Object.create(null);
+          const fnExprTsParams = (node as any).tsNode && ts.isFunctionLike((node as any).tsNode)
+            ? (node as any).tsNode.parameters
+            : undefined;
+          for (let index = 0; index < node.params.length; index++) {
+            const param = node.params[index] as any;
+            if (param.type !== 'RestElement') {
+              node['paramIndexMap'][param.name] = index;
+            }
+            markParamRoLongIntegerIfNeeded(param, fnExprTsParams?.[index], transpileState);
+          }
+
+        } else if (isArrowFunctionExpression(node)) {
+          transpileState.pushFunction(path as any);
+
+          const isTopLevelFunction = path.scope.parent === null;
+          const isHSImport = node['isHSImport'];
+
+          if (!isTopLevelFunction && !isHSImport) {
+            node['isFunctionObject'] = true;
+            node['isArrowFunction'] = true;
+            transpileState.pushClosureFunction(path as any);
+          }
+
+          node['paramIndexMap'] = Object.create(null);
+          const arrowTsParams = (node as any).tsNode && ts.isFunctionLike((node as any).tsNode)
+            ? (node as any).tsNode.parameters
+            : undefined;
+          for (let index = 0; index < node.params.length; index++) {
+            const param = node.params[index] as any;
+            if (param.type !== 'RestElement') {
+              node['paramIndexMap'][param.name] = index;
+            }
+            markParamRoLongIntegerIfNeeded(param, arrowTsParams?.[index], transpileState);
+          }
+
+        } else if (isFunctionDeclaration(node)) {
+          const fnDeclTsParams = (node as any).tsNode && ts.isFunctionLike((node as any).tsNode)
+            ? (node as any).tsNode.parameters
+            : undefined;
+          if (isNestedSynchronousFunctionDeclaration(path, transpileState)) {
+            transpileState.pushFunction(path as any);
+            node['isFunctionObject'] = true;
+            node['isArrowFunction'] = true;
+            transpileState.pushClosureFunction(path as any);
+            node['paramIndexMap'] = Object.create(null);
+            for (let index = 0; index < node.params.length; index++) {
+              const param = node.params[index] as any;
+              if (param.type === 'Identifier') {
+                node['paramIndexMap'][param.name] = index;
+              } else if (param.type === 'AssignmentPattern' && param.left?.type === 'Identifier') {
+                node['paramIndexMap'][param.left.name] = index;
+              }
+              markParamRoLongIntegerIfNeeded(param, fnDeclTsParams?.[index], transpileState);
+            }
+          } else {
+            transpileState.currentFunction = path as any;
+            for (let index = 0; index < node.params.length; index++) {
+              markParamRoLongIntegerIfNeeded(node.params[index], fnDeclTsParams?.[index], transpileState);
+            }
+          }
+
+        } else if (isClassDeclaration(node)) {
+          transpileState.currentClass = node;
+
+        } else if (isClassMethod(node)) {
+          transpileState.currentFunction = path as any;
+          const methodTsParams = (node as any).tsNode && ts.isFunctionLike((node as any).tsNode)
+            ? (node as any).tsNode.parameters
+            : undefined;
+          for (let index = 0; index < node.params.length; index++) {
+            markParamRoLongIntegerIfNeeded(node.params[index], methodTsParams?.[index], transpileState);
+          }
+
+        } else if (isClassProperty(node)) {
+          const nodeType = getCachedType(transpileState.file.typeChecker, (node as any).tsNode);
+          // console.info(`Found class property: ${node.key}`);
+          if ((nodeType as any)?.aliasSymbol?.name === 'roLongInteger') {
+            if (!node.extra) {
+              node.extra = {};
+            }
+            node.extra.isRoLongInteger = true;
+          }
+        } else if (isForInStatement(node)) {
+          onEnterForInStatement(node, transpileState);
+
+
+        } else if (isForOfStatement(node)) {
+          onEnterForOfStatement(node, transpileState);
+
+
+        } else if (isForStatement(node)) {
+          onEnterForStatement(node, transpileState);
+        } else if (isVariableDeclarator(node) && isIdentifier(node.id)) {
+          // Mark roLongInteger for inferred types (e.g. const runId = now() where now returns roLongInteger)
+          let inferredLong = false;
+          const parentNode = (path as any).parentPath?.node;
+          if (parentNode?.type === 'VariableDeclaration') {
+            const tsDecl = (parentNode as any).tsNode;
+            if (tsDecl) {
+              const nameNode = ts.isVariableDeclaration(tsDecl)
+                ? tsDecl.name
+                : ts.isVariableDeclarationList(tsDecl) && tsDecl.declarations?.[0]
+                  ? (tsDecl.declarations[0] as ts.VariableDeclaration).name
+                  : undefined;
+              if (nameNode) {
+                const idType = getCachedType(transpileState.file.typeChecker, nameNode);
+                if (idType && isTypeRoLongInteger(idType, transpileState)) inferredLong = true;
+              }
+            }
+          }
+          if (!inferredLong && node.init) {
+            const initTsNode = (node.init as any)?.tsNode;
+            if (initTsNode) {
+              const initType = getCachedType(transpileState.file.typeChecker, initTsNode);
+              if (initType && isTypeRoLongInteger(initType, transpileState)) inferredLong = true;
+            }
+          }
+          if (inferredLong) {
+            if (!node.id.extra) node.id.extra = {};
+            node.id.extra.isRoLongInteger = true;
+          }
+        } else if (node.type === 'TSAsExpression') {
+          if (node.typeAnnotation.type === 'TSTypeReference' && node.typeAnnotation.typeName.type === 'Identifier') {
+            const typeName = node.typeAnnotation.typeName.name;
+            if (typeName === 'roLongInteger') {
+              // Only set on NumericLiteral - identifiers must use their declaration's BRS name.
+              // Setting on Identifier would wrongly emit largeNum& when the var was declared as largeNum.
+              if (node.expression.type === 'NumericLiteral') {
+                if (!node.expression.extra) {
+                  node.expression.extra = {};
+                }
+                node.expression.extra.isRoLongInteger = true;
+              }
+              return;
+            } else if (typeName === 'AsyncFunctionPointer') {
+              if (!node.expression.extra) {
+                node.expression.extra = {};
+              }
+              node.expression.extra.isAsyncFunctionPointerCast = true;
+            }
+          }
+        }
+
+      },
+      exit(path: NodePath) {
+        const node = path.node;
+        if (isProgram(node)) {
+          moduleManager.markModuleIdentifiers(path as unknown as NodePath<Program>, file);
+
+        } else if (node.type === 'TSEnumDeclaration') {
+          const enumName = (node.id as Identifier).name;
+          let enumIndex = 0;
+
+          for (const member of node.members) {
+            const memberName = (member.id as Identifier).name;
+            let value: string | number;
+
+            if (member.initializer) {
+              const initializer = member.initializer.type === 'UnaryExpression' ? member.initializer.argument : member.initializer;
+              if (initializer.type === 'NumericLiteral') {
+                value = (initializer as NumericLiteral).value;
+                setEnumValue(enumName, memberName, `${value}`);
+              } else if (initializer.type === 'StringLiteral') {
+                value = `"${(initializer as StringLiteral).value}"`;
+                setEnumValue(enumName, memberName, value);
+              } else if (initializer.type === 'MemberExpression') {
+                // Handle enum references like Status.Success
+                const referencedPath = resolveMemberExpression(initializer);
+                const referencedValue = getEnumValue(referencedPath);
+
+                if (referencedValue !== undefined) {
+                  // If the referenced value is already in the map, set it directly
+                  setEnumValue(enumName, memberName, referencedValue);
+                } else {
+                  // Otherwise, queue it as pending
+                  queuePendingEnumValue(enumName, memberName, referencedPath);
+                }
+              } else {
+                // Fallback: treat as unresolved or throw an error
+                console.warn(`Unsupported initializer type for enum ${enumName}.${memberName}`);
+                value = enumIndex;
+                setEnumValue(enumName, memberName, `${value}`);
+              }
+            } else {
+              // Default incrementing value if no initializer
+              value = enumIndex;
+              setEnumValue(enumName, memberName, `${value}`);
+            }
+            enumIndex++;
+          }
+        } else if (node.type === 'ClassDeclaration') {
+          console.debug(`got class ${node.id.name}`);
+          if (transpileState.classUtil.validateClass(node as any, transpileState)) {
+            transpileState.classUtil.addClass(node.id.name, node as any);
+            transpileState.moduleManager.addClassToModule(file.srcPath, node.id.name, node as ClassDeclaration, transpileState);
+            node['file'] = transpileState.file;
+          }
+        } else if (node.type === 'InterfaceDeclaration' || node.type === 'TSInterfaceDeclaration') {
+          transpileState.classUtil.addInterface(node as any);
+        } else if (isCallExpression(node) || isOptionalCallExpression(node)) {
+          // console.info('got call expression', node);
+          //check if this is a struct call
+          registerPotentialStructCall(node);
+          onPreprocessCallExpressionEnter(node as any, transpileState);
+        } else if (isArrowFunctionExpression(node)) {
+          transpileState.popFunction(path as any);
+          transpileState.popClosureFunction();
+        } else if (isFunctionExpression(node)) {
+          transpileState.popFunction(path as any);
+        } else if (isFunctionDeclaration(node)) {
+          transpileState.popFunction(path as any);
+          if (node['isFunctionObject']) {
+            transpileState.popClosureFunction();
+          }
+        } else if (isClassMethod(node)) {
+          transpileState.popFunction(path as any);
+        }
+      }
+    });
+  }
+}
+
+function addFilenameToComments(node: Node) {
+  if (node.leadingComments) {
+    for (const comment of node.leadingComments) {
+      comment.loc['filename'] = node.loc['filename'];
+    }
+  }
+  if (node.trailingComments) {
+    for (const comment of node.trailingComments) {
+      comment.loc['filename'] = node.loc['filename'];
+    }
+  }
+}
+
+function formatStackTrace(stack: string | undefined): string {
+  return (stack || '')
+    .split('\n')
+    .map(line => `  ${line.trim()}`)
+    .join('\n');
+}
+
+function isSkippingNode(node: Node) {
+  //check if node has a comment that is equal to // hs:exclude-from-platform roku
+  if (node.leadingComments) {
+    for (const comment of node.leadingComments) {
+      if (comment.value.includes(`hs:exclude-from-platform roku`)) {
+        return true;
+      }
+    }
+  }
+}
+
+// Add cleanup method to prevent memory leaks
+export function cleanupBabelProgram() {
+  // Clear enum map caches
+  // Note: This would require exposing clear methods from enumMap.js
+  // For now, we'll rely on the main cleanup to handle this
+}

@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - labeled
+  workflow_dispatch:
+    inputs:
+      benchmark_mode:
+        description: 'Runtime benchmark mode'
+        required: false
+        default: 'canary'
+        type: choice
+        options:
+          - canary
+          - in-depth
+      benchmark_group:
+        description: 'Runtime benchmark workload group'
+        required: false
+        default: 'core'
+        type: choice
+        options:
+          - core
+          - all
+          - opt-in
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    concurrency:
+      group: ci-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+        (github.event.action != 'labeled' || github.event.label.name == 'bench:in-depth'))
+
+    steps:
+      - name: Use job-scoped temporary storage
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          # GitHub clears this runner-owned directory before and after each job.
+          : "${RUNNER_TEMP:?RUNNER_TEMP must be set}"
+          printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\n' "$RUNNER_TEMP" "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Install canvas build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libcairo2-dev libjpeg-dev libpango1.0-dev libgif-dev librsvg2-dev libpixman-1-dev
+
+      - name: Install dependencies
+        run: npm ci --no-audit
+
+      - name: Run linter
+        run: npm run lint
+
+      - name: Type check
+        run: npm run type-check
+
+      - name: Build
+        run: npm run build
+
+      - name: Run sanity tests
+        run: npm run test:sanity
+
+      - name: Run runtime performance benchmarks
+        shell: bash
+        env:
+          INPUT_BENCHMARK_MODE: ${{ inputs.benchmark_mode || '' }}
+          INPUT_BENCHMARK_GROUP: ${{ inputs.benchmark_group || 'core' }}
+          PR_HAS_IN_DEPTH_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'bench:in-depth') }}
+        run: |
+          BENCH_MODE="canary"
+          if [[ "$INPUT_BENCHMARK_MODE" == "in-depth" ]] || [[ "$PR_HAS_IN_DEPTH_LABEL" == "true" ]]; then
+            BENCH_MODE="in-depth"
+          fi
+          BENCH_GROUP="${INPUT_BENCHMARK_GROUP:-core}"
+          REPORT_MD="$RUNNER_TEMP/perf-bench-report.md"
+
+          set +e
+          if [[ "$BENCH_MODE" == "in-depth" ]]; then
+            npm run bench:in-depth -- --group "$BENCH_GROUP" --markdown-out "$REPORT_MD"
+          else
+            npm run bench:canary -- --group "$BENCH_GROUP" --markdown-out "$REPORT_MD"
+          fi
+          EXIT_CODE=$?
+          set -e
+
+          if [[ -f "$REPORT_MD" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            cat "$REPORT_MD" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$EXIT_CODE"

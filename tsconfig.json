@@ -1,0 +1,44 @@
+{
+    "compilerOptions": {
+        "plugins": [
+            {
+                "name": "hosanna-ui-tsc-plugin"
+            }
+        ],
+        "noImplicitAny": false,
+        "target": "ES2017",
+        "module": "CommonJS",
+        "sourceMap": true,
+        "rootDir": "src",
+        "outDir": "dist",
+        "declaration": true,
+        "strict": true,
+        "strictNullChecks": false,
+        "forceConsistentCasingInFileNames": true,
+        "experimentalDecorators": true,
+        "preserveConstEnums": true,
+        "downlevelIteration": true,
+        "skipLibCheck": true,
+        "noUnusedLocals": false,
+        "allowSyntheticDefaultImports": true,
+        "resolveJsonModule": true,
+        "lib": [
+            "es2017",
+            "es2019.array",
+            "dom"
+        ]
+    },
+    "include": [
+        "src/**/*.ts",
+        "src/**/*.test.ts", "src/embedded-brs-files-map.js",
+    ],
+    "exclude": [
+        "node_modules/**/*",
+        "**/*.d.ts",
+        "eslint.config.js_",
+        "test-sg-project/**/*",
+    ],
+    "ts-node": {
+        "transpileOnly": true
+    },
+}

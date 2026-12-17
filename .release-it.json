@@ -1,0 +1,13 @@
+{
+  "git": {
+    "commit": false,
+    "tag": false,
+    "push": false
+  },
+  "npm": {
+    "publish": false
+  },
+  "hooks": {
+    "before:init": "node -e \"console.error('Use npm run release -- <exact-version> [--publish] to run npm-release.yml.'); process.exit(1)\""
+  }
+}

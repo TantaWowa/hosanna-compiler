@@ -1,0 +1,41 @@
+{
+  "_comment": "Performance baselines for sanity tests. Keyed by machine hardware fingerprint. Editable by humans. Each entry represents a known machine profile with its expected sanity test duration and acceptable tolerance. When a new machine runs the sanity suite for the first time, it auto-records a baseline here. Humans can then review and adjust the sanityDurationMs and tolerancePercent values.",
+  "baselines": [
+    {
+      "fingerprint": "e1740e3d94d3428d",
+      "label": "Apple M4 Max (16 cores, 64GB)",
+      "cpu": "Apple M4 Max",
+      "cpuCores": 16,
+      "totalMemoryGB": 64,
+      "platform": "darwin",
+      "arch": "arm64",
+      "sanityDurationMs": 7920,
+      "tolerancePercent": 30,
+      "updatedAt": "2026-06-17T12:37:37.000Z"
+    },
+    {
+      "fingerprint": "535959775711b6a9",
+      "label": "Intel(R) Xeon(R) Processor (4 cores, 16GB)",
+      "cpu": "Intel(R) Xeon(R) Processor",
+      "cpuCores": 4,
+      "totalMemoryGB": 16,
+      "platform": "linux",
+      "arch": "x64",
+      "sanityDurationMs": 64084,
+      "tolerancePercent": 30,
+      "updatedAt": "2026-04-13T14:13:42.268Z"
+    },
+    {
+      "fingerprint": "35d25d2cb9dd4700",
+      "label": "Apple M2 Max (12 cores, 32GB)",
+      "cpu": "Apple M2 Max",
+      "cpuCores": 12,
+      "totalMemoryGB": 32,
+      "platform": "darwin",
+      "arch": "arm64",
+      "sanityDurationMs": 9466,
+      "tolerancePercent": 30,
+      "updatedAt": "2026-07-07T09:58:54.977Z"
+    }
+  ]
+}

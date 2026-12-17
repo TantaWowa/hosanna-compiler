@@ -1,0 +1,217 @@
+# Hosanna compiler
+
+Hosanna compiles TypeScript to BrightScript for Roku. The package includes the
+[`hsc` compiler](LICENSE) (MPL-2.0) and its [runtime helpers](LICENSE-0BSD)
+(0BSD). See [licensing for generated applications](LICENSING.md).
+
+Hosanna UI supports Roku as its only application platform. Browser-based
+development tools emulate Roku for development and testing.
+
+## Install the compiler
+
+Install the native compiler and pin the resolved version in your project.
+
+```sh
+npm install --save-dev --save-exact @tantawowa/hsc
+npm exec -- hsc --project hsconfig.json
+```
+
+The launcher selects a native executable for macOS or glibc Linux on x64 or
+ARM64. All four targets compile for Roku. No license key is required. Check the
+license shipped with your installed version. Earlier binary releases retain
+their original terms. See the
+[installation instructions](distribution/scripts/INSTALL-INSTRUCTIONS.md).
+
+## Build from source
+
+Use the Node.js version in `.nvmrc`. Install dependencies and link the CLI
+from this checkout to try the current source locally.
+
+```bash
+npm ci        # include devDependencies for the in-process tests
+npm link      # prepare builds the compiler and exposes hsc
+hsc --version
+npm run test:sanity
+```
+
+After source changes, run `npm run build`; the linked `hsc` uses the new build.
+To use it in a consumer project, run `npm link hosanna-transpiler --no-save`
+there, then invoke `hsc` in npm scripts or `npm exec -- hsc --project hsconfig.json`.
+
+Keep the root source package `private: true`. Public distribution uses only the
+npm launcher and native `pkg` executables. See [compiler package distribution](RELEASE.md)
+and the [native npm release process](release-process.md).
+
+## Development checks
+
+Run `npm run lint`, `npm run type-check`, `npm run build`, and
+`npm run test:sanity` before submitting a change. Use the Node.js version in
+`.nvmrc`. Repository contribution instructions are in [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
+
+The tests load `brs-engine` version `1.8.9`. Keep the exact pin until the
+`ParseJson` regression described in [brs-engine.md](brs-engine.md) is resolved
+and verified. See [debugging the transpiler](docs/developing/developer-tips.md)
+for focused test commands.
+
+## Experimental async/await on Roku
+
+Async/await is experimental and disabled by default. Enable the supported
+subset in the relevant Roku `hsconfig`:
+
+```json
+{
+  "transpileOptions": {
+    "enableAsyncAwait": true
+  }
+}
+```
+
+The compiler accepts async module functions, instance methods and arrow callbacks,
+including nested calls such as `setContent(JSON.parse(await res.text()))`.
+Set the `@hosanna-eslint/no-await-expression` rule option `enableAsyncAwait` to
+`true` for the same files.
+
+Every supported `await` yields and resumes through the Hosanna scheduler. Code
+between awaits runs synchronously and can block its SceneGraph interpreter.
+The implementation supports a limited grammar and runtime contract, with
+differences from JavaScript Promise and event-loop behavior.
+
+Read the [async/await reference](docs/async-await-status.md) for supported syntax,
+diagnostics, compatibility limits, and performance measurements before enabling
+the option.
+
+## Persistent `hsc` diagnostic config
+
+`hsc` can load persistent diagnostic-only config from:
+
+- Global default: `~/.hsc/config.json`
+- Global override: `HSC_CONFIG=/absolute/path/to/config.json`
+- Project-local: `.hsc/config.json`
+
+Project-local config is resolved from the effective compiler/project cwd. Config precedence is:
+
+```text
+built-in defaults -> global .hsc -> local .hsc -> hsconfig -> CLI flags
+```
+
+Persistent `.hsc/config.json` files support diagnostic settings only:
+
+```json
+{
+  "diagnosticLevel": "warn",
+  "diagnosticSeverityOverrides": {
+    "HS-1138": "hint"
+  },
+  "diagnosticFilters": [
+    { "codes": ["HS-1138"], "src": "src/hosanna-ui/lib/debug-overlay/**" }
+  ],
+  "diagnosticExcludePaths": []
+}
+```
+
+To demote noisy interface function-property dispatch warnings from the default warning output:
+
+```json
+{
+  "diagnosticSeverityOverrides": {
+    "HS-1138": "hint"
+  }
+}
+```
+
+## Case-preserving data writes
+
+Set `transpileOptions.preserveObjectKeyCase: true` to preserve the spelling of
+camelCase writes to data interfaces and object type literals on Roku. It is off
+by default. When enabled, `item.percentWatched = 50` emits
+`item["percentWatched"] = 50`; ordinary interface reads remain dotted. This
+prevents lowercased keys from breaking JSON output, key enumeration, and
+string-based data bindings.
+
+Compound writes capture their receiver and current value before evaluating the
+right-hand side. Increment/decrement expressions retain their prefix/postfix
+result and use a case-insensitive read before the exact-case write.
+
+In an enabled project, a measured hot path can opt out on a data interface or
+an individual property:
+
+```ts
+interface RowData {
+  percentWatched: number; // preserved while the project flag is enabled
+  /** @preserveKeyCase false */
+  hotCounter: number;     // dotted writes; stored key can be lowercased
+}
+
+/** @preserveKeyCase false */
+interface InternalCounters {
+  updateCount: number;
+}
+```
+
+Interface opt-outs apply to inherited interfaces and constrained generic
+helpers. Property opt-outs also apply when inherited. Enable the project with
+`transpileOptions.preserveObjectKeyCase: true` (or CLI
+`--transpileOptions preserveObjectKeyCase:true`). Explicit bracket accesses and
+`hs_native_roku` snippets are unchanged by this option or the annotation.
+
+The rule uses static types: known classes, SceneGraph nodes, arrays, strings,
+enums, callable types, and `any`/`unknown` are excluded. An interface can hide a
+class implementation, so callers should reserve data contracts for data objects.
+All-lowercase writes need no conversion. The existing `JsonData`/string-indexed
+`Record` rule still emits brackets for reads and writes independently of this
+option. Native Roku testing confirmed that dotted reads are case-insensitive and
+do not preserve JavaScript semantics when JSON contains wrong-case or
+case-colliding keys, while computed reads select the exact key.
+
+This preserves the spelling of new writes; it does not migrate persisted objects
+with old lowercased keys or provide case-sensitive semantics for dotted reads.
+The hardware benchmark and its limits are recorded in
+[`native-spikes/property-access-bench/RESULTS.md`](native-spikes/property-access-bench/RESULTS.md).
+
+## Strict object equality
+
+Set `transpileOptions.strictObjectEquality: true` (or CLI
+`--transpileOptions strictObjectEquality:true`) to compare records, arrays, and
+other non-primitive values by reference identity for `===` and `!==`. It is off
+by default so existing Hosanna applications keep their current `hs_equal`
+structural comparison semantics.
+
+When enabled, strict equality that would otherwise call `hs_equal(...)` emits
+`hs_strict_equal(...)` instead. Two distinct records with equal fields (`{ a: 1 }`
+and `{ a: 1 }`) and two distinct empty arrays (`[]` and `[]`) compare `false`,
+while aliases of the same reference compare `true`. Nested and cyclic structures
+are handled in constant time without recursion. On Roku, `hs_strict_equal` uses
+`roUtils.IsSameObject` for object references and `isSameNode` for SceneGraph
+nodes; runtimes without `roUtils` fall back to a polyfill probe that restores
+the compared container.
+
+Explicit value-comparison callers such as `hs_equal(...)` and
+`hs_Set(values, "compare")` keep structural value comparison regardless of this
+option.
+
+## Roku node libraries
+
+The transpiler can generate Roku XML/BRS wrappers for decorated TypeScript node-library classes. `@node` and `@taskNode` name the generated component, while the `HsSGNode<TTop>` interface defines generated fields and functions.
+
+See [`docs/node-library.md`](docs/node-library.md) for the authoring pattern.
+
+## Observable models and view models
+
+`@observableField` and `@observable([...])` compile on classes that extend
+`HsObservable`. Models can publish their own fields and observe other models.
+Initialised fields use observable state, and accessor overrides can forward
+through `super`.
+
+See [observable decorators](docs/observable-decorators.md) for emitted BrightScript
+and supported forms.
+
+## License
+
+The compiler and launcher use the [Mozilla Public License 2.0](LICENSE).
+The BrightScript runtime and Hosanna code included in your generated app
+use [0BSD](LICENSE-0BSD). You can ship proprietary apps without publishing
+your application code. Dependencies such as Hosanna UI keep their own terms.
+
+Read the [licensing guide](LICENSING.md) for the exact scope and source
+distribution requirements, and [Contributing](CONTRIBUTING.md) before
+submitting changes.

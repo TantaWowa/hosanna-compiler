@@ -1,0 +1,262 @@
+name: Compiler npm distribution
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/npm-release.yml'
+      - 'distribution/npm/**'
+      - 'scripts/*npm*'
+      - 'scripts/buildDistroBundle.js'
+      - 'scripts/collect-distro-notices*'
+      - 'scripts/generateBuildInfo.js'
+      - 'scripts/generateEmbeddedBrsFiles.js'
+      - 'scripts/release.sh'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig-distro.json'
+      - '.nvmrc'
+      - 'LICENSE'
+      - 'LICENSE-0BSD'
+      - 'LICENSING.md'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact stable npm version, for example 2.0.1
+        required: true
+        type: string
+      source_sha:
+        description: Exact workflow source commit approved for publication
+        required: false
+        type: string
+      publish:
+        description: Publish all five validated packages to npm
+        required: true
+        default: false
+        type: boolean
+
+concurrency:
+  group: compiler-npm-${{ github.event_name == 'workflow_dispatch' && inputs.publish && 'publication' || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      source_sha: ${{ steps.release.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Verify publication request and workflow contracts
+        run: node --test scripts/npm-release-workflow.node-test.mjs
+      - name: Validate exact version and source revision
+        id: release
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_SOURCE_SHA: ${{ inputs.source_sha }}
+          RELEASE_PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        run: node scripts/npm-release-preflight.mjs >> "$GITHUB_OUTPUT"
+      - name: Reject an existing release tag before building
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          if git show-ref --verify --quiet "refs/tags/npm/v$RELEASE_VERSION"; then
+            echo "npm/v$RELEASE_VERSION already exists. Inspect the completed release before retrying."
+            exit 1
+          fi
+
+  validate:
+    needs: prepare
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Install native test dependencies
+        run: sudo apt-get update && sudo apt-get install -y libcairo2-dev libjpeg-dev libpango1.0-dev libgif-dev librsvg2-dev libpixman-1-dev
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run type-check
+      - run: npm run build
+      - run: npm run test:sanity
+      - run: npm run test:npm
+      - run: node --test scripts/collect-distro-notices.node-test.cjs
+
+  binaries:
+    needs: [prepare, validate]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-22.04
+            target: node18-linux-x64
+            binary: hscx-linux-x64
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+            target: node18-linux-arm64
+            binary: hscx-linux-arm64
+          - platform: darwin-x64
+            runner: macos-15-intel
+            target: node18-macos-x64
+            binary: hscx-macos-x64
+          - platform: darwin-arm64
+            runner: macos-15
+            target: node18-macos-arm64
+            binary: hscx-macos-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Stamp the requested release version
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: npm version "$RELEASE_VERSION" --no-git-tag-version --ignore-scripts --allow-same-version
+      - run: npm run build:distro
+      - name: Build native bytecode executable
+        env:
+          PKG_TARGET: ${{ matrix.target }}
+          BINARY_NAME: ${{ matrix.binary }}
+        run: |
+          mkdir -p dist/bin
+          node_modules/.bin/pkg --config dist/distro/pkg.config.json dist/distro/cli.js --compress Brotli --options max-old-space-size=4096 --targets "$PKG_TARGET" --output "dist/bin/$BINARY_NAME"
+          cp dist/distro/THIRD_PARTY_NOTICES.txt dist/bin/THIRD_PARTY_NOTICES.txt
+      - name: Verify the executable on its native platform
+        env:
+          BINARY_NAME: ${{ matrix.binary }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: node scripts/smoke-npm-binary.mjs "dist/bin/$BINARY_NAME" "$RELEASE_VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hsc-binary-${{ matrix.platform }}
+          path: |
+            dist/bin/${{ matrix.binary }}
+            dist/bin/THIRD_PARTY_NOTICES.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  packages:
+    needs: [prepare, binaries]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hsc-binary-*
+          path: artifacts/binaries
+      - name: Assemble the four verified native binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/bin
+          for platform in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+            binary="hscx-${platform/darwin/macos}"
+            artifact="artifacts/binaries/hsc-binary-$platform"
+            cp "$artifact/$binary" "dist/bin/$binary"
+            if [ -f dist/bin/THIRD_PARTY_NOTICES.txt ]; then
+              cmp dist/bin/THIRD_PARTY_NOTICES.txt "$artifact/THIRD_PARTY_NOTICES.txt"
+            else
+              cp "$artifact/THIRD_PARTY_NOTICES.txt" dist/bin/THIRD_PARTY_NOTICES.txt
+            fi
+            chmod +x "dist/bin/$binary"
+          done
+      - name: Pack and inspect public npm artifacts
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: npm run package:npm -- --version "$RELEASE_VERSION" --binaries dist/bin --output artifacts/npm
+      - name: Verify packed artifact integrity
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: node -e 'require("./scripts/npm-distribution.cjs").validateArtifacts("artifacts/npm", process.env.RELEASE_VERSION)'
+      - name: Preview publication without registry writes
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: npm run publish:npm -- --version "$RELEASE_VERSION" --directory artifacts/npm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-packages
+          path: artifacts/npm/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: [prepare, packages]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    environment: compiler-release
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+      - run: npm install --global npm@11.13.0 --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-packages
+          path: artifacts/npm
+      - name: Verify anonymous access to the corresponding compiler source
+        env:
+          RELEASE_SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          base="https://raw.githubusercontent.com/TantaWowa/hosanna-compiler/$RELEASE_SOURCE_SHA"
+          for file in LICENSE LICENSE-0BSD LICENSING.md src/cli.ts; do
+            curl --fail --silent --show-error --retry 3 "$base/$file" | cmp - "$file"
+          done
+      - name: Publish verified platform packages, then the launcher
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: npm run publish:npm -- --version "$RELEASE_VERSION" --directory artifacts/npm --publish
+      - name: Tag the published source revision
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "npm/v$RELEASE_VERSION" "$RELEASE_SOURCE_SHA" -m "npm compiler release $RELEASE_VERSION"
+          git push origin "refs/tags/npm/v$RELEASE_VERSION"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: npm-publication-receipt
+          path: artifacts/npm/
+          if-no-files-found: warn
+          retention-days: 30

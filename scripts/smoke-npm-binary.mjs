@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const binary = resolve(process.argv[2] || '');
+const version = process.argv[3];
+assert.ok(process.argv[2] && version, 'Usage: node scripts/smoke-npm-binary.mjs <binary> <version>');
+const directory = mkdtempSync(join(tmpdir(), 'hsc-npm-smoke-'));
+const env = { ...process.env };
+delete env.HSC_LICENSE_KEY;
+delete env.KEYGEN_ADMIN_TOKEN;
+delete env.KEYGEN_ACCOUNT_ID;
+delete env.KEYGEN_PRODUCT_ID;
+
+function run(args) {
+  const result = spawnSync(binary, args, { cwd: directory, env, encoding: 'utf8', timeout: 120000 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, `${binary} ${args.join(' ')} failed:\n${result.stdout}\n${result.stderr}`);
+  return `${result.stdout}\n${result.stderr}`;
+}
+
+function brightScriptFiles(path) {
+  return readdirSync(path, { withFileTypes: true }).flatMap(entry => {
+    const filename = join(path, entry.name);
+    return entry.isDirectory() ? brightScriptFiles(filename) : entry.name.endsWith('.brs') ? [filename] : [];
+  });
+}
+
+try {
+  assert.ok(run(['--version']).includes(version), 'Packaged executable must report its package version.');
+  assert.ok(run(['--help']).includes('--project'), 'Packaged executable must expose the compiler CLI.');
+  mkdirSync(join(directory, 'src'));
+  writeFileSync(join(directory, 'src/main.ts'), 'export function compilerSmoke(value: number): number { return value + 1; }\n');
+  writeFileSync(join(directory, 'hsconfig.json'), JSON.stringify({
+    rootDir: 'src',
+    files: ['**/*.ts'],
+    outDir: 'out',
+    sourceMap: false,
+    generateBuildData: false,
+    sourceGenerationOptions: { platform: 'roku', sourceMode: 'individual', xmlScriptTemplates: [] },
+    transpileOptions: { emitConsoleFilePathPrintStatements: false, emitLogTimings: false },
+  }));
+  run(['--project', 'hsconfig.json']);
+  const output = brightScriptFiles(join(directory, 'out')).map(filename => readFileSync(filename, 'utf8')).join('\n');
+  assert.match(output, /compilerSmoke/i, 'Packaged executable must emit the synthetic function as BrightScript.');
+  assert.match(output, /\+\s*1/, 'Packaged executable must retain the synthetic function behavior.');
+  console.info(`Verified hsc ${version}: help, version and TypeScript compilation without a license key.`);
+} finally {
+  rmSync(directory, { recursive: true, force: true });
+}
