@@ -89,6 +89,14 @@ export function checkParamNamesDoNotMatchReservedWords(params: HSBabelNode[], st
 }
 
 
+// BrightScript's LongInteger suffix is valid only for whole decimal literals.
+// Wider numbers need Double precision before JavaScript bitwise conversion.
+export function formatWideNumberLiteral(value: number): string {
+  if (Number.isSafeInteger(value)) return `${value}&`;
+  const text = value.toString();
+  return text.includes('e') ? text.replace('e', 'D') : `${text}#`;
+}
+
 export const formatOperator = (op: any) => {
   if (op === '!') {
     op = 'not';

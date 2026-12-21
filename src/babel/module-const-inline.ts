@@ -2,6 +2,7 @@ import { Node } from '@babel/types';
 import { ModuleItem } from '../interfaces.js';
 import { MAX_ROKU_SAFE_INT } from '../utils.js';
 import { escapeString } from './BabelUtils.js';
+import { formatWideNumberLiteral } from './brs-utils.js';
 import type { ModuleManager } from './ModuleManager.js';
 
 // Module-scope const literal inlining (perf/inline-module-consts).
@@ -23,9 +24,7 @@ const MAX_INLINE_STRING_LENGTH = 64;
  * Render a literal initializer node to its BrightScript source text, or return
  * `null` if the node is not a provably-safe inlinable literal.
  *
- * Numbers are rendered to match the definition-site NumericLiteral visitor
- * (BabelVisitor.ts): plain decimal, with a trailing `&` (roLongInteger) suffix
- * when the value exceeds MAX_ROKU_SAFE_INT or was explicitly cast as roLongInteger.
+ * Numbers use the same width and precision as the definition-site NumericLiteral visitor.
  * We render the text ourselves here (rather than re-dispatching the AST node) so
  * that inlining at N reference sites does NOT re-raise the HS-1075
  * NumericLiteralExceedsMaxRokuSafeInt diagnostic N times — the diagnostic (if any)
@@ -53,10 +52,8 @@ export function renderInlinableLiteral(node: Node | undefined): string | null {
       if (!Number.isFinite(value)) {
         return null;
       }
-      const isRoLongInteger =
-        !!(node as any).extra?.isRoLongInteger || value > MAX_ROKU_SAFE_INT;
-      const text = value.toString();
-      return isRoLongInteger ? `${text}&` : text;
+      const wide = node.extra?.isRoLongInteger || value > MAX_ROKU_SAFE_INT;
+      return wide ? formatWideNumberLiteral(value) : value.toString();
     }
     case 'StringLiteral': {
       const value = (node as any).value as string;

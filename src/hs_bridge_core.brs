@@ -6768,58 +6768,80 @@ function hs_Math_imul(a as dynamic, b as dynamic) as dynamic
     return (a * b) and &hFFFFFFFF
 end function
 
-' ES ToUint32 (for >>> operands): NaN-like → 0; finite value reduced modulo 2^32.
+' ES ToUint32. Abs(LongInteger) loses low bits on Roku, and Int saturates
+' outside the signed 32-bit range. Mask integers at their original precision.
 function hs_toUint32_unsigned_shift(x as dynamic) as dynamic
     n = hs_Number(x)
-    if n = invalid then return 0
-    if hs_isString(n) and n = "NaN" then return 0
-    if n = 0 then return 0
-    sign = 1
-    if n < 0 then sign = -1
-    an = Abs(n)
-    if an > 1.7E+308 then return 0
-    intVal = Int(an) * sign
-    m = 4294967296
-    intVal = intVal - Int(intVal / m) * m
-    if intVal < 0
-        intVal = intVal + m
+    if hs_isInteger(n) then return n and 4294967295&
+    if n = invalid or hs_isString(n) then return 0
+
+    ' At 2^84 every representable Double is a multiple of 2^32.
+    if n <> n or n >= 19342813113834066795298816# or n <= -19342813113834066795298816# then return 0
+    ' Reduce values outside the LongInteger range before truncating toward zero.
+    if n >= 9223372036854775808# or n <= -9223372036854775808#
+        cycles& = n / 4294967296#
+        n = n - cycles& * 4294967296#
     end if
-    return intVal
+    whole& = n
+    return whole& and 4294967295&
 end function
 
-' ES ToInt32 for JavaScript bitwise operators.
+' Use signed 32-bit operands for native bitwise operations. Promote results
+' to Double afterwards so ordinary JavaScript arithmetic does not overflow.
 function hs_toInt32(x as dynamic) as dynamic
+    t = type(x)
+    if t = "Integer" then return x
+    if t = "Double" and x >= -2147483648# and x <= 2147483647#
+        signed% = x
+        return signed%
+    end if
     u = hs_toUint32_unsigned_shift(x)
-    if u >= 2147483648 then return u - 4294967296
-    return u
+    if u >= 2147483648& then u = u - 4294967296&
+    signed% = u
+    return signed%
 end function
 
 function hs_bitwise_and(left as dynamic, right as dynamic) as dynamic
-    return hs_toInt32(hs_toInt32(left) and hs_toInt32(right))
+    return (hs_toInt32(left) and hs_toInt32(right)) + 0#
 end function
 
 function hs_bitwise_or(left as dynamic, right as dynamic) as dynamic
-    return hs_toInt32(hs_toInt32(left) or hs_toInt32(right))
+    return (hs_toInt32(left) or hs_toInt32(right)) + 0#
 end function
 
 function hs_bitwise_xor(left as dynamic, right as dynamic) as dynamic
     l = hs_toInt32(left)
     r = hs_toInt32(right)
-    return hs_toInt32((l or r) and not (l and r))
+    return ((l or r) and not (l and r)) + 0#
 end function
 
 function hs_bitwise_not(value as dynamic) as dynamic
-    return hs_toInt32(not hs_toInt32(value))
+    return (not hs_toInt32(value)) + 0#
 end function
 
-' Unsigned right shift (>>>): ToUint32 on both sides; shift count is ToUint32(right) and 31.
+' Shift only the low 32 bits, using the low five bits of the shift count.
+function hs_left_shift(left as dynamic, right as dynamic) as dynamic
+    value% = hs_toInt32(left)
+    bits% = hs_toInt32(right) and 31
+    return (value% << bits%) + 0#
+end function
+
+' BrightScript >> zero-fills. Shift the complement of a negative operand
+' and invert the result to fill with ones without rounding through Float.
+function hs_right_shift(left as dynamic, right as dynamic) as dynamic
+    value% = hs_toInt32(left)
+    bits% = hs_toInt32(right) and 31
+    if value% < 0 then return (not ((not value%) >> bits%)) + 0#
+    return (value% >> bits%) + 0#
+end function
+
 function hs_unsigned_right_shift(left as dynamic, right as dynamic) as dynamic
-    l = hs_toUint32_unsigned_shift(left)
-    r = hs_toUint32_unsigned_shift(right)
-    shiftCount = r and 31
-    if shiftCount = 0 then return l
-    divisor = Int(2 ^ shiftCount)
-    return Int(l / divisor)
+    value = hs_toUint32_unsigned_shift(left)
+    bits = hs_toInt32(right) and 31
+    if bits = 0 then return value + 0#
+    ' Keep the divisor exact through bit 31 and truncate without Int's Float rounding.
+    quotient& = (value + 0#) / (2& ^ bits)
+    return quotient& + 0#
 end function
 
 ' Euclidean distance (sqrt of sum of squares); variadic
