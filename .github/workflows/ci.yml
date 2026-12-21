@@ -1,6 +1,10 @@
 name: CI
 
 on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 3 * * *'
   pull_request:
     branches:
       - main
@@ -37,13 +41,12 @@ jobs:
     runs-on: ubuntu-latest
 
     concurrency:
-      group: ci-${{ github.event.pull_request.number || github.ref }}
+      group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
 
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' &&
-        (github.event.action != 'labeled' || github.event.label.name == 'bench:in-depth'))
+      github.event_name != 'pull_request' ||
+      github.event.action != 'labeled' || github.event.label.name == 'bench:in-depth'
 
     steps:
       - name: Use job-scoped temporary storage
@@ -57,6 +60,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -64,47 +68,72 @@ jobs:
           node-version-file: '.nvmrc'
 
       - name: Install canvas build dependencies
+        if: github.event_name != 'push'
         run: sudo apt-get update && sudo apt-get install -y libcairo2-dev libjpeg-dev libpango1.0-dev libgif-dev librsvg2-dev libpixman-1-dev
 
       - name: Install dependencies
-        run: npm ci --no-audit
+        # npm ci runs prepare (the compiler build). Cache warming only needs tsc dependencies.
+        run: npm ci --no-audit ${{ github.event_name == 'push' && '--ignore-scripts' || '' }}
 
       - name: Run linter
+        if: github.event_name != 'push'
         run: npm run lint
 
       - name: Type check
+        if: github.event_name != 'push'
         run: npm run type-check
 
-      - name: Build
-        run: npm run build
-
       - name: Run sanity tests
+        if: github.event_name != 'push'
         run: npm run test:sanity
 
-      - name: Run runtime performance benchmarks
-        shell: bash
+      - name: Select benchmark base
+        id: base
         env:
-          INPUT_BENCHMARK_MODE: ${{ inputs.benchmark_mode || '' }}
-          INPUT_BENCHMARK_GROUP: ${{ inputs.benchmark_group || 'core' }}
-          PR_HAS_IN_DEPTH_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'bench:in-depth') }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          BENCH_MODE="canary"
-          if [[ "$INPUT_BENCHMARK_MODE" == "in-depth" ]] || [[ "$PR_HAS_IN_DEPTH_LABEL" == "true" ]]; then
-            BENCH_MODE="in-depth"
-          fi
-          BENCH_GROUP="${INPUT_BENCHMARK_GROUP:-core}"
-          REPORT_MD="$RUNNER_TEMP/perf-bench-report.md"
-
-          set +e
-          if [[ "$BENCH_MODE" == "in-depth" ]]; then
-            npm run bench:in-depth -- --group "$BENCH_GROUP" --markdown-out "$REPORT_MD"
+          # Warm the shared cache on main. For manual and nightly runs use the first parent, or the root itself.
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            sha="$GITHUB_SHA"
           else
-            npm run bench:canary -- --group "$BENCH_GROUP" --markdown-out "$REPORT_MD"
+            sha="${PR_BASE:-$(git rev-list --first-parent -2 HEAD | tail -1)}"
           fi
-          EXIT_CODE=$?
-          set -e
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
-          if [[ -f "$REPORT_MD" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-            cat "$REPORT_MD" >> "$GITHUB_STEP_SUMMARY"
+      - name: Cache compiled benchmark base
+        id: compiler
+        uses: actions/cache@v4
+        with:
+          path: |
+            .benchmark-base/dist
+            .benchmark-base/package.json
+          key: hsc-benchmark-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.base.outputs.sha }}
+
+      - name: Compile benchmark base on cache miss
+        if: steps.compiler.outputs.cache-hit != 'true'
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: |
+          mkdir -p .benchmark-base
+          git archive "$BASE_SHA" | tar -x -C .benchmark-base
+          ln -s "$GITHUB_WORKSPACE/node_modules" .benchmark-base/node_modules
+          npm --prefix .benchmark-base run build
+          cp .benchmark-base/src/hs_bridge_core.brs .benchmark-base/dist/
+
+      - name: Run runtime performance benchmarks
+        if: github.event_name != 'push'
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+          MODE: ${{ (github.event_name == 'schedule' || contains(github.event.pull_request.labels.*.name, 'bench:in-depth')) && 'in-depth' || inputs.benchmark_mode || 'canary' }}
+          GROUP: ${{ github.event_name == 'schedule' && 'all' || inputs.benchmark_group || 'core' }}
+          TZ: UTC
+        run: |
+          node scripts/benchmark-ci.mjs .benchmark-base "$BASE_SHA" --mode "$MODE" --group "$GROUP" \
+            --markdown-out "$RUNNER_TEMP/perf-bench-report.md"
+
+      - name: Report runtime comparison
+        if: always() && github.event_name != 'push'
+        run: |
+          if [[ -f "$RUNNER_TEMP/perf-bench-report.md" ]]; then
+            cat "$RUNNER_TEMP/perf-bench-report.md" >> "$GITHUB_STEP_SUMMARY"
           fi
-          exit "$EXIT_CODE"

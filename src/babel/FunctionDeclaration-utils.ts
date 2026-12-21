@@ -155,7 +155,7 @@ export function handleReturnStatement(node: ReturnStatement, state: TranspileSta
     console.warn('Return statement found outside of a function');
   }
   if (isInsideEnclosingFinallyProtectedRegion(state.nodePath)) {
-    return handleFinallyProtectedReturnStatement(node);
+    return handleFinallyProtectedReturnStatement(node, state);
   }
   // async-lowered functions record the result on the state AA and exit the
   // step machine with return-code 0 (complete)

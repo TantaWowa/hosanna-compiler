@@ -1033,6 +1033,30 @@
           "iterations": 180
         }
       }
+    },
+    {
+      "fingerprint": "7ddb01348bbc2d17",
+      "label": "Apple M5 Max (18 cores, 128GB)",
+      "cpu": "Apple M5 Max",
+      "cpuCores": 18,
+      "totalMemoryGB": 128,
+      "platform": "darwin",
+      "arch": "arm64",
+      "tolerancePercent": 25,
+      "minDeltaMs": 2,
+      "updatedAt": "2026-12-21T11:13:01.168Z",
+      "features": {
+        "finally-return": {
+          "usPerOp": 36.6667,
+          "medianMs": 22,
+          "iterations": 600
+        },
+        "finally-return:local": {
+          "usPerOp": 10,
+          "medianMs": 6,
+          "iterations": 600
+        }
+      }
     }
   ]
 }

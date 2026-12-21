@@ -63,6 +63,8 @@ export interface BenchmarkRunnerOptions {
   updateBaseline?: boolean;
   gitRef?: string;
   gitSha?: string;
+  /** Run this compiler on the same workloads and sampling plan before each candidate measurement. */
+  executeBaselineFn?: typeof executeWorkload;
   /** Optional workload execution override for deterministic unit testing. */
   executeWorkloadFn?: (
     workload: BenchmarkWorkload,
@@ -96,7 +98,7 @@ export async function runBenchmarks(
   }
 
   const baselineFile =
-    options.machineBaseline === undefined
+    !options.executeBaselineFn && options.machineBaseline === undefined
       ? loadBenchmarkBaselines(options.baselineFilePath)
       : undefined;
   const machineBaseline =
@@ -118,6 +120,7 @@ export async function runBenchmarks(
   const runSingleMode = async (
     mode: BenchmarkMode,
     modeRetries: number,
+    workloads = selectedWorkloads,
   ): Promise<ModeRunReport> => {
     const sampling = resolveSampling(mode, requestedMode, options);
     const wallStart = performance.now();
@@ -125,74 +128,45 @@ export async function runBenchmarks(
     const workloadResults = new Map<string, FeatureComparison[]>();
     const workloadCompileMs = new Map<string, number>();
 
-    for (const workload of selectedWorkloads) {
+    const measure = async (workload: BenchmarkWorkload, attempts: number) => {
       const params: WorkloadRunParams = {
         mode,
         iterations: mode === 'canary' ? workload.canaryIterations : workload.inDepthIterations,
-        warmupRuns: sampling.warmupRuns,
-        sampleRuns: sampling.sampleRuns,
+        ...sampling,
       };
+      const base = options.executeBaselineFn ? await options.executeBaselineFn(workload, params) : undefined;
       const measurements = await execFn(workload, params);
-      if (measurements.length > 0) {
-        workloadCompileMs.set(workload.id, measurements[0].compileMs);
-      }
-      const compared = measurements.map(measurement =>
-        compareFeatureToBaseline(
-          measurement,
-          machineBaseline?.features[measurement.feature],
-          {
-            defaultTolerancePercent: defaultTolerance,
-            defaultMinDeltaMs,
-            attempts: 1,
-          },
-        ),
-      );
-      workloadResults.set(workload.id, compared);
-    }
-
-    // Retry only workloads that showed regression to filter transient host load.
-    for (let attempt = 2; attempt <= 1 + modeRetries; attempt += 1) {
-      const regressedWorkloadIds = selectedWorkloads
-        .filter(w =>
-          (workloadResults.get(w.id) ?? []).some(item => item.status === 'fail_regression'),
-        )
-        .map(w => w.id);
-
-      if (regressedWorkloadIds.length === 0) {
-        break;
-      }
-
-      for (const workloadId of regressedWorkloadIds) {
-        const workload = selectedWorkloads.find(w => w.id === workloadId);
-        if (!workload) continue;
-        const params: WorkloadRunParams = {
-          mode,
-          iterations: mode === 'canary' ? workload.canaryIterations : workload.inDepthIterations,
-          warmupRuns: sampling.warmupRuns,
-          sampleRuns: sampling.sampleRuns,
-        };
-        const measurements = await execFn(workload, params);
-        if (measurements.length > 0) {
-          workloadCompileMs.set(workload.id, measurements[0].compileMs);
+      if (options.executeBaselineFn) {
+        const expected = mode === 'canary' ? [workload.id] : workload.features ?? [workload.id];
+        for (const [side, rows] of [['base', base], ['candidate', measurements]] as const) {
+          if (!expected.length || rows?.length !== expected.length || expected.some((id, i) =>
+            rows[i].workloadId !== workload.id || rows[i].feature !== id || rows[i].iterations !== params.iterations
+            || !Number.isFinite(rows[i].medianMs) || rows[i].medianMs <= 0
+            || !Number.isFinite(rows[i].usPerOp) || rows[i].usPerOp <= 0 || !rows[i].checksumPassed
+          )) {
+            throw new Error(`Missing or invalid ${side} comparison for ${workload.id} (${mode})`);
+          }
         }
-        const compared = measurements.map(measurement =>
-          compareFeatureToBaseline(
-            measurement,
-            machineBaseline?.features[measurement.feature],
-            {
-              defaultTolerancePercent: defaultTolerance,
-              defaultMinDeltaMs,
-              attempts: attempt,
-            },
-          ),
-        );
-        workloadResults.set(workload.id, compared);
       }
+      if (measurements.length > 0) workloadCompileMs.set(workload.id, measurements[0].compileMs);
+      workloadResults.set(workload.id, measurements.map((measurement, index) =>
+        compareFeatureToBaseline(measurement, base ? base[index] : machineBaseline?.features[measurement.feature], {
+          defaultTolerancePercent: defaultTolerance, defaultMinDeltaMs, attempts,
+        }),
+      ));
+    };
+
+    for (const workload of workloads) await measure(workload, 1);
+    // Retry only workloads that showed regression to filter transient host load.
+    for (let attempt = 2; attempt <= 1 + modeRetries; attempt++) {
+      const regressed = workloads.filter(w => workloadResults.get(w.id)?.some(item => item.status === 'fail_regression'));
+      if (!regressed.length) break;
+      for (const workload of regressed) await measure(workload, attempt);
     }
 
     const totalWallClockMs = roundMs(performance.now() - wallStart);
     const allFeatures: FeatureComparison[] = [];
-    for (const workload of selectedWorkloads) {
+    for (const workload of workloads) {
       allFeatures.push(...(workloadResults.get(workload.id) ?? []));
     }
 
@@ -209,8 +183,8 @@ export async function runBenchmarks(
       status,
       timestamp: new Date().toISOString(),
       machine: profile,
-      baselineFingerprint: machineBaseline?.fingerprint,
-      baselineGitRef: machineBaseline?.gitRef,
+      baselineFingerprint: options.executeBaselineFn ? profile.fingerprint : machineBaseline?.fingerprint,
+      baselineGitRef: options.executeBaselineFn ? options.baselineGitRef : machineBaseline?.gitRef,
       baselineUpdatedAt: machineBaseline?.updatedAt,
       totalBrsExecutionMs,
       totalCompileMs,
@@ -228,7 +202,10 @@ export async function runBenchmarks(
     canaryReport = await runSingleMode('canary', options.updateBaseline ? 0 : retries);
     if (canaryReport.status === 'fail_regression' && autoInDepth && !options.updateBaseline) {
       autoTriggeredInDepth = true;
-      inDepthReport = await runSingleMode('in-depth', 0);
+      // CI already measured both compilers. Repeat only the regressed workloads in depth.
+      const suspects = canaryReport.features.filter(f => f.status === 'fail_regression').map(f => f.workloadId);
+      const targets = options.executeBaselineFn ? selectedWorkloads.filter(w => suspects.includes(w.id)) : selectedWorkloads;
+      inDepthReport = await runSingleMode('in-depth', 0, targets);
     }
   } else {
     inDepthReport = await runSingleMode('in-depth', 0);

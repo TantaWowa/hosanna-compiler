@@ -20,7 +20,7 @@ export interface WorkloadRunParams {
 export interface BenchmarkWorkload {
   id: string;
   description: string;
-  /** Compatibility group (`core` runs on pre-async tags and main; `opt-in` is main-only). Defaults to `'core'`. */
+  /** Workload group. The default PR canary runs the core group. */
   group?: BenchmarkWorkloadGroup;
   /** Feature IDs produced by this workload (primary in canary, primary + sub-cases in in-depth). Defaults to `[id]`. */
   features?: string[];

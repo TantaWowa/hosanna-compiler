@@ -209,7 +209,7 @@ describe('benchmark runner: baseline comparison and threshold logic', () => {
   });
 });
 
-describe('benchmark runner: canary retries, auto in-depth escalation, and on-demand modes', () => {
+describe('sanity: benchmark runner: canary retries, auto in-depth escalation, and on-demand modes', () => {
   const baseline: BenchmarkMachineBaseline = {
     fingerprint: TEST_PROFILE.fingerprint,
     label: 'Test CPU (8 cores, 32GB)',
@@ -228,6 +228,50 @@ describe('benchmark runner: canary retries, auto in-depth escalation, and on-dem
   };
 
   const workloads = [makeFakeWorkload('feature-a'), makeFakeWorkload('feature-b')];
+
+  it('pairs identical workloads against the base compiler and deepens only persistent regressions', async () => {
+    const calls: string[] = [];
+    const measure = (side: string) => async (w: BenchmarkWorkload, params: WorkloadRunParams) => {
+      calls.push(`${side}:${w.id}:${params.mode}`);
+      const ms = side === 'candidate' && w.id === 'feature-b' ? 400 : 100;
+      return [makeMeasurement({ feature: w.id, iterations: params.iterations, samplesMs: [ms] })];
+    };
+    const result = await runBenchmarks({
+      workloads,
+      executeBaselineFn: measure('base'),
+      executeWorkloadFn: measure('candidate'),
+    });
+    expect(calls).toEqual([
+      'base:feature-a:canary', 'candidate:feature-a:canary',
+      'base:feature-b:canary', 'candidate:feature-b:canary',
+      'base:feature-b:canary', 'candidate:feature-b:canary',
+      'base:feature-b:in-depth', 'candidate:feature-b:in-depth',
+    ]);
+    expect(result.exitCode).toBe(2);
+    expect(result.inDepth?.features[0].ratio).toBe(4);
+  });
+
+  it.each(['base', 'candidate'])('rejects a missing %s measurement even with a stored baseline', async side => {
+    const measure = (name: string) => async (w: BenchmarkWorkload) =>
+      side === name ? [] : [makeMeasurement({ feature: w.id })];
+    await expect(runBenchmarks({
+      workloads,
+      machineBaseline: baseline,
+      executeBaselineFn: measure('base'),
+      executeWorkloadFn: measure('candidate'),
+    })).rejects.toThrow(`Missing or invalid ${side} comparison`);
+  });
+
+  it('requires all declared subcases in a paired in-depth comparison', async () => {
+    const workload = { ...workloads[0], features: ['feature-a', 'feature-a:detail'] };
+    const measure = async () => [makeMeasurement({ feature: workload.id, iterations: workload.inDepthIterations })];
+    await expect(runBenchmarks({
+      mode: 'in-depth',
+      workloads: [workload],
+      executeBaselineFn: measure,
+      executeWorkloadFn: measure,
+    })).rejects.toThrow('Missing or invalid base comparison');
+  });
 
   it('passes in canary mode without running in-depth when within tolerance', async () => {
     const calls: Array<{ id: string; mode: string; iterations: number }> = [];
