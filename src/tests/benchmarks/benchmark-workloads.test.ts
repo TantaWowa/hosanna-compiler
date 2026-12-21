@@ -145,7 +145,10 @@ describe('benchmark workloads: end-to-end brs-engine verification', () => {
       });
 
       expect(canaryResult.exitCode).toBe(0);
-      expect(canaryResult.effectiveReport.features.map(f => f.feature)).toEqual(EXPECTED_CORE_IDS);
+      expect(canaryResult.effectiveReport.features.map(f => f.feature)).toEqual([
+        ...EXPECTED_CORE_IDS,
+        'finally-return:local',
+      ]);
       for (const comparison of canaryResult.effectiveReport.features) {
         const workload = CORE_WORKLOADS.find(w => w.id === comparison.workloadId)!;
         expect(comparison.actual.checksumPassed).toBe(true);

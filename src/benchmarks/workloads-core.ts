@@ -8,7 +8,10 @@ interface MeasureSpec {
 }
 
 function renderMainEntries(params: WorkloadRunParams, primary: MeasureSpec, subCases: MeasureSpec[]): string {
-  const specs = params.mode === 'in-depth' ? [primary, ...subCases] : [primary];
+  return renderEntries(params, params.mode === 'in-depth' ? [primary, ...subCases] : [primary]);
+}
+
+function renderEntries(params: WorkloadRunParams, specs: MeasureSpec[]): string {
   const lines = specs.map(
     (spec, idx) => `
         const entry_${idx} = ht_benchMeasure(
@@ -1778,8 +1781,10 @@ export const finallyReturnWorkload: BenchmarkWorkload = {
   group: 'core',
   description: 'Recursive and local returns through synchronous finally blocks',
   features: ['finally-return', 'finally-return:local'],
-  canaryIterations: 150,
-  inDepthIterations: 600,
+  // Time both paths in a single compilation. The local case needs enough work for a millisecond timer.
+  includeSubcasesInCanary: true,
+  canaryIterations: 600,
+  inDepthIterations: 2400,
   createFiles: (params: WorkloadRunParams) => {
     const n = params.iterations;
     return [
@@ -1811,11 +1816,10 @@ export const finallyReturnWorkload: BenchmarkWorkload = {
         }
         return sum + state.cleanups;
       }
-      ${renderMainEntries(
-        params,
+      ${renderEntries(params, [
         { feature: 'finally-return', expected: n * (7 + 4), callExpr: 'runReturns(iterations, 3)' },
-        [{ feature: 'finally-return:local', expected: n * (7 + 1), callExpr: 'runReturns(iterations, 0)' }],
-      )}
+        { feature: 'finally-return:local', expected: n * (7 + 1), callExpr: 'runReturns(iterations, 0)' },
+      ])}
       `,
       ),
     ];

@@ -22,8 +22,10 @@ export interface BenchmarkWorkload {
   description: string;
   /** Workload group. The default PR canary runs the core group. */
   group?: BenchmarkWorkloadGroup;
-  /** Feature IDs produced by this workload (primary in canary, primary + sub-cases in in-depth). Defaults to `[id]`. */
+  /** All feature IDs produced by the in-depth workload. Defaults to `[id]`. */
   features?: string[];
+  /** Require all declared features in the canary as well as in depth. */
+  includeSubcasesInCanary?: boolean;
   /** Iteration count used in canary mode. */
   canaryIterations: number;
   /** Iteration count used in in-depth mode. */
