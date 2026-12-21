@@ -76,6 +76,7 @@ describe('logical value-chain grouping', () => {
             ht_testResult(grouped('', 'B', 'C', 'D'), '', 'falsy gate identity'),
             ht_testResult(grouped(true, false, 0, 'D'), 'D', 'mixed false values'),
             ht_testResult(grouped(7, false, true, 'D'), true, 'boolean operand identity'),
+            // hs:disable-next-line HS-1163
             ht_testResult(grouped({ id: 'first' }, false, second, third).id, 'second', 'object identity'),
             ht_testResult(nested('', 'B', '', 'D', 'E'), 'E', 'nested right groups'),
             ht_testResult(nested('A', 'B', 'C', 'D', 'E'), 'C', 'nested left and right groups'),
@@ -90,6 +91,7 @@ describe('logical value-chain grouping', () => {
     await transpileAndRunBrs([
       new HsTestFile('source/main.ts', `// hs:no-module
         function record(state: any, label: string, value: any): any {
+          // hs:disable-next-line HS-1163
           state.log += label;
           return value;
         }

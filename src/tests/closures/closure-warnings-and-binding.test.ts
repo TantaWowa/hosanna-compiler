@@ -77,15 +77,19 @@ describe('Function and closure tests', async () => {
               value: 10,
               addValue: () => {
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 console.info('addValue b4', this.value);
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 this.value += 10;
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 console.info('addValue after', this.value);
               }
             };
             obj.addValue();
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             ht_return([ht_testResult(this.value, 40)]);
           }
         `),
@@ -108,6 +112,7 @@ describe('Function and closure tests', async () => {
               value: 10,
               addValue: () => {
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 this.value += 10;
               }
             };
@@ -118,6 +123,7 @@ describe('Function and closure tests', async () => {
             obj.addValue();
             ht_return([
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               ht_testResult(this.value, 15),
               ht_testResult(obj.value, 10),
               ht_testResult(other.value, 30)
@@ -134,11 +140,12 @@ describe('Function and closure tests', async () => {
 
             function _main(){
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               this.value = 10;
 
               const f = function(amount){
                 // @ts-expect-error
-                // hs:disable-next-line ThisInNonArrowClosure
+                // hs:disable-next-line ThisInNonArrowClosure, HS-1163
                 this.value += amount;
               };
               const obj = {
@@ -154,6 +161,7 @@ describe('Function and closure tests', async () => {
 
               ht_return([
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 ht_testResult(this.value, 10),
                 ht_testResult(objA.value, 15),
                 ht_testResult(objB.value, 30)
@@ -170,11 +178,13 @@ describe('Function and closure tests', async () => {
 
             function _main(){
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               this.value = 10;
               const obj = {
                 value: 0,
                 addValue: (amount) => {
                   // @ts-expect-error
+                  // hs:disable-next-line HS-1163
                   this.value += amount;
                 }
               };
@@ -189,6 +199,7 @@ describe('Function and closure tests', async () => {
                 ht_testResult(objA.value, 10),
                 ht_testResult(objB.value, 20),
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 ht_testResult(this.value, 25)
                 ]);
             }
@@ -204,7 +215,7 @@ describe('Function and closure tests', async () => {
             function _main(){
               const func = function (amount: number) {
                 // @ts-expect-error
-                // hs:disable-next-line ThisInNonArrowClosure
+                // hs:disable-next-line ThisInNonArrowClosure, HS-1163
                 this.value += amount;
               }
               const obj: {value: number, addValue: (v: number) =>number } = {
@@ -366,6 +377,7 @@ describe('Function and closure tests', async () => {
               value: 10,
               addValue: () => {
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 this.value += 10;
               }
             };

@@ -16,6 +16,7 @@ describe('logical expressions', () => {
           function _main() {
             const v1 = { a: true};
             const v2 = undefined;
+            // hs:disable-next-line HS-1163
             const result1: boolean = v1?.a || v2?.a;
 
             ht_return([
@@ -73,6 +74,7 @@ describe('logical expressions', () => {
           function _main() {
             const v1 = { a: false};
             const v2 = undefined;
+            // hs:disable-next-line HS-1163
             const result1: boolean = v1?.a || v2?.a;
 
             ht_return([
@@ -92,6 +94,7 @@ describe('logical expressions', () => {
           function _main() {
             const v1 = undefined;
             const v2 = { a: true};
+            // hs:disable-next-line HS-1163
             const result1: boolean = v1?.a || v2?.a;
 
             ht_return([
@@ -111,6 +114,7 @@ describe('logical expressions', () => {
           function _main() {
             const v1 = undefined;
             const v2 = { a: false};
+            // hs:disable-next-line HS-1163
             const result1: boolean = v1?.a || v2?.a;
 
             ht_return([
@@ -145,6 +149,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = { a: true};
               const v2 = undefined;
+              // hs:disable-next-line HS-1163
               const result1 = returnBoolean(v1?.a || v2?.a);
 
               ht_return([
@@ -214,6 +219,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = { a: false};
               const v2 = undefined;
+              // hs:disable-next-line HS-1163
               const result1 = returnBoolean(v1?.a || v2?.a);
 
               ht_return([
@@ -237,6 +243,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: true};
+              // hs:disable-next-line HS-1163
               const result1 = returnBoolean(v1?.a || v2?.a);
 
               ht_return([
@@ -260,6 +267,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: false};
+              // hs:disable-next-line HS-1163
               const result1 = returnBoolean(v1?.a || v2?.a);
 
               ht_return([
@@ -284,6 +292,7 @@ describe('logical expressions', () => {
               const v1 = { a: true };
               const v2 = undefined;
               const results: boolean[] = [];
+              // hs:disable-next-line HS-1163
               results.push(v1?.a || v2?.a);
 
               ht_return([
@@ -344,6 +353,7 @@ describe('logical expressions', () => {
               const v1 = { a: false };
               const v2 = undefined;
               const results: boolean[] = [];
+              // hs:disable-next-line HS-1163
               results.push(v1?.a || v2?.a);
 
               ht_return([
@@ -364,6 +374,7 @@ describe('logical expressions', () => {
               const v1 = undefined;
               const v2 = { a: true };
               const results: boolean[] = [];
+              // hs:disable-next-line HS-1163
               results.push(v1?.a || v2?.a);
 
               ht_return([
@@ -384,6 +395,7 @@ describe('logical expressions', () => {
               const v1 = undefined;
               const v2 = { a: false };
               const results: boolean[] = [];
+              // hs:disable-next-line HS-1163
               results.push(v1?.a || v2?.a);
 
               ht_return([
@@ -411,6 +423,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = { a: "first" };
               const v2 = undefined;
+              // hs:disable-next-line HS-1163
               const result1 = returnAny(v1?.a || v2?.a);
 
               ht_return([
@@ -480,6 +493,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: "second" };
+              // hs:disable-next-line HS-1163
               const result1 = returnAny(v1?.a || v2?.a);
 
               ht_return([
@@ -503,6 +517,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: "" };
+              // hs:disable-next-line HS-1163
               const result1 = returnAny(v1?.a || v2?.a);
 
               ht_return([
@@ -528,6 +543,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = { a: true };
               const v2 = undefined;
+              // hs:disable-next-line HS-1163
               const obj: IBooleanValue = { value: v1?.a || v2?.a };
 
               ht_return([
@@ -591,6 +607,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = { a: false };
               const v2 = undefined;
+              // hs:disable-next-line HS-1163
               const obj: IBooleanValue = { value: v1?.a || v2?.a };
 
               ht_return([
@@ -612,6 +629,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: true };
+              // hs:disable-next-line HS-1163
               const obj: IBooleanValue = { value: v1?.a || v2?.a };
 
               ht_return([
@@ -637,6 +655,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = { a: "hello" };
               const v2 = undefined;
+              // hs:disable-next-line HS-1163
               const obj: IAnyValue = { value: v1?.a || v2?.a };
 
               ht_return([
@@ -700,6 +719,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: "fallback" };
+              // hs:disable-next-line HS-1163
               const obj: IAnyValue = { value: v1?.a || v2?.a };
 
               ht_return([
@@ -721,6 +741,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: "" };
+              // hs:disable-next-line HS-1163
               const obj: IAnyValue = { value: v1?.a || v2?.a };
 
               ht_return([
@@ -800,6 +821,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: true};
+              // hs:disable-next-line HS-1163
               const result1: boolean = v1?.a && v2?.a;
 
               ht_return([
@@ -819,6 +841,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: false};
+              // hs:disable-next-line HS-1163
               const result1: boolean = v1?.a && v2?.a;
 
               ht_return([
@@ -970,6 +993,7 @@ describe('logical expressions', () => {
               const v1 = { a: false };
               const v2 = undefined;
               const v3 = 'hello';
+              // hs:disable-next-line HS-1163
               const result1: boolean = v1?.a || v2?.a || v3;
 
               ht_return([
@@ -990,6 +1014,7 @@ describe('logical expressions', () => {
               const v1 = { a: false };
               const v2 = undefined;
               const v3 = undefined;
+              // hs:disable-next-line HS-1163
               const result1: boolean = v1?.a || v2?.a || v3;
 
               ht_return([
@@ -1010,6 +1035,7 @@ describe('logical expressions', () => {
               const v1 = { a: false };
               const v2 = undefined;
               const v3 = { a: false };
+              // hs:disable-next-line HS-1163
               const result1: boolean = v1?.a || v2?.a || v3?.a;
 
               ht_return([
@@ -1034,6 +1060,7 @@ describe('logical expressions', () => {
               const v1 = { a: false };
               const v2 = undefined;
               const v3 = { a: true };
+              // hs:disable-next-line HS-1163
               const result1: boolean = (v1?.a || (v2?.a || v3?.a));
               ht_return([
                 ht_testResult(result1, true),
@@ -1070,6 +1097,7 @@ describe('logical expressions', () => {
               const v1 = { a: true };
               const v2 = undefined;
               const v3 = { a: true };
+              // hs:disable-next-line HS-1163
               const result1: boolean = (v1?.a && (v2?.a || v3?.a));
               ht_return([
                 ht_testResult(result1, true),
@@ -1344,6 +1372,7 @@ describe('logical expressions', () => {
               const v3 = 'third';
 
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               const result1: boolean = v1?.a && v2?.a && v3;
 
               ht_return([
@@ -1388,6 +1417,7 @@ describe('logical expressions', () => {
               const v3 = 'third';
 
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               const result1: boolean = v1?.a && v2 && v3;
 
               ht_return([
@@ -1438,6 +1468,7 @@ describe('logical expressions', () => {
           function _main() {
             const v1 = { a: true };
             const v2 = undefined;
+            // hs:disable-next-line HS-1163
             const result = returnBoolean(v1?.a || v2?.a);
 
             ht_return([ht_testResult(result, true)]);
@@ -1511,6 +1542,7 @@ describe('logical expressions', () => {
           function _main() {
             const v1 = { a: "hello" };
             const v2 = undefined;
+            // hs:disable-next-line HS-1163
             const result = returnValue(v1?.a || v2?.a);
 
             ht_return([ht_testResult(result, "hello")]);
@@ -1628,6 +1660,7 @@ describe('logical expressions', () => {
           function _main() {
             const v1 = { a: true};
             const v2 = undefined;
+            // hs:disable-next-line HS-1163
             const result1: boolean = v1?.a || v2?.a;
 
             ht_return([
@@ -1682,6 +1715,7 @@ describe('logical expressions', () => {
           function _main() {
             const v1 = { a: false};
             const v2 = undefined;
+            // hs:disable-next-line HS-1163
             const result1 = v1?.a || v2?.a;
 
             ht_return([
@@ -1700,6 +1734,7 @@ describe('logical expressions', () => {
           function _main() {
             const v1 = undefined;
             const v2 = { a: true};
+            // hs:disable-next-line HS-1163
             const result1 = v1?.a || v2?.a;
 
             ht_return([
@@ -1718,6 +1753,7 @@ describe('logical expressions', () => {
           function _main() {
             const v1 = undefined;
             const v2 = { a: false};
+            // hs:disable-next-line HS-1163
             const result1 = v1?.a || v2?.a;
 
             ht_return([
@@ -1979,6 +2015,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: true};
+              // hs:disable-next-line HS-1163
               const result1 = v1?.a && v2?.a;
 
               ht_return([
@@ -1997,6 +2034,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: true};
+              // hs:disable-next-line HS-1163
               const result1: boolean = v1?.a && v2?.a;
 
               ht_return([
@@ -2015,6 +2053,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: false};
+              // hs:disable-next-line HS-1163
               const result1: boolean = v1?.a && v2?.a;
 
               ht_return([
@@ -2039,6 +2078,7 @@ describe('logical expressions', () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: false};
+              // hs:disable-next-line HS-1163
               const result1 = v1?.a && v2?.a;
 
               ht_return([
@@ -2338,6 +2378,7 @@ describe('logical expressions', () => {
               const v1 = { a: false };
               const v2 = undefined;
               const v3 = 'hello';
+              // hs:disable-next-line HS-1163
               const result1 = v1?.a || v2?.a || v3;
 
               ht_return([
@@ -2357,6 +2398,7 @@ describe('logical expressions', () => {
               const v1 = { a: false };
               const v2 = undefined;
               const v3 = undefined;
+              // hs:disable-next-line HS-1163
               const result1 = v1?.a || v2?.a || v3;
 
               ht_return([
@@ -2376,6 +2418,7 @@ describe('logical expressions', () => {
               const v1 = { a: false };
               const v2 = undefined;
               const v3 = { a: false };
+              // hs:disable-next-line HS-1163
               const result1 = v1?.a || v2?.a || v3?.a;
 
               ht_return([
@@ -2533,6 +2576,7 @@ describe('logical expressions', () => {
               const v1 = { a: true };
               const v2 = undefined;
               const v3 = 'third';
+              // hs:disable-next-line HS-1163
               const result1 = v1?.a && v2?.a && v3;
 
               ht_return([
@@ -2571,6 +2615,7 @@ describe('logical expressions', () => {
               const v1 = undefined;
               const v2 = 'second';
               const v3 = 'third';
+              // hs:disable-next-line HS-1163
               const result1 = v1?.a && v2 && v3;
 
               ht_return([
@@ -3147,6 +3192,7 @@ describe('logical expressions', () => {
             const v1 = undefined;
             const v2 = { a: "two" };
             let result = false;
+            // hs:disable-next-line HS-1163
             if (v1?.a || v2?.a) {
               result = true;
             }
@@ -3166,6 +3212,7 @@ describe('logical expressions', () => {
             const v1 = undefined;
             const v2 = { a: "" };
             let result = false;
+            // hs:disable-next-line HS-1163
             if (v1?.a || v2?.a) {
               result = true;
             }
@@ -3270,6 +3317,7 @@ describe('logical expressions', () => {
           function _main() {
             const v1 = undefined;
             const v2 = { a: true };
+            // hs:disable-next-line HS-1163
             const result = (v1?.a || v2?.a) ? 'yes' : 'no';
 
             ht_return([
@@ -3401,6 +3449,7 @@ describe('logical expressions', () => {
             const focusLockedView = {};
 
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             const test: boolean = ((isFocusLocked && !forced) && !(newFocus as any).isDescendantOf.call(this, [focusLockedView])) === true;
 
             ht_return([
@@ -3433,6 +3482,7 @@ describe('logical expressions', () => {
             const focusLockedView = {};
 
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             const test2: boolean = (isFocusLocked && !forced) && !(newFocus as any).isDescendantOf.call(this, [focusLockedView]);
 
             ht_return([
@@ -3495,6 +3545,7 @@ describe('logical expressions', () => {
             const focusLockedView = {};
 
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             const test3: boolean = (isFocusLocked && !forced) && !(newFocus as any).isDescendantOf.call(this, [focusLockedView]) as boolean;
 
             ht_return([
@@ -3527,6 +3578,7 @@ describe('logical expressions', () => {
 
             let result = false;
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             if ((((isFocusLocked && !forced) && !(newFocus as any).isDescendantOf.call(this, [focusLockedView])) as boolean)) {
               result = true;
             }
@@ -3561,6 +3613,7 @@ describe('logical expressions', () => {
 
             let result = false;
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             if (((isFocusLocked && !forced) && !(newFocus as any).isDescendantOf.call(this, [focusLockedView])) as boolean) {
               result = true;
             }
@@ -3595,6 +3648,7 @@ describe('logical expressions', () => {
 
             let result = false;
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             if ((isFocusLocked && !forced) && !(newFocus as any).isDescendantOf.call(this, [focusLockedView])) {
               result = true;
             }

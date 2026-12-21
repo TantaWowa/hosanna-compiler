@@ -128,6 +128,7 @@ class TestClass {
   setupObserver() {
     // This should NOT emit an error - this is a regular method call, not inside a closure
     const store: any = {};
+    // hs:disable-next-line HS-1163
     store.method = this.onUserData.bind(this);
     return store;
   }

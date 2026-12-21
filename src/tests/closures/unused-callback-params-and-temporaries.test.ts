@@ -269,8 +269,10 @@ describe('unused-variable warnings in generated BrightScript callbacks and state
 
         return {
           c0: readConst(),
+          // hs:disable-next-line HS-1163
           c0Extra: asAny0(1, 2, 3),
           c1: readScope(),
+          // hs:disable-next-line HS-1163
           c1Extra: asAny1(9, 8),
           c1Bound: boundScope(),
           c2: readArg(6),
@@ -350,7 +352,9 @@ describe('unused-variable warnings in generated BrightScript callbacks and state
 
         // Standalone lowered call statements (must not get unused temp)
         state.rows.push(n + 2, n + 3);
+        // hs:disable-next-line HS-1163
         getAnyBucket().clear();
+        // hs:disable-next-line HS-1163
         getAnyBucket().add(n + 4);
 
         // Optional-chain statement calls (must use hs_discard, not unused temp)

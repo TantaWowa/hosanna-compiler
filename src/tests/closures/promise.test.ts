@@ -25,18 +25,24 @@ describe('Promises', async () => {
         function _main(){
           const cap = 2;
           // @ts-expect-error
+          // hs:disable-next-line HS-1163
           this.v = 333;
           // @ts-expect-error
+          // hs:disable-next-line HS-1163
           this.message = 'Jesus';
           const runner = (value) => {
             console.info('I executed ')
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             console.info('message is ', this.message);
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             console.info('v is', this.v);
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.v = 20 + value + cap;
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.message = 'hello';
             return value;
             };
@@ -45,8 +51,10 @@ describe('Promises', async () => {
             ht_return([
               ht_testResult(cap, 2),
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               ht_testResult(this.message, 'hello'),
               // @ts-expect-error
+            // hs:disable-next-line HS-1163
             ht_testResult(this.v, 32),
           ]);
         }
@@ -64,18 +72,24 @@ describe('Promises', async () => {
           const cap = 2;
           const value = 99;
           // @ts-expect-error
+          // hs:disable-next-line HS-1163
           this.value = 333;
           // @ts-expect-error
+          // hs:disable-next-line HS-1163
           this.message = 'Jesus';
           const runner = (value: number) => {
             console.info('I executed ')
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             console.info('message is ', this.message);
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             console.info('v is', this.v);
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.v = 20 + value + cap;
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.message = 'hello';
             return value;
             };
@@ -84,8 +98,10 @@ describe('Promises', async () => {
             ht_return([
               ht_testResult(cap, 2),
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               ht_testResult(this.message, 'hello'),
               // @ts-expect-error
+            // hs:disable-next-line HS-1163
             ht_testResult(this.v, 32),
           ]);
         }
@@ -107,12 +123,16 @@ describe('Promises', async () => {
           const runner = (value) => {
             console.info('I executed ')
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             console.info('message is ', this.message);
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             console.info('v is', this.v);
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.v = 20 + value + cap;
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.message = 'hello';
             return value;
           };
@@ -198,18 +218,24 @@ describe('Promises', async () => {
         function _main(){
           const cap = 2;
           // @ts-expect-error
+          // hs:disable-next-line HS-1163
           this.v = 333;
           // @ts-expect-error
+          // hs:disable-next-line HS-1163
           this.message = 'Jesus';
           const runner = (value) => {
             console.info('I executed ')
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             console.info('message is ', this.message);
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             console.info('v is', this.v);
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.v = 20 + value + cap;
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.message = 'hello';
             return value;
             };
@@ -218,8 +244,10 @@ describe('Promises', async () => {
             ht_return([
               ht_testResult(cap, 2),
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               ht_testResult(this.message, 'hello'),
               // @ts-expect-error
+            // hs:disable-next-line HS-1163
             ht_testResult(this.v, 32),
           ]);
         }
@@ -238,18 +266,24 @@ describe('Promises', async () => {
         function _main(){
           const cap = 2;
           // @ts-expect-error
+          // hs:disable-next-line HS-1163
           this.v = 333;
           // @ts-expect-error
+          // hs:disable-next-line HS-1163
           this.message = 'Jesus';
           const runner = (value) => {
             console.info('I executed ')
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             console.info('message is ', this.message);
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             console.info('v is', this.v);
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.v = 20 + value + cap;
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.message = 'hello';
             return value;
             };
@@ -258,12 +292,16 @@ describe('Promises', async () => {
             const runner2 = (value: number, callback: (v: number) => number) => {
               console.info('I executed ')
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               console.info('message is ', this.message);
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               console.info('v is', this.v);
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               this.v = 20 + value + cap;
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               this.message = 'hello';
               callback(value);
               };
@@ -272,8 +310,10 @@ describe('Promises', async () => {
               ht_return([
                 ht_testResult(cap, 2),
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 ht_testResult(this.message, 'hello'),
                 // @ts-expect-error
+            // hs:disable-next-line HS-1163
             ht_testResult(this.v, 32),
           ]);
         }
@@ -508,6 +548,7 @@ describe('Promises', async () => {
           state: 'failed',
         });
         // @ts-expect-error
+        // hs:disable-next-line HS-1163
         this.complete({
           id: cap,
           data: reason,

@@ -162,7 +162,9 @@ describe('General member expression tests', async () => {
         new HsTestFile('source/main.ts',
           `// hs:no-module
             function _main() {
+              // hs:disable-next-line HS-1163
               getBeaconModule().firedBeacons.add('testBeacon');
+              // hs:disable-next-line HS-1163
               getBeaconModule()?.firedBeacons?.add?.('testBeacon');
 
               ht_return([

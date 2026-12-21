@@ -225,7 +225,7 @@ describe('transpileOptions.lazyInject', () => {
               const _bad = new MissingEagerView();
             } catch (e: any) {
               threwOnMissingEagerCtor = true;
-              errorMessage = e.message;
+              errorMessage = (e as Error).message;
             }
 
             // @ts-expect-error
@@ -448,7 +448,7 @@ describe('transpileOptions.lazyInject', () => {
               const _ignored = v.missingService;
             } catch (e: any) {
               threwOnRead = true;
-              errorMessage = e.message;
+              errorMessage = (e as Error).message;
             }
 
             const late = new Service('late');

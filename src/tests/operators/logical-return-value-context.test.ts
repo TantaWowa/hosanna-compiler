@@ -78,6 +78,7 @@ describe('logical expressions use their nearest value consumer', () => {
           ht_return([
             ht_testResult(unbraced(true, '', 'fallback'), 'fallback', 'unbraced string'),
             ht_testResult(braced(true, 0, 7), 7, 'braced number'),
+            // hs:disable-next-line HS-1163
             ht_testResult(fromElseIf(2, undefined, objectValue).id, 'object', 'else-if object'),
             ht_testResult(nested(true, true, undefined, undefined), undefined, 'nested undefined'),
             ht_testResult(unbraced(false, 'ignored', 'ignored'), 'miss', 'control false')
@@ -527,10 +528,15 @@ describe('logical expressions use their nearest value consumer', () => {
           const value = contexts(true, '', 'kept');
           const alternate = contexts(false, '', 'kept');
           ht_return([
+            // hs:disable-next-line HS-1163
             ht_testResult(value.assigned, 'kept', 'assignment value'),
+            // hs:disable-next-line HS-1163
             ht_testResult(value.holder.value, 'kept', 'property value'),
+            // hs:disable-next-line HS-1163
             ht_testResult(value.branch, 'kept', 'ternary branch value'),
+            // hs:disable-next-line HS-1163
             ht_testResult(value.test, 'truthy', 'ternary test Boolean'),
+            // hs:disable-next-line HS-1163
             ht_testResult(alternate.branch, 'alternate', 'alternate branch')
           ]);
         }
@@ -542,6 +548,7 @@ describe('logical expressions use their nearest value consumer', () => {
     await transpileAndRunBrs([
       new HsTestFile('source/main.ts', `// hs:no-module
         function record(state: any, label: string, value: any): any {
+          // hs:disable-next-line HS-1163
           state.log += label;
           return value;
         }

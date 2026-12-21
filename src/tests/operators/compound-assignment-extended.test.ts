@@ -99,6 +99,7 @@ function _main(){
       new HsTestFile('source/main.ts', `
 // hs:no-module
 function nextValue(marker: any){
+  // hs:disable-next-line HS-1163
   marker.calls += 1;
   return 9;
 }

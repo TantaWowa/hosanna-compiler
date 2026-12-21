@@ -30,7 +30,7 @@ describe('Error handling', async () => {
             try { throw new Error('UNAUTHORIZED'); } catch (error) { caught = error; }
             ht_return([
               ht_testResult(caught instanceof Error, true, 'caught Error identity'),
-              ht_testResult(caught.message, 'UNAUTHORIZED', 'caught message preserved'),
+              ht_testResult((caught as Error).message, 'UNAUTHORIZED', 'caught message preserved'),
             ]);
           }
         `),
@@ -51,7 +51,7 @@ describe('Error handling', async () => {
                 console.info('alive');
                 console.info('error ', error);
               ht_return([
-                  ht_testResult(error.message, 'hello'),
+                  ht_testResult((error as Error).message, 'hello'),
                 ]);
             }
           `),
@@ -72,7 +72,7 @@ describe('Error handling', async () => {
                   console.info('alive');
                 }
                 ht_return([
-                    ht_testResult(error.message, 'hello'),
+                    ht_testResult((error as Error).message, 'hello'),
                 ]);
               }
             `),
@@ -188,7 +188,7 @@ describe('Error handling', async () => {
                 try {
                   inner();
                 } catch (e: any) {
-                  message = e.message;
+                  message = (e as Error).message;
                 }
                 ht_return([
                     ht_testResult(message, 'hello'),
@@ -321,13 +321,13 @@ describe('Error handling', async () => {
                     throw inner;
                   }
                 } catch (outer: any) {
-                  state.rethrow = outer.message;
+                  state.rethrow = (outer as Error).message;
                 }
 
                 try {
                   fail('handled');
                 } catch (handled: any) {
-                  state.nonempty = handled.message;
+                  state.nonempty = (handled as Error).message;
                 }
 
                 ht_return([
@@ -354,7 +354,7 @@ describe('Error handling', async () => {
                 try {
                   throw new Error('test error');
                 } catch (parseError: any) {
-                  console.info(parseError.message);
+                  console.info((parseError as Error).message);
                   const callback = Promise.resolve();
                   callback.then(() => {
                     console.info('then called');
@@ -406,7 +406,7 @@ describe('Error handling', async () => {
                 try {
                   throw new Error('caught');
                 } catch (e: any) {
-                  errorMessage = e.message;
+                  errorMessage = (e as Error).message;
                 }
 
                 const results: number[] = [];

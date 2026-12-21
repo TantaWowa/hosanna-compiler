@@ -738,6 +738,7 @@ describe('Call expressions', async () => {
             import { TimerService } from './TimerService';
               function _main() {
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 this.__hs_container = {
                   timerService: new TimerService
                 }

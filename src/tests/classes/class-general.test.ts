@@ -264,6 +264,7 @@ console.info(" CREATED IOC CONTAINER MODULE");
 console.info(" CREATED PRINT STATEMENT 2.. has Carriage Return?");
 const logger = new Logger() as any;
 console.info("created IocContainer module");
+// hs:disable-next-line HS-1163
 logger.someVar = 100;
 const someVar = 999;
 export class IocContainer {

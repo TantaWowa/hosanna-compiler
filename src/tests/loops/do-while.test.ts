@@ -226,6 +226,7 @@ describe('Iteration tests: DO-WHILE scenarios', async () => {
           let i = 0;
           do {
             const pushItem = (x) => {
+              // hs:disable-next-line HS-1163
               res.push(x * 2);
             };
             pushItem(i);
@@ -247,6 +248,7 @@ describe('Iteration tests: DO-WHILE scenarios', async () => {
           let multiplier = 3;
           let res = [];
           const multiply = (x) => {
+            // hs:disable-next-line HS-1163
             return x * multiplier;
           };
           let i = 0;

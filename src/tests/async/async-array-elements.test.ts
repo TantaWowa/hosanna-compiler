@@ -251,6 +251,7 @@ describe('async/await: awaits in ordinary array elements', () => {
             });
           },
           () => { events.push('f2-done-SKIP'); return 0; },
+        // hs:disable-next-line HS-1163
         ).catch(err => { events.push('f2-rejected:' + err); });
 
         scheduleReject(events, pending);

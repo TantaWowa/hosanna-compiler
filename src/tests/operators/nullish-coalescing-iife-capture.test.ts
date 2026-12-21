@@ -114,7 +114,9 @@ class GameInput {
 
   constructor(options: any) {
     const BUTTONS = { "1": "primary" };
+    // hs:disable-next-line HS-1163
     this.button = options.button
+      // hs:disable-next-line HS-1163
       ?? BUTTONS[String(options.buttonCode)]
       ?? 'unknown';
   }

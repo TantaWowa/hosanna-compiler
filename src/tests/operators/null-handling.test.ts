@@ -12,7 +12,9 @@ describe('null handling tests', async () => {
           `// hs:no-module
           function _main(){
             const thing = null as any;
+            // hs:disable-next-line HS-1163
             console.info(" thing ", thing?.property, thing?.functionCall?.(thing?.[0]?.property, thing?.[0]?.functionCall2?.()));
+            // hs:disable-next-line HS-1163
             const a = thing?.[0]?.name;
             console.info('a ', a);
             ht_return([ht_testResult(true, true)]);
@@ -26,6 +28,7 @@ describe('null handling tests', async () => {
           `// hs:no-module
           function _main(){
             const obj = { a: null, b: { c: null } };
+            // hs:disable-next-line HS-1163
             const result: string = obj?.a?.b ?? 'default';
             console.info('result', result);
             ht_return([ht_testResult(result === 'default', true)]);
@@ -54,6 +57,7 @@ describe('null handling tests', async () => {
           `// hs:no-module
           function _main(){
             const obj = { func: null };
+            // hs:disable-next-line HS-1163
             const result: string = obj?.func?.() ?? 'default';
             console.info('result', result);
             ht_return([ht_testResult(result === 'default', true)]);
@@ -67,6 +71,7 @@ describe('null handling tests', async () => {
           `// hs:no-module
           function _main(){
             const obj = { a: { b: { c: null } } };
+            // hs:disable-next-line HS-1163
             const result: string = obj?.a?.b?.c?.d ?? 'default';
             console.info('result', result);
             ht_return([ht_testResult(result === 'default', true)]);
@@ -80,7 +85,9 @@ describe('null handling tests', async () => {
           `// hs:no-module
           function _main(){
             const myFoo = null as any;
+            // hs:disable-next-line HS-1163
             myFoo?.doThis();
+            // hs:disable-next-line HS-1163
             myFoo?.doThis?.();
             console.info('No crash');
             ht_return([ht_testResult(true, true)]);
@@ -139,6 +146,7 @@ describe('null handling tests', async () => {
             const myFoo = {
               doThis:  () =>{
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 this.value = 10;
               }
             }

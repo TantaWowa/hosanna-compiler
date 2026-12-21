@@ -89,6 +89,7 @@ function _main() {
   const path = "https://example.com/";
   const s = { logoImage: undefined };
   const item = {
+    // hs:disable-next-line HS-1163
     logoImage: s.logoImage ? path + s.logoImage : ''
   };
   ht_return([
@@ -140,6 +141,7 @@ function _main() {
 function _main() {
   const path = "x/";
   const s = { logoImage: undefined };
+  // hs:disable-next-line HS-1163
   const item = { logoImage: s.logoImage ? path + s.logoImage : '' };
   ht_return([ht_testResult(item.logoImage, '')]);
 }

@@ -92,7 +92,7 @@ describe('async/await: try/catch', async () => {
         function _main() {
           const out = { caught: '', reachedAfterCall: false };
           boom().catch((e) => {
-            out.caught = e.message;
+            out.caught = (e as Error).message;
           });
           out.reachedAfterCall = true;
           ht_asyncDrain();
@@ -125,10 +125,12 @@ describe('async/await: try/catch', async () => {
               const v = await failing();
               trace = trace + 'unreachable';
             } catch (e: any) {
+              // hs:disable-next-line HS-1163
               trace = trace + 'inner:' + e.message;
               throw new Error('rethrown');
             }
           } catch (outer: any) {
+            // hs:disable-next-line HS-1163
             trace = trace + '|outer:' + outer.message;
           }
           const tail = await 'end';
@@ -166,12 +168,14 @@ describe('async/await: try/catch', async () => {
             const a = await failWith('first');
             trace = trace + a;
           } catch (e: any) {
+            // hs:disable-next-line HS-1163
             trace = trace + '1:' + e.message;
           }
           try {
             const b = await failWith('second');
             trace = trace + b;
           } catch (e: any) {
+            // hs:disable-next-line HS-1163
             const mk = () => '2:' + e.message;
             trace = trace + '|' + mk();
           }
@@ -204,6 +208,7 @@ describe('async/await: try/catch', async () => {
           try {
             throw new Error('sync-err');
           } catch (e: any) {
+            // hs:disable-next-line HS-1163
             note = 'caught:' + e.message;
           }
           const v = await 7;

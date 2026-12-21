@@ -438,11 +438,13 @@ describe('operator tests', async () => {
           function _main(){
             let a = false;
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.sideEffectCount = 0;
             let b = a ? printVar(sideEffect("true")) : sideEffect("false");
             ht_return([
               ht_testResult(b, 'false'),
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               ht_testResult(this.sideEffectCount, 1)
             ]);
           }
@@ -451,6 +453,7 @@ describe('operator tests', async () => {
           function sideEffect(v: string){
             console.info('side effect');
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.sideEffectCount = this.sideEffectCount +1;
             return v;
           }
@@ -469,11 +472,13 @@ describe('operator tests', async () => {
           function _main(){
             let a = true;
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.sideEffectCount = 0;
             let b = a ? printVar(sideEffect("true")) : sideEffect("false");
             ht_return([
               ht_testResult(b, 'true'),
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               ht_testResult(this.sideEffectCount, 1)
             ]);
           }
@@ -482,6 +487,7 @@ describe('operator tests', async () => {
           function sideEffect(v: string){
             console.info('side effect');
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.sideEffectCount = this.sideEffectCount +1;
             return v;
           }
@@ -501,6 +507,7 @@ describe('operator tests', async () => {
           function _main(){
             let a = true;
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.sideEffectCount = 0;
 
             let func = (() => a ? printVar(sideEffect("true")) : sideEffect("false"));
@@ -509,6 +516,7 @@ describe('operator tests', async () => {
             ht_return([
               ht_testResult(b, 'true'),
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               ht_testResult(this.sideEffectCount, 1)
             ]);
           }
@@ -516,6 +524,7 @@ describe('operator tests', async () => {
           function sideEffect(v: string){
             console.info('side effect');
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.sideEffectCount = this.sideEffectCount +1;
             return v;
           }
@@ -536,14 +545,17 @@ describe('operator tests', async () => {
             let a = true;
             let prefix = "result:"; // Captured state
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.sideEffectCount = 0;
 
+            // hs:disable-next-line HS-1163
             let func = ((arg) => a ? printVar(sideEffect(prefix + arg)) : sideEffect("fallback"));
             let b = func('true');
 
             ht_return([
               ht_testResult(b, 'result:true'),
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               ht_testResult(this.sideEffectCount, 1)
             ]);
           }
@@ -551,6 +563,7 @@ describe('operator tests', async () => {
           function sideEffect(v: string){
             console.info('side effect');
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.sideEffectCount = this.sideEffectCount +1;
             return v;
           }
@@ -572,6 +585,7 @@ describe('operator tests', async () => {
             let b = false;
             let c = true;
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.sideEffectCount = 0;
             let d = a
               ? (b ? sideEffect("a") : sideEffect("b"))
@@ -579,6 +593,7 @@ describe('operator tests', async () => {
             ht_return([
               ht_testResult(d, 'b'),
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               ht_testResult(this.sideEffectCount, 1)
             ]);
           }
@@ -586,6 +601,7 @@ describe('operator tests', async () => {
           function sideEffect(v: string){
             console.info('side effect >>', v);
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.sideEffectCount = this.sideEffectCount +1;
             return v;
           }
@@ -896,11 +912,13 @@ describe('operator tests', async () => {
           function _main(){
             let a = null;
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.sideEffectCount = 0;
             let b = sideEffect('true') ?? sideEffect("false");
             ht_return([
               ht_testResult(b, 'true'),
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               ht_testResult(this.sideEffectCount, 1)
             ]);
           }
@@ -908,6 +926,7 @@ describe('operator tests', async () => {
           function sideEffect(v: string){
             console.info('side effect');
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.sideEffectCount = this.sideEffectCount +1;
             return v;
           }
@@ -922,11 +941,13 @@ describe('operator tests', async () => {
           function _main(){
             let a = null;
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.sideEffectCount = 0;
             let b = sideEffect(undefined) ?? sideEffect("false");
             ht_return([
               ht_testResult(b, 'false'),
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               ht_testResult(this.sideEffectCount, 2)
             ]);
           }
@@ -934,6 +955,7 @@ describe('operator tests', async () => {
           function sideEffect(v: string | undefined){
             console.info('side effect');
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             this.sideEffectCount = this.sideEffectCount +1;
             return v;
           }
@@ -1273,6 +1295,7 @@ describe('operator tests', async () => {
               hs_core_init();
 
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               console.info(this.__hs_class_registry);
 
               const a = base instanceof BaseClass;        // ✅ true
@@ -1309,8 +1332,10 @@ describe('operator tests', async () => {
             const v1 = { a: false};
             const v2 = { a: true};
             const v3 = undefined;
+            // hs:disable-next-line HS-1163
             const result1 = v3?.a || v1?.a || v2?.a;
             let result2 = false;
+             // hs:disable-next-line HS-1163
              if (v3?.a || v1?.a || v2?.a) {
               result2 = true;
             }
@@ -1355,8 +1380,10 @@ describe('operator tests', async () => {
             const v2 = { a: true};
             const v3 = undefined;
             const v4 = undefined
+            // hs:disable-next-line HS-1163
             const result1 = (v3?.a || v1?.a) || v2?.a;
             let result2 = false;
+             // hs:disable-next-line HS-1163
              if ((v3?.a || v1?.a) || v2?.a) {
               result2 = true;
             }
@@ -1483,6 +1510,7 @@ describe('operator tests', async () => {
           function _main() {
             const v1 = { a: true};
             const v2 = undefined;
+            // hs:disable-next-line HS-1163
             const result1: boolean = v1?.a || v2?.a;
 
             ht_return([
@@ -1537,6 +1565,7 @@ describe('operator tests', async () => {
           function _main() {
             const v1 = { a: false};
             const v2 = undefined;
+            // hs:disable-next-line HS-1163
             const result1 = v1?.a || v2?.a;
 
             ht_return([
@@ -1555,6 +1584,7 @@ describe('operator tests', async () => {
           function _main() {
             const v1 = undefined;
             const v2 = { a: true};
+            // hs:disable-next-line HS-1163
             const result1 = v1?.a || v2?.a;
 
             ht_return([
@@ -1573,6 +1603,7 @@ describe('operator tests', async () => {
           function _main() {
             const v1 = undefined;
             const v2 = { a: false};
+            // hs:disable-next-line HS-1163
             const result1 = v1?.a || v2?.a;
 
             ht_return([
@@ -1817,6 +1848,7 @@ describe('operator tests', async () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: true};
+              // hs:disable-next-line HS-1163
               const result1 = v1?.a && v2?.a;
 
               ht_return([
@@ -1835,6 +1867,7 @@ describe('operator tests', async () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: true};
+              // hs:disable-next-line HS-1163
               const result1: boolean = v1?.a && v2?.a;
 
               ht_return([
@@ -1853,6 +1886,7 @@ describe('operator tests', async () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: false};
+              // hs:disable-next-line HS-1163
               const result1: boolean = v1?.a && v2?.a;
 
               ht_return([
@@ -1877,6 +1911,7 @@ describe('operator tests', async () => {
             function _main() {
               const v1 = undefined;
               const v2 = { a: false};
+              // hs:disable-next-line HS-1163
               const result1 = v1?.a && v2?.a;
 
               ht_return([
@@ -2176,6 +2211,7 @@ describe('operator tests', async () => {
               const v1 = { a: false };
               const v2 = undefined;
               const v3 = 'hello';
+              // hs:disable-next-line HS-1163
               const result1 = v1?.a || v2?.a || v3;
 
               ht_return([
@@ -2195,6 +2231,7 @@ describe('operator tests', async () => {
               const v1 = { a: false };
               const v2 = undefined;
               const v3 = undefined;
+              // hs:disable-next-line HS-1163
               const result1 = v1?.a || v2?.a || v3;
 
               ht_return([
@@ -2214,6 +2251,7 @@ describe('operator tests', async () => {
               const v1 = { a: false };
               const v2 = undefined;
               const v3 = { a: false };
+              // hs:disable-next-line HS-1163
               const result1 = v1?.a || v2?.a || v3?.a;
 
               ht_return([
@@ -2371,6 +2409,7 @@ describe('operator tests', async () => {
               const v1 = { a: true };
               const v2 = undefined;
               const v3 = 'third';
+              // hs:disable-next-line HS-1163
               const result1 = v1?.a && v2?.a && v3;
 
               ht_return([
@@ -2409,6 +2448,7 @@ describe('operator tests', async () => {
               const v1 = undefined;
               const v2 = 'second';
               const v3 = 'third';
+              // hs:disable-next-line HS-1163
               const result1 = v1?.a && v2 && v3;
 
               ht_return([

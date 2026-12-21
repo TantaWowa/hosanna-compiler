@@ -58,6 +58,7 @@ describe('async/await: tier-1 flow semantics', async () => {
           try {
             return await alreadyRejected();
           } catch (e: any) {
+            // hs:disable-next-line HS-1163
             return 'caught:' + e;
           }
         }
@@ -66,6 +67,7 @@ describe('async/await: tier-1 flow semantics', async () => {
           try {
             return await makeDeferred(holder);
           } catch (e: any) {
+            // hs:disable-next-line HS-1163
             return 'late-caught:' + e;
           }
         }
@@ -74,6 +76,7 @@ describe('async/await: tier-1 flow semantics', async () => {
           try {
             return alreadyRejected();
           } catch (e: any) {
+            // hs:disable-next-line HS-1163
             return 'wrong-caught:' + e;
           }
         }
@@ -82,6 +85,7 @@ describe('async/await: tier-1 flow semantics', async () => {
           try {
             return makeDeferred(holder);
           } catch (e: any) {
+            // hs:disable-next-line HS-1163
             return 'wrong-late-caught:' + e;
           }
         }
@@ -109,11 +113,13 @@ describe('async/await: tier-1 flow semantics', async () => {
 
           returnPlainRejected()
             .then((v) => { out.plainThen = '' + v; })
+            // hs:disable-next-line HS-1163
             .catch((e) => { out.plainCatch = '' + e; });
 
           const d2: Deferred = { resolve: undefined, reject: undefined };
           returnPlainLateRejected(d2)
             .then((v) => { out.plainLateThen = '' + v; })
+            // hs:disable-next-line HS-1163
             .catch((e) => { out.plainLateCatch = '' + e; });
           d2.reject('late-plain-boom');
           out.plainLateAfterReject = out.plainLateCatch === '' ? 'pending' : 'settled';
@@ -251,6 +257,7 @@ describe('async/await: tier-1 flow semantics', async () => {
           const d1: Deferred = { resolve: undefined, reject: undefined };
           outerNoTry(d1)
             .then((v) => { out.twoThen = '' + v; })
+            // hs:disable-next-line HS-1163
             .catch((e) => { out.twoReason = '' + e; });
           out.twoBefore = out.twoReason === '' ? 'pending' : 'settled';
           d1.reject('root-cause');
@@ -259,6 +266,7 @@ describe('async/await: tier-1 flow semantics', async () => {
           const d2: Deferred = { resolve: undefined, reject: undefined };
           middleNoTry(d2)
             .then((v) => { out.threeThen = '' + v; })
+            // hs:disable-next-line HS-1163
             .catch((e) => { out.threeReason = '' + e; });
           d2.reject('deep-root');
           out.threeAfterReject = out.threeReason === '' ? 'pending' : 'settled';

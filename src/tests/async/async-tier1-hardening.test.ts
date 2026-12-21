@@ -132,6 +132,7 @@ describe('async/await: tier-1 hardening', async () => {
           x = flag ? 'T' : 'F';
           y = a ?? 'fallback';
           const second = await 2;
+          // hs:disable-next-line HS-1163
           return '' + x + ':' + y + ':' + first + second;
         }
 
@@ -229,8 +230,10 @@ describe('async/await: tier-1 hardening', async () => {
 
         function _main() {
           const out = { sync: '', late: '', afterReject: '' };
+          // hs:disable-next-line HS-1163
           returnsRejected().catch((e) => { out.sync = 'r:' + e; });
           const d: Deferred = { resolve: undefined, reject: undefined };
+          // hs:disable-next-line HS-1163
           returnsLateRejected(d).catch((e) => { out.late = 'r:' + e; });
           d.reject('late-reason');
           out.afterReject = out.late === '' ? 'pending' : 'settled';
@@ -265,6 +268,7 @@ describe('async/await: tier-1 hardening', async () => {
 
         function _main() {
           const out = { value: '' };
+          // hs:disable-next-line HS-1163
           doubleWrapped().then((v) => { out.value = '' + v; });
           ht_asyncDrain();
           ht_return([

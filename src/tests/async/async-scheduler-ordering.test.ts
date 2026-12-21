@@ -166,6 +166,7 @@ describe('async/await: scheduler ordering', () => {
           events.push(label + ':before');
           try {
             const result = await value;
+            // hs:disable-next-line HS-1163
             events.push(label + ':value:' + result);
           } catch (error) {
             events.push(label + ':caught:' + error);
@@ -342,6 +343,7 @@ describe('async/await: scheduler ordering', () => {
         async function observe(events: string[], value: any) {
           events.push('observer:before');
           const result = await value;
+          // hs:disable-next-line HS-1163
           events.push('observer:value:' + result);
         }
 
@@ -400,6 +402,7 @@ describe('async/await: scheduler ordering', () => {
 
           rejected()
             .then()
+            // hs:disable-next-line HS-1163
             .catch((error) => { events.push('forward-reason:' + error.message); });
 
           root
@@ -408,6 +411,7 @@ describe('async/await: scheduler ordering', () => {
               throw new Error('handler-fail');
               return 'never';
             })
+            // hs:disable-next-line HS-1163
             .catch((error) => { events.push('caught:' + error.message); });
 
           root
@@ -456,6 +460,7 @@ describe('async/await: scheduler ordering', () => {
           const holder: ResultHolder = { own: undefined };
           const result = selfResolving(events, holder);
           holder.own = result;
+          // hs:disable-next-line HS-1163
           result.catch((error) => { events.push('self:rejected:' + error.message); });
           healthy(events).then((value) => { events.push('healthy:then:' + value); });
           events.push('caller');
@@ -519,8 +524,10 @@ describe('async/await: scheduler ordering', () => {
           const deferred: Deferred = { resolve: undefined };
           const source = new HsPromise<string>((resolve) => { deferred.resolve = resolve; });
           waitForSource(events, source);
+          // hs:disable-next-line HS-1163
           const callsBeforeResolve = tracker.calls;
           deferred.resolve('ready');
+          // hs:disable-next-line HS-1163
           const callsAfterResolve = tracker.calls;
           const beforeTimer = events.join(',');
           fireTimerPump(tracker);
@@ -587,10 +594,12 @@ describe('async/await: scheduler ordering', () => {
           const tracker = installResettableTimerPump();
           const events: string[] = [];
           checkpoint(events, 'first');
+          // hs:disable-next-line HS-1163
           const initialRegistrations = tracker.calls;
 
           clearTimerPump(tracker);
           checkpoint(events, 'second');
+          // hs:disable-next-line HS-1163
           const registrationsAfterClear = tracker.calls;
           events.push('caller');
           fireTimerPump(tracker);
@@ -619,11 +628,17 @@ describe('async/await: scheduler ordering', () => {
         function _main() {
           const events: string[] = [];
           const root: any = fails();
+          // hs:disable-next-line HS-1163
           const rootBeforeThen = root.__hsObserved;
+          // hs:disable-next-line HS-1163
           const forwarded: any = root.then();
+          // hs:disable-next-line HS-1163
           const rootAfterThen = root.__hsObserved;
+          // hs:disable-next-line HS-1163
           const childBeforeCatch = forwarded.__hsObserved;
+          // hs:disable-next-line HS-1163
           forwarded.catch((error) => { events.push(error.message); });
+          // hs:disable-next-line HS-1163
           const childAfterCatch = forwarded.__hsObserved;
           ht_asyncDrain();
           ht_return([
@@ -663,21 +678,30 @@ describe('async/await: scheduler ordering', () => {
           const events: string[] = [];
 
           const forwardingRoot: any = failsAfterAwait('forwarded');
+          // hs:disable-next-line HS-1163
           const unobservedChild: any = forwardingRoot.then();
 
           const observedRoot: any = failsAfterAwait('caught');
+          // hs:disable-next-line HS-1163
           const observedChild: any = observedRoot.then();
+          // hs:disable-next-line HS-1163
           observedChild.catch((error) => { events.push(error.message); });
 
           const fastRoot: any = failsWithoutAwait();
+          // hs:disable-next-line HS-1163
           fastRoot.catch((error) => { events.push(error.message); });
 
           ht_asyncDrain();
           ht_return([
+            // hs:disable-next-line HS-1163
             ht_testResult(forwardingRoot.__hsUnhandledReported, false, 'observed parent does not report its forwarded rejection'),
+            // hs:disable-next-line HS-1163
             ht_testResult(unobservedChild.__hsUnhandledReported, true, 'unobserved forwarding child reports at the checkpoint'),
+            // hs:disable-next-line HS-1163
             ht_testResult(observedRoot.__hsUnhandledReported, false, 'observed chained parent is not reported'),
+            // hs:disable-next-line HS-1163
             ht_testResult(observedChild.__hsUnhandledReported, false, 'caught forwarding child is not reported'),
+            // hs:disable-next-line HS-1163
             ht_testResult(fastRoot.__hsUnhandledReported, false, 'synchronous catch suppresses no-await rejection reporting'),
             ht_testResult(events.join(','), 'fast,caught', 'observed catches receive queued rejections'),
           ]);

@@ -31,6 +31,7 @@ describe('local functions sharing names with built-in methods', () => {
       new HsTestFile(
         'source/helpers.ts',
         `function entries(value: any) { return value; }
+// hs:disable-next-line HS-1163
 export function content(payload: any) { return entries(payload?.content); }
 
 export function move(n: number) {
@@ -123,6 +124,7 @@ function _main() {
 export function runMixed(): string {
   const shift = (x: number) => x + 1;
 
+  // hs:disable-next-line HS-1163
   const localContent = entries(({ content: 'ok' } as any)?.content);
   const localMoved = shift(4);
 
@@ -337,12 +339,14 @@ function invokeCallback(
 }
 
 function viaParam(entries: (v: any) => any, payload: any) {
+  // hs:disable-next-line HS-1163
   return entries(payload?.content);
 }
 
 export function runImportedAndParams(): string {
   const missing = invokeCallback(undefined, 9);
   return [
+    // hs:disable-next-line HS-1163
     entries(({ content: 'imp' } as any)?.content),
     shift(4),
     invokeCallback(shift, 9),

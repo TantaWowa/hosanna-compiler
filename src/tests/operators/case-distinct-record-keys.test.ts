@@ -455,7 +455,7 @@ export async function runAsyncSample(): Promise<number[]> {
 import { runAsyncSample } from './sample';
 
 function _main() {
-  const out: any = { values: undefined };
+  const out: { values?: number[] } = { values: undefined };
   runAsyncSample().then((values) => {
     out.values = values;
   });

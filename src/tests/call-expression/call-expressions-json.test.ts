@@ -14,6 +14,7 @@ describe('Json Method Call expressions', async () => {
           `// hs:no-module
             function _main() {
               ht_return([
+                // hs:disable-next-line HS-1163
                 ht_testResult(JSON.parse('{"key": "value"}').key, 'value', 'JSON.parse'),
               ]);
             }

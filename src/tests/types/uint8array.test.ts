@@ -361,7 +361,9 @@ describe('Uint8Array', async () => {
           `// hs:no-module
           function _main() {
             const u8 = new Uint8Array([1, 2, 3]);
+            // hs:disable-next-line HS-1163
             const count = (u8 as any).Count();
+            // hs:disable-next-line HS-1163
             const first = (u8 as any)[0];
             ht_return([
               ht_testResult(count, 3, "Count() method"),

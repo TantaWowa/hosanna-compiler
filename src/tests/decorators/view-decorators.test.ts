@@ -1290,10 +1290,12 @@ describe('View decorators', async () => {
             };
 
             getField(field) { // Removed type annotation
+              // hs:disable-next-line HS-1163
               return this.state[field];
             }
 
             setField(field, value) { // Removed type annotation
+              // hs:disable-next-line HS-1163
               this.state[field] = value;
             }
           }
@@ -1351,10 +1353,12 @@ describe('View decorators', async () => {
             };
 
             getField(field) { // Removed type annotation
+              // hs:disable-next-line HS-1163
               return this.state[field];
             }
 
             setField(field, value) { // Removed type annotation
+              // hs:disable-next-line HS-1163
               this.state[field] = value;
             }
           }
@@ -2198,6 +2202,7 @@ export class SimpleObservable {
                 isFakeGlobal: true
               };
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               this.fakeGlobal = fakeGlobal;
               // @ts-expect-error
               hs_core_init();
@@ -2208,6 +2213,7 @@ export class SimpleObservable {
               const v= new View();
 
               ht_return([
+                // hs:disable-next-line HS-1163
                 ht_testResult(v.global.fakeGlobal, fakeGlobal)
               ]);
             }

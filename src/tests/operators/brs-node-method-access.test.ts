@@ -74,6 +74,7 @@ describe('BrsNode method access detection (typeof and comparisons)', async () =>
           `// hs:no-module
           function _main() {
             const obj: any = {};
+            // hs:disable-next-line HS-1163
             const t = typeof obj.foo;
             ht_return([ht_testResult(t === "undefined", true, "typeof any")]);
           }

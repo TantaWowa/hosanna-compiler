@@ -24,6 +24,7 @@ describe('async/await: basics', async () => {
         async function awaitData() {
           const data: any = { then: 'noon', tag: 'ok' };
           const r = await data;
+          // hs:disable-next-line HS-1163
           return r.tag;
         }
 
@@ -35,6 +36,7 @@ describe('async/await: basics', async () => {
         function _main() {
           const out = { awaited: '', returned: '' };
           awaitData().then((v) => { out.awaited = v; });
+          // hs:disable-next-line HS-1163
           returnData().then((v) => { out.returned = v.tag; });
           ht_asyncDrain();
           ht_return([

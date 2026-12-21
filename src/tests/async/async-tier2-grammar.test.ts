@@ -88,6 +88,7 @@ describe('async/await: tier-2 grammar', async () => {
         async function useIface() {
           const svc: IAuth = new AuthService();
           const r = await svc.login('ann');
+          // hs:disable-next-line HS-1163
           return 'via-iface:' + r;
         }
 
@@ -95,9 +96,12 @@ describe('async/await: tier-2 grammar', async () => {
           const out = { awaited: '', thened: '', indexed: '' };
           useIface().then((v) => { out.awaited = v; });
           const svc2: IAuth = new AuthService();
+          // hs:disable-next-line HS-1163
           svc2.login('bob').then((v: string) => { out.thened = v; });
           const dyn: any = new AuthService();
+          // hs:disable-next-line HS-1163
           const p: any = dyn['login']('dyn');
+          // hs:disable-next-line HS-1163
           p.then((v: string) => { out.indexed = v; });
           ht_asyncDrain();
           ht_return([
@@ -199,7 +203,7 @@ describe('async/await: tier-2 grammar', async () => {
           maybeReturn(true).then((v) => { out.ret = v; });
           maybeReturn(false).then((v) => { out.fell = v; });
           awaitOrThrow(true).then((v) => { out.got = v; });
-          awaitOrThrow(false).catch((e: any) => { out.err = e.message; });
+          awaitOrThrow(false).catch((e: any) => { out.err = (e as Error).message; });
           ht_asyncDrain();
           ht_return([
             ht_testResult(out.ret, 'ret:early', 'awaiting branch returns without touching the join'),
@@ -286,15 +290,18 @@ describe('async/await: tier-2 grammar', async () => {
                   throw new Error('outer-err');
                 }
               } catch (ie: any) {
+                // hs:disable-next-line HS-1163
                 if (ie.message === 'outer-err') {
                   throw ie;
                 }
                 const ci = await 'ci';
+                // hs:disable-next-line HS-1163
                 trace = trace + '|innerCatch:' + ie.message + ci;
               }
             }
           } catch (oe: any) {
             const co = await 'co';
+            // hs:disable-next-line HS-1163
             trace = trace + '|outerCatch:' + oe.message + co;
           }
           const tail = await 'end';

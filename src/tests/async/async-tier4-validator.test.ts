@@ -431,6 +431,7 @@ ${bigBody}
           const a: any = 1;
           const b: any = 2;
           const r = [await a, await b];
+          // hs:disable-next-line HS-1163
           return r[0] + r[1];
         }
         function _main() {

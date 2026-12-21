@@ -415,7 +415,7 @@ describe('Number Static Method Call Expressions', () => {
           // hs:no-module
           function _main() {
             const s: string = '3.14';
-            // hs:disable-next-line NumberMethodOnNonNumberType
+            // hs:disable-next-line NumberMethodOnNonNumberType, HS-1163
             const result = (s as any).toFixed(2);
             ht_return([ht_testResult(result, '3.14')]);
           }

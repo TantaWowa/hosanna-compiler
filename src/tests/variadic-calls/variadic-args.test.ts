@@ -74,6 +74,7 @@ describe('variadic args tests', async () => {
         }
         function sayHello(...args) {
         console.info("args", JSON.stringify(args))
+            // hs:disable-next-line HS-1163
             return args[0] + args[1] + args[2] + args[3] + args[4];
           };
         `),
@@ -230,6 +231,7 @@ describe('variadic args tests', async () => {
           // hs:no-module
           function _main() {
             const closure = (function(a, b) {
+              // hs:disable-next-line HS-1163
               return a + b;
             });
             const result = closure(10, 5);

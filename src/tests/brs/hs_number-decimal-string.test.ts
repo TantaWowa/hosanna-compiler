@@ -253,8 +253,10 @@ function _main() {
     ht_testResult(hs_isLong(hs_Number('-1700000000123')), true, 'negative timestamp promotes to LongInteger'),
     ht_testResult(hs_isLong(hs_Number('9007199254740991')), true, 'MAX_SAFE_INTEGER promotes to LongInteger'),
     ht_testResult(hs_isDouble(overInt64Pos), true, 'beyond INT64_MAX falls back to Double'),
+    // hs:disable-next-line HS-1163
     ht_testResult(overInt64Pos > 0, true, 'beyond INT64_MAX stays positive'),
     ht_testResult(hs_isDouble(overInt64Neg), true, 'negative beyond INT64_MAX falls back to Double'),
+    // hs:disable-next-line HS-1163
     ht_testResult(overInt64Neg < 0, true, 'negative beyond INT64_MAX stays negative'),
   ]);
 }

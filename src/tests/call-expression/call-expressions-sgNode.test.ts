@@ -17,6 +17,7 @@ describe('SG Node Call expressions', async () => {
             function _main() {
 
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               this.__hs_nodeFieldObservers = {} as Record<string, Function>;
 
               const v = new View();
@@ -28,9 +29,12 @@ describe('SG Node Call expressions', async () => {
               hs_native_roku('info = click[click.keys()[0]]');
               console.info(info);
               ht_return([
+                // hs:disable-next-line HS-1163
                 ht_testResult(info.field, 'click'),
+                // hs:disable-next-line HS-1163
                 ht_testResult(info.callback !== undefined, true),
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 ht_testResult(info.node._oid, v.node._oid),
               ]);
             }
@@ -58,6 +62,7 @@ describe('SG Node Call expressions', async () => {
           import { View } from './View';
             function _main() {
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               this.__hs_nodeFieldObservers = {} as Record<string, Function>;
 
               const v = new View();
@@ -69,9 +74,12 @@ describe('SG Node Call expressions', async () => {
               hs_native_roku('info = click[click.keys()[0]]');
               console.info(info);
               ht_return([
+                // hs:disable-next-line HS-1163
                 ht_testResult(info.field, 'click'),
+                // hs:disable-next-line HS-1163
                 ht_testResult(info.callback !== undefined, true),
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 ht_testResult(info.node._oid, v.node._oid),
               ]);
             }
@@ -99,6 +107,7 @@ describe('SG Node Call expressions', async () => {
           import { View } from './View';
             function _main() {
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               this.__hs_nodeFieldObservers = {} as Record<string, Function>;
 
               const v = new View();
@@ -110,9 +119,12 @@ describe('SG Node Call expressions', async () => {
               hs_native_roku('info = click[click.keys()[0]]');
               console.info(info);
               ht_return([
+                // hs:disable-next-line HS-1163
                 ht_testResult(info.field, 'click'),
+                // hs:disable-next-line HS-1163
                 ht_testResult(info.callback !== undefined, true),
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 ht_testResult(info.node._oid, v.node._oid),
               ]);
             }
@@ -148,6 +160,7 @@ describe('SG Node Call expressions', async () => {
           import { View } from './View';
             function _main() {
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               this.__hs_nodeFieldObservers = {} as Record<string, Function>;
 
               const v = new View();
@@ -155,6 +168,7 @@ describe('SG Node Call expressions', async () => {
               hs_native_log('m.__hs_nodeFieldObservers');
               ht_return([
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 ht_testResult(Object.keys(this.__hs_nodeFieldObservers).length, 0),
               ]);
             }
@@ -184,6 +198,7 @@ describe('SG Node Call expressions', async () => {
           import { View } from './View';
             function _main() {
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               this.__hs_nodeFieldObservers = {} as Record<string, Function>;
 
               const v = new View();
@@ -191,6 +206,7 @@ describe('SG Node Call expressions', async () => {
               hs_native_log('m.__hs_nodeFieldObservers');
               ht_return([
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 ht_testResult(Object.keys(this.__hs_nodeFieldObservers).length, 0),
               ]);
             }

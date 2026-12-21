@@ -301,6 +301,7 @@ describe('function-reference and truthiness codegen regressions', () => {
 
             create(name: string): unknown {
               const screenClass = this.classDictionary[name];
+              // hs:disable-next-line HS-1163
               return screenClass({ id: 'screen-1' });
             }
           }
@@ -374,6 +375,7 @@ describe('function-reference and truthiness codegen regressions', () => {
         function _main() {
           const screen = new ScreenRegistry().create('TemplateScreen') as any;
           ht_return([
+            // hs:disable-next-line HS-1163
             ht_testResult(screen.id, 'screen-1', 'raw generated-struct factory direct call')
           ]);
         }
@@ -397,6 +399,7 @@ describe('function-reference and truthiness codegen regressions', () => {
 
           create(name: string): unknown {
             const screenClass = this.classDictionary[name];
+            // hs:disable-next-line HS-1163
             return screenClass({ id: 'screen-1' });
           }
         }

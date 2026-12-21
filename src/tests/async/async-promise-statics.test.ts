@@ -338,6 +338,7 @@ describe('async/await: Promise statics, PortPromise ticking and caller-side chai
             const v = await Promise.reject(new Error('nope'));
             return 'bad:' + v;
           } catch (e: any) {
+            // hs:disable-next-line HS-1163
             return 'caught:' + e.message;
           }
         }
@@ -347,6 +348,7 @@ describe('async/await: Promise statics, PortPromise ticking and caller-side chai
             const r = await Promise.all([plainResolved(1), failSoon('all-fail')]);
             return 'bad:' + r[0];
           } catch (e: any) {
+            // hs:disable-next-line HS-1163
             return 'caught:' + e.message;
           }
         }
@@ -356,6 +358,7 @@ describe('async/await: Promise statics, PortPromise ticking and caller-side chai
             const r = await Promise.race([Promise.reject(new Error('race-fail')), plainResolved(9)]);
             return 'bad:' + r;
           } catch (e: any) {
+            // hs:disable-next-line HS-1163
             return 'caught:' + e.message;
           }
         }
@@ -605,6 +608,7 @@ describe('async/await: Promise statics, PortPromise ticking and caller-side chai
           fails()
             .then((v) => { out.failOrder = out.failOrder + 't'; return v; })
             .finally(() => { out.failOrder = out.failOrder + 'f'; out.failFinallyRan = true; })
+            // hs:disable-next-line HS-1163
             .catch((e: any) => { out.failOrder = out.failOrder + 'c'; return 'r:' + e.message; })
             .then((v) => { out.failChain = v; });
 
