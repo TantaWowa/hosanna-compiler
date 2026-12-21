@@ -87,6 +87,37 @@ describe('private Map value loops', () => {
     ['a local alias', "const alias = this.items; alias.values = alias['keys'];", ''],
     ['a forEach callback', "this.items.forEach((value, key, map) => { map.values = map['keys']; });", ''],
     ['indexed access in another file', '', "const alias = store['items']; alias.values = alias['keys'];"],
+    ['a widened object', '', `
+      const view: object = store;
+      const alias = (view as { items: Map<number, number> }).items;
+      alias.values = alias['keys'];
+    `],
+    ['an interface argument', '', `
+      interface Reader { read(): number[] }
+      const replace = (view: Reader) => {
+        const alias = (view as unknown as { items: Map<number, number> }).items;
+        alias.values = alias['keys'];
+      };
+      replace(store);
+    `],
+    ['a generic argument', '', `
+      const replace = <T>(view: T) => {
+        const alias = (view as unknown as { items: Map<number, number> }).items;
+        alias.values = alias['keys'];
+      };
+      replace(store);
+    `],
+    ['an array alias', '', `
+      const stores = [store];
+      const views: object[] = stores;
+      const alias = (views[0] as { items: Map<number, number> }).items;
+      alias.values = alias['keys'];
+    `],
+    ['an object shorthand', '', `
+      const box: { store: object } = { store };
+      const alias = (box.store as { items: Map<number, number> }).items;
+      alias.values = alias['keys'];
+    `],
     ['a dynamic variable', '', `
       const source: any = store;
       const key: string = 'items';

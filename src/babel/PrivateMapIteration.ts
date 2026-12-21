@@ -2,26 +2,28 @@ import ts from 'typescript';
 
 const mapOperations = new Set(['get', 'set', 'has', 'delete', 'clear', 'keys', 'values', 'entries']);
 
-function getDynamicReceiver(node: ts.Node, checker: ts.TypeChecker): ts.Expression | undefined {
-  if (ts.isElementAccessExpression(node) || ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) {
-    return node.expression;
+function getEscapingType(node: ts.Node, checker: ts.TypeChecker): ts.Type | undefined {
+  if (ts.isElementAccessExpression(node) || ts.isAsExpression(node) || ts.isTypeAssertionExpression(node) ||
+      ts.isSpreadAssignment(node)) {
+    return checker.getTypeAtLocation(node.expression);
   }
-  if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
-      node.expression.name.text === 'assign' && ts.isIdentifier(node.expression.expression) &&
-      node.expression.expression.text === 'Object') {
-    return node.arguments[0];
-  }
+  if (ts.isShorthandPropertyAssignment(node)) return checker.getTypeAtLocation(node.name);
   const parent = node.parent;
   if (!parent) return;
   const argument = (ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression !== node;
-  const initializer = (ts.isVariableDeclaration(parent) || ts.isPropertyDeclaration(parent) ||
-    ts.isPropertyAssignment(parent)) && parent.initializer === node;
+  const container = ts.isArrayLiteralExpression(parent) || (ts.isPropertyAssignment(parent) && parent.initializer === node);
+  const initializer = (ts.isVariableDeclaration(parent) || ts.isPropertyDeclaration(parent)) && parent.initializer === node;
   const assignment = ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.right === node;
   const returned = ts.isReturnStatement(parent) || (ts.isArrowFunction(parent) && parent.body === node);
-  if (!argument && !initializer && !assignment && !returned && !ts.isArrayLiteralExpression(parent)) return;
+  if (!argument && !container && !initializer && !assignment && !returned) return;
   if (!ts.isExpression(node)) return;
   const context = checker.getContextualType(node);
-  if (context && context.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return node;
+  const type = checker.getTypeAtLocation(node);
+  if (context && context.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) return type;
+  const owner = type.getSymbol();
+  if (owner && owner.flags & ts.SymbolFlags.Class && node.kind !== ts.SyntaxKind.ThisKeyword) {
+    if (argument || container || (context && context.getSymbol() !== owner)) return type;
+  }
 }
 
 export class PrivateMapIteration {
@@ -29,10 +31,8 @@ export class PrivateMapIteration {
   private readonly eligible = new Map<ts.PropertyDeclaration, boolean>();
 
   observe(node: ts.Node, checker: ts.TypeChecker) {
-    const receiver = getDynamicReceiver(node, checker);
-    if (!receiver) return;
-    const type = checker.getTypeAtLocation(receiver);
-    this.markDynamic(checker.getBaseConstraintOfType(type) ?? type);
+    const type = getEscapingType(node, checker);
+    if (type) this.markDynamic(checker.getBaseConstraintOfType(type) ?? type);
   }
 
   private markDynamic(type: ts.Type) {
