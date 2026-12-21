@@ -387,6 +387,67 @@ export const equalityWorkload: BenchmarkWorkload = {
   },
 };
 
+// Batch the direct comparisons so their timing clears roTimespan's 1 ms resolution.
+const NARROWED_BATCH_SIZE = 16;
+
+// Measure this separately so faster mixed equality cannot mask a slower typeof guard.
+export const stringGuardsWorkload: BenchmarkWorkload = {
+  id: 'string-guards',
+  group: 'core',
+  description: 'Type checks on nullable inputs and strict comparisons inside a string guard',
+  features: ['string-guards', 'string-guards:narrowed'],
+  canaryIterations: 150,
+  inDepthIterations: 600,
+  createFiles: params => [
+    new HsTestFile('source/main.ts', `
+      // hs:no-module
+      type Style = string | number | undefined;
+
+      function scoreStyle(value: Style, resolved: string): number {
+        let score = 0;
+        if (typeof value === 'string') {
+          if (value === resolved) score = score + 1;
+          if (resolved !== value) score = score + 2;
+        }
+        if ('string' !== typeof value) score = score + 4;
+        return score;
+      }
+
+      function runStringGuards(n: number): number {
+        let total = 0;
+        for (let i = 0; i < n; i++) {
+          total = total + scoreStyle('start', 'start');
+          total = total + scoreStyle('Start', 'start');
+          total = total + scoreStyle(0, 'start');
+          total = total + scoreStyle(undefined, 'start');
+        }
+        return total;
+      }
+
+      function runNarrowed(n: number, value: Style, resolved: string): number {
+        let total = 0;
+        const count = n * ${NARROWED_BATCH_SIZE};
+        if (typeof value === 'string') {
+          for (let i = 0; i < count; i++) {
+            if (value === resolved) total = total + 1;
+            if (resolved !== value) total = total + 2;
+          }
+        }
+        return total;
+      }
+      ${renderMainEntries(
+        params,
+        { feature: 'string-guards', expected: (1 + 2 + 4 + 4) * params.iterations, callExpr: 'runStringGuards(iterations)' },
+        [{
+          feature: 'string-guards:narrowed',
+          expected: (1 + 2) * params.iterations * NARROWED_BATCH_SIZE,
+          callExpr: "runNarrowed(iterations, 'start', 'start') + runNarrowed(iterations, 'Start', 'start')",
+        }],
+      )}
+    `),
+  ],
+};
+
 // ---------------------------------------------------------------------------
 // 3. Function, method, and dynamic receiver calls
 // ---------------------------------------------------------------------------
@@ -1714,6 +1775,7 @@ export const tryFinallyWorkload: BenchmarkWorkload = {
 export const CORE_WORKLOADS: BenchmarkWorkload[] = [
   closuresWorkload,
   equalityWorkload,
+  stringGuardsWorkload,
   callsWorkload,
   arraysWorkload,
   stringsWorkload,
