@@ -31,6 +31,14 @@ function isArrayEntriesCall(node: HSBabelNode, state: TranspileState): boolean {
   return getIteratorTypeForNode(state, true, node.callee.object as HSBabelNode) === IteratorType.Array;
 }
 
+function iterableToArray(node: HSBabelNode, state: TranspileState) {
+  if (isCallExpression(node) && isMemberExpression(node.callee) && !node.callee.computed &&
+      state.privateMapIteration.canSnapshot(node.tsNode, state.file.typeChecker)) {
+    return [chunks(node.callee.object), '.valuesArray()'];
+  }
+  return ['hs_iterable_toArray(', chunks(node), ')'];
+}
+
 function getEnumName(node: any, state: TranspileState): string | undefined {
 
   // Check if this is an identifier that matches an enum name
@@ -443,7 +451,7 @@ export function handleForOfStatement(node: ForOfStatement, state: TranspileState
   const endForTarget = getSourceNodeAtEndOfBlockStatement(node.body);
   const iteratorType = getIteratorTypeForNode(state, true, right);
   const iterableChunks = iteratorType === IteratorType.OtherIterable
-    ? ['hs_iterable_toArray(', chunks(right), ')']
+    ? iterableToArray(right, state)
     : chunks(right);
   const usesSyntheticArrayEntryPairs = iteratorType === IteratorType.OtherIterable && isArrayEntriesCall(right, state);
   // console.info('>>> FOR OF DETECTED - TYPE: ' + iteratorType);

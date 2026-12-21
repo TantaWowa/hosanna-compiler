@@ -568,6 +568,7 @@ export class TSProgram {
       } catch { /* ignore diagnostics errors */ }
 
       state.tsNode = node;
+      state.privateMapIteration.observe(node, file.typeChecker);
 
       //DO some useful preparsing and set some flags on the nodes for later tracking
       assignClosureFlags(node, state, typeChecker);
