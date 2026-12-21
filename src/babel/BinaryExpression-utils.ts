@@ -2,7 +2,7 @@
  * Mediates types for binary expressions.
  *******************************************************************/
 
-import { BinaryExpression } from '@babel/types';
+import { BinaryExpression, Expression, isIdentifier, isStringLiteral, isUnaryExpression } from '@babel/types';
 import ts from 'typescript';
 import { HSBabelNode } from '../interfaces.js';
 import { createSourceNode, chunks, isAssignmentOperator } from './BabelUtils.js';
@@ -258,6 +258,51 @@ function isNullableForEquality(
   return false;
 }
 
+function isStringLiteralOrTypeof(node: HSBabelNode): boolean {
+  return isStringLiteral(node) || isUnaryExpression(node, { operator: 'typeof' });
+}
+
+function provesString(test: Expression, whenTrue: boolean, name: string): boolean {
+  // Both terms are known only for a true conjunction or a false disjunction.
+  if (test.type === 'LogicalExpression' && test.operator === (whenTrue ? '&&' : '||')) {
+    return provesString(test.left, whenTrue, name) || provesString(test.right, whenTrue, name);
+  }
+  if (test.type !== 'BinaryExpression' || test.operator !== (whenTrue ? '===' : '!==')) return false;
+
+  const tag = isStringLiteral(test.left) ? test.left : test.right;
+  const check = tag === test.left ? test.right : test.left;
+  return isStringLiteral(tag, { value: 'string' }) &&
+    isUnaryExpression(check, { operator: 'typeof' }) && isIdentifier(check.argument, { name });
+}
+
+// With strictNullChecks off, a string type alone can't rule out undefined.
+// A typeof guard proves it for the same unmodified local, even in a nested block.
+function isGuardedString(node: HSBabelNode, state: TranspileState): boolean {
+  if (node.type !== 'Identifier') return false;
+  const binding = state.nodePath.scope.getBinding(node.name);
+  if (!binding?.constant || binding.kind === 'module') return false;
+
+  for (let path = state.nodePath; path.parentPath && !path.isFunction(); path = path.parentPath) {
+    const parent = path.parentPath;
+    let test: Expression;
+    let whenTrue: boolean;
+    if (parent.isIfStatement() || parent.isConditionalExpression()) {
+      if (path.node === parent.node.test) continue;
+      test = parent.node.test;
+      whenTrue = path.node === parent.node.consequent;
+    } else if (parent.isLogicalExpression() && path.node === parent.node.right && parent.node.operator !== '??') {
+      test = parent.node.left;
+      whenTrue = parent.node.operator === '&&';
+    } else {
+      continue;
+    }
+    if (provesString(test, whenTrue, node.name) && parent.scope.getBinding(node.name) === binding) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function hasNullableInDeclaredType(declNode: ts.Declaration, checker: ts.TypeChecker): boolean {
   try {
     if (ts.isVariableDeclaration(declNode) && declNode.type) {
@@ -410,9 +455,10 @@ function handleCompatibleBinaryExpression(
     ]);
   }
 
-  if (isLeftNullish || isRightNullish) {
-    //TODO - I'm not sure about this as it goes..
-    // Exit without any additional diagnostics or processing if either side is nullish
+  const isEqualityOperator = node.operator === '===' || node.operator === '!==';
+  const leftString = isEqualityOperator && isStringLiteralOrTypeof(node.left);
+  const rightString = isEqualityOperator && isStringLiteralOrTypeof(node.right);
+  if (isLeftNullish || isRightNullish || (leftString && rightString)) {
     return createSourceNode(node, [
       openParen,
       leftChunks,
@@ -422,9 +468,9 @@ function handleCompatibleBinaryExpression(
     ]);
   }
 
-
-  const leftDeclaration = getDeclarationNode((node.left as any).tsNode, typeChecker)
-  const rightDeclaration = getDeclarationNode((node.right as any).tsNode, typeChecker)
+  // Never inherit the argument's optionality when comparing the result of typeof.
+  const leftDeclaration = leftString ? undefined : getDeclarationNode((node.left as HSBabelNode).tsNode, typeChecker);
+  const rightDeclaration = rightString ? undefined : getDeclarationNode((node.right as HSBabelNode).tsNode, typeChecker);
 
   const isRightNullable =
     (rightDeclaration ? hasNullableInDeclaredType(rightDeclaration, typeChecker) : false)
@@ -452,7 +498,6 @@ function handleCompatibleBinaryExpression(
   const brsOperator = formatOperator(node.operator);
   const isComparisonOperator = ["==", "!=", "===", "!==", "<", ">", "<=", ">="].includes(node.operator);
   const isUndefinedComparison = (leftType.flags & ts.TypeFlags.Undefined) || (rightType.flags & ts.TypeFlags.Undefined);
-  const isEqualityOperator = node.operator === '===' || node.operator === '!==';
   const strictObjectEquality = state.config?.transpileOptions?.strictObjectEquality === true;
   const equalityHelperCall = strictObjectEquality ? 'hs_strict_equal(' : 'hs_equal(';
   const leftPrimitiveKind = getStrictPrimitiveKind(leftType, typeChecker);
@@ -473,8 +518,8 @@ function handleCompatibleBinaryExpression(
     const sameStrictPrimitive =
       leftPrimitiveKind !== undefined &&
       leftPrimitiveKind === rightPrimitiveKind &&
-      !isLeftNullableForEq &&
-      !isRightNullableForEq;
+      (!isLeftNullableForEq || (leftPrimitiveKind === 'string' && isGuardedString(node.left, state))) &&
+      (!isRightNullableForEq || (rightPrimitiveKind === 'string' && isGuardedString(node.right, state)));
 
     if (sameStrictPrimitive) {
       return createSourceNode(node, [

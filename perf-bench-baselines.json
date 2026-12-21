@@ -1044,8 +1044,70 @@
       "arch": "arm64",
       "tolerancePercent": 25,
       "minDeltaMs": 2,
+      "updatedAt": "2026-12-21T11:12:31.513Z",
+      "gitRef": "v1.44.0",
+      "gitSha": "e1b136b67fe2ec4e0939524231005cd02073b821",
+      "features": {
+        "string-guards": {
+          "usPerOp": 85,
+          "medianMs": 51,
+          "iterations": 600
+        },
+        "string-guards:narrowed": {
+          "usPerOp": 26.6667,
+          "medianMs": 16,
+          "iterations": 600
+        }
+      }
+    },
+    {
+      "fingerprint": "7ddb01348bbc2d17",
+      "label": "Apple M5 Max (18 cores, 128GB)",
+      "cpu": "Apple M5 Max",
+      "cpuCores": 18,
+      "totalMemoryGB": 128,
+      "platform": "darwin",
+      "arch": "arm64",
+      "tolerancePercent": 25,
+      "minDeltaMs": 2,
+      "updatedAt": "2026-12-21T11:12:33.308Z",
+      "gitRef": "v1.53.0",
+      "gitSha": "bb1500fb4e3e019e38dc11218a9cc2b18c82f921",
+      "features": {
+        "string-guards": {
+          "usPerOp": 86.6667,
+          "medianMs": 52,
+          "iterations": 600
+        },
+        "string-guards:narrowed": {
+          "usPerOp": 26.6667,
+          "medianMs": 16,
+          "iterations": 600
+        }
+      }
+    },
+    {
+      "fingerprint": "7ddb01348bbc2d17",
+      "label": "Apple M5 Max (18 cores, 128GB)",
+      "cpu": "Apple M5 Max",
+      "cpuCores": 18,
+      "totalMemoryGB": 128,
+      "platform": "darwin",
+      "arch": "arm64",
+      "tolerancePercent": 25,
+      "minDeltaMs": 2,
       "updatedAt": "2026-12-21T11:13:01.168Z",
       "features": {
+        "string-guards": {
+          "usPerOp": 88.3333,
+          "medianMs": 53,
+          "iterations": 600
+        },
+        "string-guards:narrowed": {
+          "usPerOp": 26.6667,
+          "medianMs": 16,
+          "iterations": 600
+        },
         "finally-return": {
           "usPerOp": 36.6667,
           "medianMs": 22,

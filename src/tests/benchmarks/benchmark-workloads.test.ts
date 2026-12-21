@@ -9,6 +9,7 @@ import {
   OPT_IN_WORKLOADS,
   executeWorkload,
   filterWorkloads,
+  findBenchmarkBaseline,
   getWorkloadsByGroup,
   loadBenchmarkBaselines,
   parseBenchmarkCliArgs,
@@ -24,6 +25,7 @@ const ISOLATED_NO_BASELINE_PATH = path.join(
 const EXPECTED_CORE_IDS = [
   'closures',
   'equality',
+  'string-guards',
   'calls',
   'arrays',
   'strings',
@@ -75,6 +77,9 @@ describe('benchmark workloads: registry, groups, and CLI filtering', () => {
 
     expect(filterWorkloads(CORE_WORKLOADS, ['closures:capture-write']).map(w => w.id)).toEqual([
       'closures',
+    ]);
+    expect(filterWorkloads(CORE_WORKLOADS, ['string-guards:narrowed']).map(w => w.id)).toEqual([
+      'string-guards',
     ]);
     expect(filterWorkloads(OPT_IN_WORKLOADS, ['async-await:try-finally']).map(w => w.id)).toEqual([
       'async-await',
@@ -220,24 +225,20 @@ describe('benchmark workloads: end-to-end brs-engine verification', () => {
     const file = loadBenchmarkBaselines();
     expect(file.schemaVersion).toBe(1);
 
-    const v144 = file.baselines.find(entry => entry.gitRef === 'v1.44.0');
-    const v153 = file.baselines.find(entry => entry.gitRef === 'v1.53.0');
-    const current = file.baselines.filter(entry => !entry.gitRef);
-
-    expect(v144).toBeDefined();
-    expect(v153).toBeDefined();
-    expect(current.length).toBeGreaterThan(0);
-
-    // The historical compilers skipped cleanup on return and cannot pass this checksum.
-    const historicalFeatures = CORE_WORKLOADS.filter(w => w.id !== 'finally-return').flatMap(w => w.features ?? [w.id]);
-    const expectedAllFeatures = ALL_WORKLOADS.flatMap(w => w.features ?? [w.id]);
-
-    for (const feature of historicalFeatures) {
-      expect(v144!.features[feature]?.usPerOp).toBeGreaterThan(0);
-      expect(v153!.features[feature]?.usPerOp).toBeGreaterThan(0);
-    }
-    for (const feature of expectedAllFeatures) {
-      expect(current.some(entry => entry.features[feature]?.usPerOp > 0), feature).toBe(true);
+    // Workloads can be recorded on different machines. Each comparison still
+    // needs every feature of that workload on the same hardware across versions.
+    const defaults = file.baselines.filter(entry => !entry.gitRef);
+    for (const workload of ALL_WORKLOADS) {
+      const features = workload.features ?? [workload.id];
+      // The historical compilers skipped cleanup on return and cannot pass this checksum.
+      const refs = workload.group === 'opt-in' || workload.id === 'finally-return' ? [] : ['v1.44.0', 'v1.53.0'];
+      const covered = defaults.some(current => {
+        const history = refs.map(ref => findBenchmarkBaseline(file, current.fingerprint, ref));
+        return [current, ...history].every(entry =>
+          features.every(feature => entry?.features[feature]?.usPerOp > 0),
+        );
+      });
+      expect(covered, workload.id).toBe(true);
     }
   });
 });
