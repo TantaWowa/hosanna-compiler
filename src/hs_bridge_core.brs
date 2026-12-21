@@ -4646,6 +4646,9 @@ function hs_shallow_merge(baseObject as dynamic, additionalProps as dynamic) as 
     if type(baseObject) <> "roAssociativeArray"
         baseObject = {}
     end if
+    if type(additionalProps) <> "roAssociativeArray"
+        return hs_ordered_spread_object([baseObject, additionalProps])
+    end if
     for each key in additionalProps
         baseObject[key] = additionalProps[key]
     end for
@@ -4742,6 +4745,20 @@ function hs_create_small_record(k1, v1, k2 = invalid, v2 = invalid, k3 = invalid
     if k2 <> invalid then result[k2] = v2
     if k3 <> invalid then result[k3] = v3
     if k4 <> invalid then result[k4] = v4
+    return result
+end function
+
+function hs_copy_spread_object(source) as object
+    if type(source) <> "roAssociativeArray" then return hs_ordered_spread_object([source])
+    ' Only append to a fresh object. The source can contain a field named append.
+    result = {}
+    result.append(source)
+    return result
+end function
+
+function hs_override_object(result, k1, v1, k2 = invalid, v2 = invalid) as object
+    result[k1] = v1
+    if k2 <> invalid then result[k2] = v2
     return result
 end function
 

@@ -419,10 +419,10 @@ function _main() {
 
     const mainBrs = getBrsFile(suite.files, 'source/main.brs');
     // Plain fixed-shape objects, plain spreads, as-any escape hatch, and SG node field bags
-    // must emit ordinary AA literals / plain hs_ordered_spread_object with zero extra allocations.
+    // must emit ordinary AAs without case-sensitive records or temporary property objects.
     expect(mainBrs).not.toContain('hs_create_record');
     expect(mainBrs).not.toContain('hs_create_small_record');
-    expect(mainBrs).toContain('hs_ordered_spread_object([cfg,');
+    expect(mainBrs).toContain('hs_override_object(hs_copy_spread_object(cfg), "autoPlayNextEpisode", true)');
     expect(mainBrs).not.toMatch(/hs_ordered_spread_object\([\s\S]*?,\s*true\)/);
   });
 
