@@ -50,9 +50,12 @@ describe('async/await: tier-3 integration', async () => {
           const p: Payload = { id: 'p', func: scale };
           const f = hs_resolveAsyncFunctionPointer(p.func);
           const r: any = f(21);
+          // hs:disable-next-line HS-1163
           r.catch((e: any) => { out.ptr = -2; });
+          // hs:disable-next-line HS-1163
           r.then((v: number) => { out.ptr = v; });
           ht_asyncDrain();
+          // hs:disable-next-line HS-1163
           out.state = r.state;
           ht_return([
             ht_testResult(out.state, 'fulfilled', 'invoking the resolved async pointer fulfills'),
@@ -224,6 +227,7 @@ describe('async/await: tier-3 integration', async () => {
           async fetchIt(v: number) {
             const base = super.fetchIt(v);
             const pad = await 1;
+            // hs:disable-next-line HS-1163
             return base + pad;
           }
         }

@@ -583,6 +583,8 @@ export class SubNotifiedClient extends BaseNotifiedClient {
   }
 }
 
+// Exercise the generated dynamic handler registry, including its bound closures.
+// hs:disable HS-1163
 export function toggleSubscription(
   target: any,
   active: boolean,
@@ -616,6 +618,7 @@ export function toggleSubscription(
     }
   }
 }
+// hs:enable HS-1163
       `),
       new HsTestFile('source/main.ts', `
 // hs:no-module
@@ -693,6 +696,7 @@ function _main() {
   \`);
 
   ht_return([
+    // hs:disable-next-line HS-1163
     ht_testResult((client as any).notificationHandlers?.length, 2, 'subclass registers base and own handlers'),
     ht_testResult(initAllUnbound, true, 'handlers have no context before subscribing'),
     ht_testResult(initAllNoScope, true, 'handlers allocate no scope'),

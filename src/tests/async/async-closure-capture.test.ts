@@ -207,6 +207,7 @@ describe('async/await: closure capture across step regions', async () => {
             const v = await failing();
             return 'no:' + v;
           } catch (e: any) {
+            // hs:disable-next-line HS-1163
             const mk = () => 'caught:' + e.message;
             const pad = await 'p';
             return mk() + ':' + pad;

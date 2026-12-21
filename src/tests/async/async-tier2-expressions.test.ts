@@ -122,12 +122,16 @@ describe('async/await: tier-2 expression shapes', async () => {
           const tyNum = typeof x;
           const isInst = inst instanceof Marker ? 'yes' : 'no';
           const notInst = obj instanceof Marker ? 'yes' : 'no';
+          // hs:disable-next-line HS-1163
           const optProp = obj?.prop;
+          // hs:disable-next-line HS-1163
           const optMiss = maybe?.prop;
           const missNorm = optMiss ?? 'none';
           const optCall = inst?.getTag?.();
           const nul = maybe ?? 'fb';
+          // hs:disable-next-line HS-1163
           const inExpr = 'n=' + (maybe ?? 'q');
+          // hs:disable-next-line HS-1163
           return tpl + ':' + tyStr + ':' + tyNum + ':' + isInst + ':' + notInst
             + ':' + optProp + ':' + missNorm + ':' + optCall + ':' + nul
             + ':' + inExpr + ':' + gate;
@@ -238,6 +242,7 @@ describe('async/await: tier-2 expression shapes', async () => {
           if (typeof e === 'string') {
             return e;
           }
+          // hs:disable-next-line HS-1163
           return e.message;
         }
 
@@ -259,6 +264,7 @@ describe('async/await: tier-2 expression shapes', async () => {
             throw 'inner-text';
           } catch (e: any) {
             const tail = await 'tail';
+            // hs:disable-next-line HS-1163
             return normText(e) + ':' + tail;
           }
           return 'unreachable';
@@ -269,6 +275,7 @@ describe('async/await: tier-2 expression shapes', async () => {
             const v = await 1;
             throw { code: 7, label: 'seven' };
           } catch (e: any) {
+            // hs:disable-next-line HS-1163
             return '' + e.code + ':' + e.label;
           }
           return 'unreachable';
@@ -278,7 +285,9 @@ describe('async/await: tier-2 expression shapes', async () => {
           const out = { text: '', objCode: -1, objNote: '', caughtText: '', caughtObj: '' };
           throwText().catch((e) => { out.text = normText(e); });
           throwObj().catch((e) => {
+            // hs:disable-next-line HS-1163
             out.objCode = e.code;
+            // hs:disable-next-line HS-1163
             out.objNote = e.note;
           });
           catchesText().then((v) => { out.caughtText = v; });
@@ -313,7 +322,9 @@ describe('async/await: tier-2 expression shapes', async () => {
           const t = await 1;
           try {
             const mid = await 2;
+            // hs:disable-next-line HS-1163
             const bad = obj.someMethod();
+            // hs:disable-next-line HS-1163
             return 'no-crash:' + bad;
           } catch (e: any) {
             if (e) {

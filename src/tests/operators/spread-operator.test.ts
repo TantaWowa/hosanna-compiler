@@ -142,6 +142,7 @@ describe('spread operator tests', async () => {
           `// hs:no-module
           function _main(){
             const str = "abc";
+            // hs:disable-next-line HS-1163
             const obj = { ...(str as any), a: 4, b: 5 };
 
             ht_return([
@@ -370,6 +371,7 @@ describe('spread operator tests', async () => {
           }
 
           function getSum(a, b) {
+            // hs:disable-next-line HS-1163
             return a + b;
           }
           `),

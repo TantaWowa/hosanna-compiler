@@ -437,9 +437,11 @@ describe('aa', async () => {
         Object.assign(o2, [o, { extra: 123 }, { third: 'three' }]);
         ht_return([
           // this breaks with double quotes
+          // hs:disable-next-line HS-1163
           ht_testResult(typeof o['0'], 'string'),
 
           // this breaks with double quotes
+          // hs:disable-next-line HS-1163
           ht_testResult(o['0'], 'hello'),
 
           ht_testResult(typeof o2['0'], 'object'),

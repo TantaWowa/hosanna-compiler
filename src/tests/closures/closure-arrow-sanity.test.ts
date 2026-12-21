@@ -361,6 +361,7 @@ describe('Arrow function sanity tests', async () => {
         `// hs:no-module
           function _main(){
             const dict = { key: 'a' };
+            // hs:disable-next-line HS-1163
             const f = (v: any) => v.key = 'b';
             f(dict);
             ht_return([
@@ -414,6 +415,7 @@ describe('Arrow function sanity tests', async () => {
             const obj = {
               isCalled: false,
               sayHello: (item: any) => {
+                // hs:disable-next-line HS-1163
                 item.isCalled = true;
                 console.info("hello");
               }
@@ -458,7 +460,7 @@ describe('Arrow function sanity tests', async () => {
               // @ts-expect-error
               console.info('setting function on this');
               // @ts-expect-error
-              // hs:disable-next-line ThisInNonArrowClosure
+              // hs:disable-next-line ThisInNonArrowClosure, HS-1163
               this.func = v;
             };
             const o: ClickHandler = {

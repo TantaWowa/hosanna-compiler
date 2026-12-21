@@ -25,6 +25,7 @@ describe('Module tests', async () => {
             console.info("maths module initialized");
         }
         export function sum(a, b){
+        // hs:disable-next-line HS-1163
         return a+b
         }
         _init();
@@ -303,6 +304,7 @@ describe('Module tests', async () => {
             console.info("maths module initialized");
         }
         export function sum(a, b){
+        // hs:disable-next-line HS-1163
         return a+b
         }
         _init();

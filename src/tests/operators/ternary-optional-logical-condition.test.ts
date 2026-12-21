@@ -26,7 +26,9 @@ describe('ternary with optional logical result condition', () => {
     const result = await transpileAndRunBrs([
       new HsTestFile('source/reader.ts', `
 export function initial(saved: any, key: any) {
+  // hs:disable-next-line HS-1163
   const restore = saved && saved.key === key && saved.loaded === true;
+  // hs:disable-next-line HS-1163
   return restore ? Math.min(saved.page, 4) : 0;
 }
 `),

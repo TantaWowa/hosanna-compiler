@@ -2,6 +2,8 @@ import * as ts from 'typescript';
 import * as parser from "@babel/parser";
 import { HsFile } from '../HsFile.js';
 import { FinalizedHsConfig } from '../HsConfig.js';
+import { unsafeAnyOperation } from './UnsafeAnyOperation.js';
+import { addTranspileDiagnostic } from '../diagnosticUtils.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
 import { createRange } from '../utils.js';
 import { Identifier, NumericLiteral, StringLiteral, Program, isProgram, isExportNamedDeclaration, isImportDeclaration, ImportDeclaration, ClassDeclaration, isCallExpression, isOptionalCallExpression, isFunctionExpression, isFunctionDeclaration, isClassMethod, isForInStatement, isForOfStatement, isForStatement, isArrowFunctionExpression, isClassProperty, isClassDeclaration, isIdentifier, isVariableDeclarator } from '@babel/types';
@@ -220,6 +222,7 @@ export class BabelProgram {
     //first attach scope to the ast
     // this.attachScopeInfo(file.ast);
     const isIncludingComments = state.config.transpileOptions.includeComments === true;
+    const unsafe = new WeakSet<ts.Node>();
     try {
       traverse(file.ast, {
         exit(path: NodePath) {
@@ -235,6 +238,16 @@ export class BabelProgram {
           }
           const node = path.node;
           // console.info(`got node ${node.type}`);
+          const mapped = (node as HSBabelNode).tsNode;
+          if (mapped && !state.isSuppressingDiagnostics) {
+            // A semicolon-free expression shares its source range with its statement.
+            const tsNode = ts.isExpressionStatement(mapped) && path.isExpression() ? mapped.expression : mapped;
+            const operation = unsafeAnyOperation(tsNode, file.typeChecker, unsafe);
+            if (operation && !path.find(ancestor => isSkippingNode(ancestor.node))) {
+              state.nodePath = path;
+              addTranspileDiagnostic(DiagnosticMessages.unsafeAnyOperation(operation), state, false, tsNode);
+            }
+          }
           const handler = traverseExitHandlers[node.type];
           if (handler) {
             node.loc['filename'] = file.srcPath;

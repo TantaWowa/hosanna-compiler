@@ -268,6 +268,7 @@ describe('async/await: sequential awaits in ordinary for-of loops', () => {
           await 0;
           delayedReject.fail('delayed-boom');
         };
+        // hs:disable-next-line HS-1163
         uncaughtLoop([1, 2, 3]).catch(err => { events.push('caller-catch:' + err); });
         outerTryLoop([1, 2, 3]);
         innerTryLoop([1, 2, 3]);

@@ -108,6 +108,7 @@ describe('AsyncFunctionPointer serialization and resolution', async () => {
   it('BUGDEMO: inline function type is NOT serialized as AsyncFunctionPointer string', async () => {
     const suite = await transpileAndRunBrs([
       new HsTestFile('source/utils.ts', `
+        // hs:disable-next-line HS-1163
         export function processResponse(response: any) { return response.status; }
       `),
       new HsTestFile('source/main.ts', `
@@ -151,6 +152,7 @@ describe('AsyncFunctionPointer serialization and resolution', async () => {
   it('CORRECT: optional AsyncFunctionPointer property serializes correctly', async () => {
     const suite = await transpileAndRunBrs([
       new HsTestFile('source/utils.ts', `
+        // hs:disable-next-line HS-1163
         export function processResponse(response: any) { return response.status; }
       `),
       new HsTestFile('source/main.ts', `
@@ -189,6 +191,7 @@ describe('AsyncFunctionPointer serialization and resolution', async () => {
   it('explicit "as AsyncFunctionPointer" cast in object property serializes correctly', async () => {
     const suite = await transpileAndRunBrs([
       new HsTestFile('source/utils.ts', `
+        // hs:disable-next-line HS-1163
         export function handlePostProcess(response: any) { return response.status * 2; }
       `),
       new HsTestFile('source/main.ts', `

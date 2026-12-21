@@ -27,6 +27,7 @@ describe('Function and closure tests', async () => {
           return a+b
         }
         function add2(v){
+          // hs:disable-next-line HS-1163
           return v+2
         }
         `),
@@ -365,6 +366,7 @@ describe('Function and closure tests', async () => {
             const innerVar = 20;
 
             const innerFunc = function(b) {
+              // hs:disable-next-line HS-1163
               return a + b + outerVar + innerVar;
             }
             return innerFunc(5);
@@ -389,10 +391,12 @@ describe('Function and closure tests', async () => {
         function _main(){
           const arr = [1,2,3];
           const out = sum(3,4);
+          // hs:disable-next-line HS-1163
           const arr2 = arr.map(function(v){ return v * 2 + sum(1,2)});
           ht_return([{}])
         }
         function sum(a, b){
+        // hs:disable-next-line HS-1163
         return a+b
         }
         `),
@@ -416,6 +420,7 @@ describe('Function and closure tests', async () => {
         `),
         new HsTestFile('source/module.ts', `
         export function sum(a, b){
+          // hs:disable-next-line HS-1163
           return a+b;
         }
       `),
@@ -442,6 +447,7 @@ describe('Function and closure tests', async () => {
           ht_return([ht_testResult(f(5), "hello 5")]);
         }
         function sum(v1, v2) {
+          // hs:disable-next-line HS-1163
           return v1+v2;
         }
       `),
@@ -458,10 +464,12 @@ describe('Function and closure tests', async () => {
           const cap = 2;
           const msg = "hello " + 20;
           // @ts-expect-error
+          // hs:disable-next-line HS-1163
           this.v = 'v1';
           const v = 'v2';
           const f = (v: number) => {
             // @ts-expect-error
+            // hs:disable-next-line HS-1163
             console.info(this.v);
             return "hello " + v
           };
@@ -472,6 +480,7 @@ describe('Function and closure tests', async () => {
           ht_return([ht_testResult(f(5), "hello 5")]);
         }
         function sum(v1, v2) {
+          // hs:disable-next-line HS-1163
           return v1+v2;
         }
       `),
@@ -495,6 +504,7 @@ describe('Function and closure tests', async () => {
           ]);
         }
         function sum(v1, v2) {
+          // hs:disable-next-line HS-1163
           return v1+v2;
         }
       `),
@@ -528,6 +538,7 @@ describe('Function and closure tests', async () => {
           function _main(){
             let a = 1;
             const outter = (b) => {
+                // hs:disable-next-line HS-1163
                 return () => a + b;
             };
             ht_return([
@@ -576,6 +587,7 @@ describe('Function and closure tests', async () => {
                 let b = 2;
                 return () => {
                   let c = 3;
+                  // hs:disable-next-line HS-1163
                   return sum(a, b) + c;
                 };
             };
@@ -584,6 +596,7 @@ describe('Function and closure tests', async () => {
         `),
           new HsTestFile('source/module.ts',
             `export function sum(a, b){
+            // hs:disable-next-line HS-1163
             return a+b
             }
           `),

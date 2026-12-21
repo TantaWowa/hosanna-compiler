@@ -59,6 +59,7 @@ describe('Map/Set with IHsIdentifiable keys', async () => {
           const delC = map.delete("c");
           const keysArr = Array.from(map.keys());
           const valuesArr = Array.from(map.values());
+          // hs:disable-next-line HS-1163
           const items = (map as any).items();
           ht_return([
             ht_testResult(map.size, 1),
@@ -70,8 +71,11 @@ describe('Map/Set with IHsIdentifiable keys', async () => {
             ht_testResult(delC, false),
             ht_testResult(keysArr.length, 1),
             ht_testResult(valuesArr.length, 1),
+            // hs:disable-next-line HS-1163
             ht_testResult(items.length, 1),
+            // hs:disable-next-line HS-1163
             ht_testResult(items[0].key, "a"),
+            // hs:disable-next-line HS-1163
             ht_testResult(items[0].value, 3),
           ]);
         }
@@ -313,10 +317,13 @@ describe('Map/Set with IHsIdentifiable keys', async () => {
         declare function CreateObject(type: string, subtype?: string): any;
         function _main(){
           const n1: any = CreateObject('roAssociativeArray');
+          // hs:disable-next-line HS-1163
           n1.id = 'v1';
           const n2: any = CreateObject('roAssociativeArray');
+          // hs:disable-next-line HS-1163
           n2.id = 'v1'; // same id as n1 (no _hid, so id fallback applies)
           const n3: any = CreateObject('roAssociativeArray');
+          // hs:disable-next-line HS-1163
           n3.id = 'v2';
           const visited = new Set<any>();
           visited.add(n1);

@@ -137,6 +137,7 @@ export function millisCompound(epoch: number) {
 export function daysToMillis(days: number) { return days * 86400000; }
 export function constOverflow() { return 1797462000 * 1000; }
 export function alreadyLong(epoch: number) { return epoch * (1000 as roLongInteger); }
+// hs:disable-next-line HS-1163
 export function anyEpoch(epoch: any) { return epoch * 1000; }
 `
       ),

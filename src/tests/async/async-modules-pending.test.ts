@@ -131,10 +131,12 @@ describe('async/await: modules and pending promises', async () => {
         }
 
         async function writeMember(holder: any, deferred: Deferred) {
+          // hs:disable-next-line HS-1163
           holder.current.value = await makeDeferred(deferred);
         }
 
         async function writeComputed(holder: any, keyHolder: any, deferred: Deferred) {
+          // hs:disable-next-line HS-1163
           holder.current[keyHolder.current] = await makeDeferred(deferred);
         }
 

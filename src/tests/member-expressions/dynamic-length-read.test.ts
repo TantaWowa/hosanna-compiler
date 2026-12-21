@@ -90,10 +90,14 @@ describe('dynamic string and array length reads', () => {
     await transpileAndRunBrs([
       new HsTestFile(
         'source/sample.ts',
-        `export function size(value: any) { return value.length; }
+        `// hs:disable-next-line HS-1163
+export function size(value: any) { return value.length; }
 export function runSample() { return [size('Live TV'), size([1, 2, 3])]; }
+// hs:disable-next-line HS-1163
 export function optionalSize(value: any) { return value?.length; }
+// hs:disable-next-line HS-1163
 export function fieldSize(item: any) { return item.title.length; }
+// hs:disable-next-line HS-1163
 export function optionalFieldSize(item: any) { return item?.title?.length; }
 export function unionSize(value: string | number[]) { return value.length; }
 export function optionalUnionSize(value: string | number[] | undefined) { return value?.length; }
@@ -222,6 +226,7 @@ export function narrowedDynamic(value: any): number {
   if (Array.isArray(value)) {
     return value.length;
   }
+  // hs:disable-next-line HS-1163
   return value.length;
 }
 `
@@ -352,11 +357,17 @@ function _main() {
   };
 
   const values = [
+    // hs:disable-next-line HS-1163
     next('dynStr', 'Live TV').length,
+    // hs:disable-next-line HS-1163
     next('dynArr', [1, 2, 3]).length,
+    // hs:disable-next-line HS-1163
     next('dynEmptyStr', '').length,
+    // hs:disable-next-line HS-1163
     next('dynEmptyArr', []).length,
+    // hs:disable-next-line HS-1163
     next('dynOptUndef', undefined)?.length,
+    // hs:disable-next-line HS-1163
     next('dynOptStr', 'News')?.length,
     nextStr('optStrPresent', 'Guide')?.length,
     nextStr('optStrUndef', undefined)?.length,
@@ -414,6 +425,7 @@ export async function runAsyncSample(): Promise<(number | undefined)[]> {
   const items: any = await fetchDynamic([1, 2, 3]);
   const empty: any = await fetchDynamic('');
   const missing: any = await fetchDynamic(undefined);
+  // hs:disable-next-line HS-1163
   return [text.length, items.length, empty.length, missing?.length];
 }
 `

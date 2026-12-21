@@ -43,6 +43,7 @@ describe('closure-valued properties invoked through dynamically typed receivers'
       new HsTestFile(
         'source/repro.ts',
         `export function click(p: any) {
+  // hs:disable-next-line HS-1163
   p.set(1);
 }
 
@@ -57,14 +58,17 @@ export function handle() {
 }
 
 export function compute(p: any, a: number, b: number) {
+  // hs:disable-next-line HS-1163
   return p.add(a, b);
 }
 
 export function readZero(p: any) {
+  // hs:disable-next-line HS-1163
   return p.read();
 }
 
 export function sumSpread(p: any, args: number[]) {
+  // hs:disable-next-line HS-1163
   return p.sum(...args);
 }
 `
@@ -396,9 +400,13 @@ function _main() {
       new HsTestFile(
         'source/sg_dynamic.ts',
         `export function setupDynamicSgNode(node: any, key: string, value: string) {
+  // hs:disable-next-line HS-1163
   node.addField(key, 'string', false);
+  // hs:disable-next-line HS-1163
   node.setField(key, value);
+  // hs:disable-next-line HS-1163
   const child = node.createChild('Label');
+  // hs:disable-next-line HS-1163
   return node.callFunc('configure', key, value, child);
 }
 `
@@ -409,11 +417,14 @@ function _main() {
 declare function CreateObject(name: string, arg1?: any, arg2?: any): any;
 
 function testNativeRegex(re: any, input: string) {
+  // hs:disable-next-line HS-1163
   return re.isMatch(input);
 }
 
 function testNativeByteArray(ba: any, text: string) {
+  // hs:disable-next-line HS-1163
   ba.fromAsciiString(text);
+  // hs:disable-next-line HS-1163
   return ba.toAsciiString();
 }
 
@@ -440,9 +451,13 @@ function _main() {
 
   const matched = testNativeRegex(regex, 'hello');
   const mismatched = testNativeRegex(regex, '123');
+  // hs:disable-next-line HS-1163
   const tracedMatch = getRegex().isMatch(getInput());
+  // hs:disable-next-line HS-1163
   const optMatch = getRegex()?.isMatch(getInput());
+  // hs:disable-next-line HS-1163
   getBytes().fromAsciiString(getText());
+  // hs:disable-next-line HS-1163
   const ascii = bytes.toAsciiString();
   const roundTrip = testNativeByteArray(CreateObject('roByteArray'), 'hosanna');
 
@@ -476,6 +491,7 @@ function _main() {
           'source/main.ts',
           `// hs:no-module
 function click(p: any) {
+  // hs:disable-next-line HS-1163
   p.set(1);
 }
 
@@ -488,7 +504,9 @@ async function runAsync() {
     },
   };
   click(target);
+  // hs:disable-next-line HS-1163
   const awaitedValue = target.set(await Promise.resolve(5));
+  // hs:disable-next-line HS-1163
   return state.value * 10 + awaitedValue;
 }
 

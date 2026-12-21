@@ -387,6 +387,7 @@ describe('String Call expressions', async () => {
             `// hs:no-module
               function _main() {
                 const s: any = {};
+                // hs:disable-next-line HS-1163
                 ht_return([ht_testResult(s.optional?.toString(), undefined)]);
               }
             `),
@@ -1895,7 +1896,7 @@ describe('String Call expressions', async () => {
           // hs:no-module
           function _main() {
             const n: number = 123;
-            // hs:disable-next-line StringMethodOnNonStringType
+            // hs:disable-next-line StringMethodOnNonStringType, HS-1163
             const result = (n as any).toUpperCase();
             ht_return([ht_testResult(result, '123')]);
           }

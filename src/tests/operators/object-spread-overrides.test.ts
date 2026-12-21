@@ -104,6 +104,7 @@ function _main() {
   const computed = { ...source, [key]: 6 };
   const collision = { ...source, X: 7 };
   const dynamic: any = "ab";
+  // hs:disable-next-line HS-1163
   const text = { ...dynamic, last: 8 };
   const array = [1, 2];
   const indexed = { ...array, extra: 3 };

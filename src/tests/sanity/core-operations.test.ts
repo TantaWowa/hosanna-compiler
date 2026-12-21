@@ -25,7 +25,7 @@ function _main(){
   postDec--; // Post-decrement to 6
 
   // Scenario 3: Logical expressions and null coalescing
-  const obj = { a: null, b: { c: 'value' } };
+  const obj: { a?: { b: string }, b: { c: string } } = { a: undefined, b: { c: 'value' } };
   const nullishResult = obj?.a?.b ?? 'default'; // Should be 'default'
   const optionalResult = obj?.b?.c; // Should be 'value'
 

@@ -531,6 +531,7 @@ function _main() {
   const arrA = [1, 2];
   const arrB = [1, 2];
   const cyclic: any = { tag: 'client1' };
+  // hs:disable-next-line HS-1163
   cyclic.self = cyclic;
 
   let setHasEqual = false;

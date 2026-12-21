@@ -233,11 +233,13 @@ describe('hyphenated module constructor lookup before first import', () => {
         export function launch() {
           const coldDate = new Date().getTime();
           const SecondCtor = hs_getClassByName('SuffixedDate');
+          // hs:disable-next-line HS-1163
           const coldSecond = SecondCtor().getTime();
           const hyphenMod = hs_getModuleByName('hs-date');
           return {
             coldDate,
             coldSecond,
+            // hs:disable-next-line HS-1163
             hyphenAlias: hyphenMod ? hyphenMod.tag : 'missing',
           };
         }

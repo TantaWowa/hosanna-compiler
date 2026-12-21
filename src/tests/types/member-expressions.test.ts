@@ -149,6 +149,7 @@ describe('member expressions', async () => {
             `// hs:no-module
               function _main() {
                 const obj: any = { __hs_container: { nodePool: "test" } };
+                // hs:disable-next-line HS-1163
                 const result = obj.__hs_container['nodePool'];
                 ht_return([ht_testResult(result, "test")]);
               }
@@ -389,6 +390,7 @@ describe('member expressions', async () => {
               function _main() {
                 const obj = undefined;
                 const key: string = "a";
+                // hs:disable-next-line HS-1163
                 const result = obj?.[key];
                 ht_return([ht_testResult(result, undefined)]);
               }

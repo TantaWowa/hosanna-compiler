@@ -35,6 +35,7 @@ describe('FOR-IN hs_for_in_rhs runtime', () => {
         function _main() {
           const str = 'abc';
           const res: string[] = [];
+          // hs:disable-next-line HS-1163
           for (const index in str as any) {
             res.push(index);
           }
@@ -53,6 +54,7 @@ describe('FOR-IN hs_for_in_rhs runtime', () => {
         function _main() {
           const n: any = 42;
           const res: string[] = [];
+          // hs:disable-next-line HS-1163
           for (const k in n) {
             res.push(k);
           }

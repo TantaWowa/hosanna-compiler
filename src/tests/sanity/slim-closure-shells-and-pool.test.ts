@@ -43,7 +43,7 @@ describe('Sanity: Slim Closure Shells and Bounded Global Closure Pool', () => {
         const noScope = (x: number) => x * 2;
         const fnExpr = function(delta: number) {
           // @ts-expect-error testing explicit bind/call/apply context
-          // hs:disable-next-line ThisInNonArrowClosure
+          // hs:disable-next-line ThisInNonArrowClosure, HS-1163
           return this.value + delta;
         };
 
@@ -74,7 +74,9 @@ describe('Sanity: Slim Closure Shells and Bounded Global Closure Pool', () => {
         const calledWithArray = arrLenFn.call(undefined, [1, 2, 3]);
         const custom = new CustomCaller();
         const customAny: any = custom;
+        // hs:disable-next-line HS-1163
         const anyCallRes = customAny.call('yo');
+        // hs:disable-next-line HS-1163
         const anyBindRes = customAny.bind('ok');
 
         const counter = { sideEffects: 0 };
@@ -511,7 +513,7 @@ describe('Sanity: Slim Closure Shells and Bounded Global Closure Pool', () => {
                 fn();
               } catch (e: any) {
                 recycledInvokeThrew = true;
-                recycledInvokeMsg = e.message || '';
+                recycledInvokeMsg = (e as Error).message || '';
               }
 
               let recycledBindThrew = false;
@@ -620,6 +622,7 @@ describe('Sanity: Slim Closure Shells and Bounded Global Closure Pool', () => {
               const add = (a: number, b: number, c: number) => ctx.base + a + b + c;
               const fnResult = invokeAsFunction(add, ctx, [2, 3]);
               const allArgs: any[] = [ctx, 4, 5, 6];
+              // hs:disable-next-line HS-1163
               const spreadAllResult = (add as any).call(...allArgs);
 
               // Chained statement on .call() result must hoist cleanly

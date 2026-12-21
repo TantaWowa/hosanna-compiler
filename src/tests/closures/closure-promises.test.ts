@@ -22,7 +22,7 @@ describe('promises', async () => {
             throw new Error('UNAUTHORIZED');
           }).then(undefined, error => {
             result.isError = error instanceof Error;
-            result.message = error.message;
+            result.message = (error as Error).message;
             result.code = error instanceof Error && error.message === 'UNAUTHORIZED' ? 'unauthorized' : 'unavailable';
             result.retryable = !(error instanceof Error && error.message === 'UNAUTHORIZED');
           });

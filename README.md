@@ -119,6 +119,63 @@ To demote noisy interface function-property dispatch warnings from the default w
 }
 ```
 
+## Migrating unsafe operations on `any` (HS-1163)
+
+HSC now reports an error at an operation whose operand resolves to `any`.
+This includes inferred values and values that pass through generics. You can
+still declare, store, return and pass through `any`. A member read, index
+(receiver or key), computed property key, call, construction, spread, iteration, destructuring,
+arithmetic, bitwise operation or ordered comparison needs a known type.
+
+```ts
+interface User { update(): void }
+
+function refresh(user: User) {
+  user.update();
+}
+
+function receive(response: any) {
+  const saved = response;        // Pass-through is allowed.
+  saved.update();                // HS-1163 at saved.update
+  const user: User = response;   // Typed boundary
+  user.update();
+  refresh(response);             // Typed parameter
+  (response as User).update();   // Explicit assertion
+
+  const other: User = response.user; // HS-1163 at response.user
+}
+```
+
+An annotation or assertion tells the compiler what to expect. It does not
+validate incoming data. For untrusted input, check its shape first. TypeScript
+must narrow the operand at the point of use.
+
+```ts
+function label(value: any) {
+  if (typeof value === 'string') return value.trim();
+  return '';
+}
+```
+
+After a guard ends or a write widens the value, check it again. Optional
+chaining alone leaves the type dynamic. Truth tests, equality and `typeof`
+remain available for guards.
+
+For a deliberately dynamic call, put `// hs:disable-next-line HS-1163`
+immediately above it. To inventory a migration, put the following in a
+temporary diagnostic config and run
+`HSC_CONFIG=/absolute/path/to/migration.json npm exec -- hsc --project hsconfig.json`.
+
+```json
+{
+  "diagnosticSeverityOverrides": { "HS-1163": "warn" }
+}
+```
+
+Removing this override restores the error. Existing runtime checks, dynamic
+dispatch and other diagnostics still apply. The matching type-aware ESLint rule
+is `@hosanna-eslint/no-unsafe-any-operation`.
+
 ## Case-preserving data writes
 
 Set `transpileOptions.preserveObjectKeyCase: true` to preserve the spelling of

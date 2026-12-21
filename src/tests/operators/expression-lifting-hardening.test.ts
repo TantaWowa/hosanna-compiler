@@ -135,9 +135,11 @@ function val(): any { return 3; }
 function _main() {
   let x = 7;
   const a: any = val();
+  // hs:disable-next-line HS-1163
   x %= a ?? 5;
   let y = 7;
   const n: any = maybe();
+  // hs:disable-next-line HS-1163
   y %= n ?? 5;
   ht_return([
     ht_testResult(x, 1, "%= with non-null left"),
@@ -369,7 +371,7 @@ export function getValue(): string {
         new HsTestFile('source/main.ts', `// hs:no-module
 import { getValues } from './modmulti';
 function _main() {
-  const values = getValues();
+  const values: { first: number; value: string } = getValues();
   ht_return([
     ht_testResult(values.first, 1, "first module declarator"),
     ht_testResult(values.value, "fb", "later module ?? declarator")
@@ -766,6 +768,7 @@ function maybe(): any { return undefined; }
 function _main() {
   const a: any = val();
   const broken: any = maybe();
+  // hs:disable-next-line HS-1163
   const x = a ?? broken.wouldCrash;
   ht_return([
     ht_testResult(x, "safe", "right member-access on invalid must not run")
@@ -803,8 +806,10 @@ function _main() {
   const o: any = { a: { b: "deep" } };
   const n: any = maybe();
   let x: any = "old";
+  // hs:disable-next-line HS-1163
   x = o?.a?.b ?? "fb";
   let y: any = "old";
+  // hs:disable-next-line HS-1163
   y = n?.a?.b ?? "fb";
   ht_return([
     ht_testResult(x, "deep", "optional chain value"),
@@ -823,9 +828,11 @@ function val(): any { return 5; }
 function _main() {
   let x = 10;
   const a: any = val();
+  // hs:disable-next-line HS-1163
   x += a ?? 100;
   let y = 10;
   const n: any = maybe();
+  // hs:disable-next-line HS-1163
   y += n ?? 7;
   ht_return([
     ht_testResult(x, 15, "+= with non-null"),

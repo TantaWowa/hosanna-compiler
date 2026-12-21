@@ -165,6 +165,7 @@ describe('Array Method Call expressions', async () => {
               const map = new Map();
               map.set('a', 10);
               map.set('b', 20);
+              // hs:disable-next-line HS-1163
               const arr = Array.from(map.values(), (value, index) => value + index);
               ht_return([
                 ht_testResult(arr.length, 2, 'arr.length'),
@@ -1319,10 +1320,12 @@ function _main() {
           new HsTestFile('source/main.ts',
             `// hs:no-module
       function Label(props) {
+        // hs:disable-next-line HS-1163
         return "Label:" + props.text;
       }
 
       function Button(props) {
+        // hs:disable-next-line HS-1163
         return "Button:" + props.text;
       }
 
@@ -1522,7 +1525,9 @@ function _main() {
               const obj: any = {
                 value: 2
               };
+              // hs:disable-next-line HS-1163
               obj.getValue = () => {
+                // hs:disable-next-line HS-1163
                 return obj.value;
               };
               const o2 = obj as { value: number, getValue: () => number };

@@ -44,6 +44,7 @@ describe('async arrow callbacks and awaited arguments', () => {
       function onMount(callback: () => void) { callback(); }
       function driveCase(events: string[]) {
         const url = '/items';
+        // hs:disable-next-line HS-1163
         const setContent = (data: any) => { events.push(data.title); };
         onMount(async () => {
           const res = await fetch(url);
@@ -114,6 +115,7 @@ describe('async arrow callbacks and awaited arguments', () => {
             return mark(await Promise.reject('again'));
           }
         };
+        // hs:disable-next-line HS-1163
         task().catch(error => { events.push('outside:' + error); });
         events.push('caller');
       }
@@ -129,6 +131,7 @@ describe('async arrow callbacks and awaited arguments', () => {
           try {
             await fail();
           } catch (error: any) {
+            // hs:disable-next-line HS-1163
             return await combineText(await Promise.resolve(error.message));
           }
           return 'unreachable';
@@ -230,9 +233,11 @@ describe('async arrow callbacks and awaited arguments', () => {
           try {
             return consume(fail(), await late());
           } catch (error: any) {
+            // hs:disable-next-line HS-1163
             return error.message;
           }
         };
+        // hs:disable-next-line HS-1163
         task().then(value => { events.push('caught:' + value); });
         events.push('caller');
       }
@@ -349,6 +354,7 @@ describe('async arrow callbacks and awaited arguments', () => {
           try {
             return target.fail(await 'bad');
           } catch (error: any) {
+            // hs:disable-next-line HS-1163
             return error.message;
           }
         };
@@ -363,6 +369,7 @@ describe('async arrow callbacks and awaited arguments', () => {
       function driveCase(events: string[]) {
         const fail = (): string => { throw new Error('default'); };
         const task = async (value = fail()) => Promise.resolve(await value);
+        // hs:disable-next-line HS-1163
         task().catch(error => { events.push(error.message); });
         task('ok').then(value => { events.push(value); });
         events.push('caller');

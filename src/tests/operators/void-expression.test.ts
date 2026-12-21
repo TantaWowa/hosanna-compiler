@@ -56,6 +56,7 @@ function _main() {
     await transpileAndRunBrs([
       new HsTestFile('source/main.ts', `// hs:no-module
 function mark(stateObj: any) {
+  // hs:disable-next-line HS-1163
   stateObj.value = true;
   return 123;
 }
@@ -114,6 +115,7 @@ class VoidExpressionScreen {
   videoPlayerState: any;
 
   run() {
+    // hs:disable-next-line HS-1163
     void this.videoPlayerState.openCastPicker();
   }
 }

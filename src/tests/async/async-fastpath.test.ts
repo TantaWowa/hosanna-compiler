@@ -98,11 +98,13 @@ describe('async/await: no-await fast path', async () => {
         function _main() {
           const events: string[] = [];
           const result = tailValue();
+          // hs:disable-next-line HS-1163
           const stateBeforeDrain = (result as any).state;
           result.then(() => { events.push('continuation'); });
           events.push('caller');
           const orderBeforeDrain = events.join(',');
           ht_asyncDrain();
+          // hs:disable-next-line HS-1163
           const stateAfterDrain = (result as any).state;
           const orderAfterDrain = events.join(',');
           ht_return([
@@ -160,6 +162,7 @@ describe('async/await: no-await fast path', async () => {
           d1.resolve('late-ok');
           out.afterResolve = out.late === '' ? 'pending' : 'settled';
           const d2: Deferred = { resolve: undefined, reject: undefined };
+          // hs:disable-next-line HS-1163
           lateOne(d2).catch((e) => { out.rejected = 'r:' + e; });
           d2.reject('late-bad');
           out.afterReject = out.rejected === '' ? 'pending' : 'settled';
@@ -238,7 +241,7 @@ describe('async/await: no-await fast path', async () => {
         function _main() {
           const out = { plain: -1, caught: '', after: false, adopted: '', implicit: 'unset', hit: false };
           plain(21).then((v) => { out.plain = v; });
-          boom().catch((e) => { out.caught = e.message; });
+          boom().catch((e) => { out.caught = (e as Error).message; });
           out.after = true;
           passThrough().then((v) => { out.adopted = v; });
           const sink = { hit: false };
@@ -293,8 +296,11 @@ describe('async/await: no-await fast path', async () => {
 
           ht_asyncDrain();
           ht_return([
+            // hs:disable-next-line HS-1163
             ht_testResult((outerFulfilled as any)._hid === (fulfilled as any)._hid, false, 'fulfilled adoption uses a fresh outer promise'),
+            // hs:disable-next-line HS-1163
             ht_testResult((outerPending as any)._hid === (pending as any)._hid, false, 'pending adoption uses a fresh outer promise'),
+            // hs:disable-next-line HS-1163
             ht_testResult((outerRejected as any)._hid === (rejected as any)._hid, false, 'rejected adoption uses a fresh outer promise'),
             ht_testResult(out.fulfilledValue, 'done', 'fulfilled value is adopted'),
             ht_testResult(out.pendingAfterResolve, 'pending', 'pending adoption does not run the outer reaction inline'),
@@ -336,16 +342,19 @@ describe('async/await: no-await fast path', async () => {
         function _main() {
           const out = { fastSync: false, stateSync: false, methodSync: false, fastRejected: false, stateRejected: false, methodRejected: false };
           try {
+            // hs:disable-next-line HS-1163
             fast().catch((e) => { out.fastRejected = e.message === 'default-fail'; });
           } catch (e) {
             out.fastSync = true;
           }
           try {
+            // hs:disable-next-line HS-1163
             stateMachine().catch((e) => { out.stateRejected = e.message === 'default-fail'; });
           } catch (e) {
             out.stateSync = true;
           }
           try {
+            // hs:disable-next-line HS-1163
             new Service().read().catch((e) => { out.methodRejected = e.message === 'default-fail'; });
           } catch (e) {
             out.methodSync = true;
@@ -419,6 +428,7 @@ describe('async/await: no-await fast path', async () => {
           try {
             throw new Error('inner');
           } catch (e: any) {
+            // hs:disable-next-line HS-1163
             note = 'caught:' + e.message;
           }
           return note + ':' + scaled[2];

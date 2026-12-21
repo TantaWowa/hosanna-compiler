@@ -31,6 +31,7 @@ describe('destructurin tests', async () => {
             const person:any = { name: "Alice", age: 25 };
 
             // Destructure the object with a default value
+            // hs:disable-next-line HS-1163
             const { name, age, country = "Unknown" } = person;
 
             ht_return([
@@ -171,6 +172,7 @@ describe('destructurin tests', async () => {
           `// hs:no-module
           function _main(){
             const obj = { x: 10, y: 20 } as any;
+            // hs:disable-next-line HS-1163
             const { x, y, z } = obj;
 
             ht_return([
@@ -224,6 +226,7 @@ describe('destructurin tests', async () => {
         new HsTestFile('source/main.ts',
           `// hs:no-module
           function _main(){
+            // hs:disable-next-line HS-1163
             const { x, y, z} = getObject() as any;
 
             ht_return([
@@ -245,6 +248,7 @@ describe('destructurin tests', async () => {
         new HsTestFile('source/main.ts',
           `// hs:no-module
           function _main(){
+            // hs:disable-next-line HS-1163
             const { x, y, z} = "string" as any;
 
             ht_return([
@@ -302,6 +306,7 @@ describe('destructurin tests', async () => {
             const baseStyle = base;
 
             // This is what your merging logic roughly does
+            // hs:disable-next-line HS-1163
             Object.assign(resolvedStyle, { ...(baseStyle as any), ...resolvedStyle });
 
             delete resolvedStyle.$extends;
@@ -361,6 +366,7 @@ describe('destructurin tests', async () => {
           `// hs:no-module
 
           function test({ a, b }) {
+            // hs:disable-next-line HS-1163
             return a + b;
           }
           function _main(){
@@ -457,6 +463,7 @@ describe('destructurin tests', async () => {
           `// hs:no-module
 
           function test([a, b, c ]) {
+            // hs:disable-next-line HS-1163
             return a + b + c;
           }
 
@@ -492,6 +499,7 @@ describe('destructurin tests', async () => {
         new HsTestFile('source/MyClass.ts',
           `export class MyClass {
           test([a, b, c ], { x, y, z }) {
+            // hs:disable-next-line HS-1163
             return x + y + z + a + b + c;
             }
           }

@@ -164,6 +164,7 @@ export enum HsDiagnosticCode {
   IncompatibleOverrideRest = 'HS-1160',
   ObjectFromEntriesUnsupportedShape = 'HS-1161',
   ExplicitInputOmittedByTsConfig = 'HS-1162',
+  UnsafeAnyOperation = 'HS-1163',
 }
 
 // Helper function to create diagnostics
@@ -772,6 +773,14 @@ export const DiagnosticMessages = {
     return createDiagnosticHelper(
       'MalformedTranspileDirective: [MALFORMED TRANSPILER DIRECTIVE ERROR]: FirstArgMustBeStringLike: HS-native_roku() first argument must be a string or string literal',
       HsDiagnosticCode.MalformedTranspileDirectiveFirstArgMustBeStringLike,
+      DiagnosticSeverity.Error,
+      createGenericLoc()
+    );
+  },
+  unsafeAnyOperation(operation: string): HsDiagnostic {
+    return createDiagnosticHelper(
+      `UnsafeAnyOperation: Unsafe ${operation} on a value of type 'any'. Narrow the value or give it a known type before this operation.`,
+      HsDiagnosticCode.UnsafeAnyOperation,
       DiagnosticSeverity.Error,
       createGenericLoc()
     );

@@ -20,7 +20,9 @@ describe('IIFE identifier mismatch in closures', () => {
         new HsTestFile('source/main.ts', `// hs:no-module
 function _main() {
   const process = (response: any) => {
+    // hs:disable-next-line HS-1163
     const status = response?.status ?? 0;
+    // hs:disable-next-line HS-1163
     const text = response?.statusText ?? '';
     return { status, text };
   };
@@ -49,7 +51,9 @@ function _main() {
   const defaults = { status: 0, text: '' };
 
   const process = (response: any) => {
+    // hs:disable-next-line HS-1163
     const status = response?.status ?? defaults.status;
+    // hs:disable-next-line HS-1163
     const text = response?.statusText ?? defaults.text;
     return { status, text };
   };
@@ -78,7 +82,9 @@ function _main() {
 function _main() {
   const format = (response: any) => {
     const result = {
+      // hs:disable-next-line HS-1163
       status: response?.ok ? response.status : -1,
+      // hs:disable-next-line HS-1163
       text: response?.statusText ? response.statusText : 'none',
     };
     return result;
@@ -109,6 +115,7 @@ function _main() {
 
   const getItem = (item: any) => {
     const result = {
+      // hs:disable-next-line HS-1163
       path: item?.image ? prefix + item.image : '',
     };
     return result;
@@ -133,6 +140,7 @@ function _main() {
         new HsTestFile('source/main.ts', `// hs:no-module
 function _main() {
   const getName = (obj: any) => {
+    // hs:disable-next-line HS-1163
     return obj?.name ?? 'unknown';
   };
 
@@ -153,6 +161,7 @@ function _main() {
   const config = { defaultName: 'unknown' };
 
   const getName = (obj: any) => {
+    // hs:disable-next-line HS-1163
     return obj?.name ?? config.defaultName;
   };
 
@@ -227,6 +236,7 @@ function _main() {
 
   const build = (input: any) => {
     const result = {
+      // hs:disable-next-line HS-1163
       label: input?.label ?? (defaults?.fallback ?? 'none'),
     };
     return result;
@@ -324,6 +334,7 @@ function _main() {
 
   const build = (input: any) => {
     const result = {
+      // hs:disable-next-line HS-1163
       display: input?.label ? input.label : defaults.fallback,
     };
     return result;
@@ -828,8 +839,11 @@ function _main() {
 function _main() {
   const buildResponse = (response: any) => {
     const responseObj: any = {
+      // hs:disable-next-line HS-1163
       ok: response?.ok ?? (response?.status >= 200 && response?.status < 300),
+      // hs:disable-next-line HS-1163
       status: response?.status ?? 0,
+      // hs:disable-next-line HS-1163
       statusText: response?.statusText ?? '',
     };
     return responseObj;
@@ -840,14 +854,23 @@ function _main() {
   const r3 = buildResponse(undefined);
 
   ht_return([
+    // hs:disable-next-line HS-1163
     ht_testResult(r1.ok, true),
+    // hs:disable-next-line HS-1163
     ht_testResult(r1.status, 200),
+    // hs:disable-next-line HS-1163
     ht_testResult(r1.statusText, 'OK'),
+    // hs:disable-next-line HS-1163
     ht_testResult(r2.ok, true),
+    // hs:disable-next-line HS-1163
     ht_testResult(r2.status, 204),
+    // hs:disable-next-line HS-1163
     ht_testResult(r2.statusText, 'No Content'),
+    // hs:disable-next-line HS-1163
     ht_testResult(r3.ok, false),
+    // hs:disable-next-line HS-1163
     ht_testResult(r3.status, 0),
+    // hs:disable-next-line HS-1163
     ht_testResult(r3.statusText, ''),
   ]);
 }
@@ -864,6 +887,7 @@ function _main() {
         new HsTestFile('source/main.ts', `// hs:no-module
 function _main() {
   const checkStatus = (response: any) => {
+    // hs:disable-next-line HS-1163
     const ok = response?.ok ?? (response?.status >= 200 && response?.status < 300);
     return ok;
   };
@@ -887,7 +911,9 @@ function _main() {
 function _main() {
   const buildResult = (response: any) => {
     const result = {
+      // hs:disable-next-line HS-1163
       ok: response?.ok ?? (response?.status >= 200 && response?.status < 300),
+      // hs:disable-next-line HS-1163
       status: response?.status ?? 0,
     };
     return result;
@@ -918,6 +944,7 @@ function _main() {
         new HsTestFile('source/main.ts', `// hs:no-module
 function _main() {
   const getLabel = (item: any) => {
+    // hs:disable-next-line HS-1163
     const label = item?.title ?? (item?.name || 'anonymous');
     return label;
   };

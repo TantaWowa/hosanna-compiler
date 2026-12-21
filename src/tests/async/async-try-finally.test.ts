@@ -63,27 +63,39 @@ describe('async/await: preserve synchronous finally around awaited operations', 
         const delayedFail = new Promise<number>((_, reject) => { rejectDelayed = reject; });
 
         load(7, events, 'imm', false, false).then(
+          // hs:disable-next-line HS-1163
           v => { events.push('ok:imm:' + v); },
+          // hs:disable-next-line HS-1163
           e => { events.push('err:imm:' + e); },
         );
         load(Promise.resolve(11), events, 'resolved', false, false).then(
+          // hs:disable-next-line HS-1163
           v => { events.push('ok:resolved:' + v); },
+          // hs:disable-next-line HS-1163
           e => { events.push('err:resolved:' + e); },
         );
         load(delayedOk, events, 'delayed-ok', false, false).then(
+          // hs:disable-next-line HS-1163
           v => { events.push('ok:delayed-ok:' + v); },
+          // hs:disable-next-line HS-1163
           e => { events.push('err:delayed-ok:' + e); },
         );
         load(delayedFail, events, 'delayed-fail', false, false).then(
+          // hs:disable-next-line HS-1163
           v => { events.push('ok:delayed-fail:' + v); },
+          // hs:disable-next-line HS-1163
           e => { events.push('err:delayed-fail:' + e.message); },
         );
         load(1, events, 'throw-before', true, false).then(
+          // hs:disable-next-line HS-1163
           v => { events.push('ok:throw-before:' + v); },
+          // hs:disable-next-line HS-1163
           e => { events.push('err:throw-before:' + e.message); },
         );
         load(1, events, 'throw-after', false, true).then(
+          // hs:disable-next-line HS-1163
           v => { events.push('ok:throw-after:' + v); },
+          // hs:disable-next-line HS-1163
           e => { events.push('err:throw-after:' + e.message); },
         );
 
@@ -133,7 +145,9 @@ describe('async/await: preserve synchronous finally around awaited operations', 
       function driveCase(events: string[]) {
         let resolveGate!: (value: number) => void;
         const pending = new Promise<number>(resolve => { resolveGate = resolve; });
+        // hs:disable-next-line HS-1163
         load(42, events).then(v => { events.push('v1:' + v); });
+        // hs:disable-next-line HS-1163
         load(pending, events).then(v => { events.push('v2:' + v); });
         const driver = async () => {
           await 0;
@@ -166,14 +180,17 @@ describe('async/await: preserve synchronous finally around awaited operations', 
       function driveCase(events: string[]) {
         load(Promise.reject('str-err'), events, 'str').then(
           () => { events.push('bad:str'); },
+          // hs:disable-next-line HS-1163
           r => { events.push('rej:str:' + r); },
         );
         load(Promise.reject(404), events, 'num').then(
           () => { events.push('bad:num'); },
+          // hs:disable-next-line HS-1163
           r => { events.push('rej:num:' + r); },
         );
         load(Promise.reject(false), events, 'bool').then(
           () => { events.push('bad:bool'); },
+          // hs:disable-next-line HS-1163
           r => { events.push('rej:bool:' + r); },
         );
         load(Promise.reject(undefined), events, 'undef').then(
@@ -230,18 +247,22 @@ describe('async/await: preserve synchronous finally around awaited operations', 
       function driveCase(events: string[]) {
         finallyThrowsOnReturn(5, events).then(
           v => { events.push('ok1:' + v); },
+          // hs:disable-next-line HS-1163
           e => { events.push('err1:' + e.message); },
         );
         finallyThrowsOnReject(events).then(
           v => { events.push('ok2:' + v); },
+          // hs:disable-next-line HS-1163
           e => { events.push('err2:' + e.message); },
         );
         finallyReturnsOnReturn(5, events).then(
           v => { events.push('ok3:' + v); },
+          // hs:disable-next-line HS-1163
           e => { events.push('err3:' + e.message); },
         );
         finallyReturnsOnReject(events).then(
           v => { events.push('ok4:' + v); },
+          // hs:disable-next-line HS-1163
           e => { events.push('err4:' + e.message); },
         );
       }
@@ -263,21 +284,29 @@ describe('async/await: preserve synchronous finally around awaited operations', 
         let out = 'init';
         try {
           const v = await p1;
+          // hs:disable-next-line HS-1163
           events.push('try:' + mode + ':' + v);
           if (mode === 'try-ret') {
+            // hs:disable-next-line HS-1163
             return 'from-try:' + v;
           }
+          // hs:disable-next-line HS-1163
           out = 'fall:' + v;
         } catch (e: any) {
+          // hs:disable-next-line HS-1163
           events.push('catch:' + mode + ':' + e.message);
           if (mode === 'catch-rethrow') {
+            // hs:disable-next-line HS-1163
             throw new Error('rethrown:' + e.message);
           }
           const recovered = await p2;
+          // hs:disable-next-line HS-1163
           events.push('catch-resumed:' + mode + ':' + recovered);
           if (mode === 'catch-ret') {
+            // hs:disable-next-line HS-1163
             return 'from-catch:' + recovered;
           }
+          // hs:disable-next-line HS-1163
           out = 'recovered:' + recovered;
         } finally {
           events.push('finally:' + mode);
@@ -299,10 +328,12 @@ describe('async/await: preserve synchronous finally around awaited operations', 
         );
         tcf(Promise.reject(new Error('e3')), 0, 'catch-rethrow', events).then(
           () => { events.push('bad:catch-rethrow'); },
+          // hs:disable-next-line HS-1163
           e => { events.push('err:catch-rethrow:' + e.message); },
         );
         tcf(Promise.reject(new Error('e4')), Promise.reject(new Error('e4-inner')), 'catch-reject', events).then(
           () => { events.push('bad:catch-reject'); },
+          // hs:disable-next-line HS-1163
           e => { events.push('err:catch-reject:' + e.message); },
         );
 

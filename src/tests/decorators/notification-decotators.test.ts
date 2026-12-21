@@ -14,6 +14,7 @@ describe('notification decorators', async () => {
 
                 ht_return([
                   ht_testResult(true, true),
+                  // hs:disable-next-line HS-1163
                   ht_testResult((v as any).notificationHandlers?.length, 2),
                 ]);
               }
@@ -62,6 +63,7 @@ describe('notification decorators', async () => {
 
                 ht_return([
                   ht_testResult(true, true),
+                  // hs:disable-next-line HS-1163
                   ht_testResult((v as any).notificationHandlers?.length, undefined),
                 ]);
               }
@@ -96,6 +98,7 @@ describe('notification decorators', async () => {
 
                 ht_return([
                   ht_testResult(true, true),
+                  // hs:disable-next-line HS-1163
                   ht_testResult((v as any).notificationHandlers?.length, 2),
                 ]);
               }
@@ -143,6 +146,7 @@ describe('notification decorators', async () => {
 
                 ht_return([
                   ht_testResult(true, true),
+                  // hs:disable-next-line HS-1163
                   ht_testResult((v as any).notificationHandlers?.length, 2),
                 ]);
               }
@@ -190,6 +194,7 @@ describe('notification decorators', async () => {
 
                 ht_return([
                   ht_testResult(true, true),
+                  // hs:disable-next-line HS-1163
                   ht_testResult((v as any).notificationHandlers?.length, 3),
                 ]);
               }
@@ -247,6 +252,7 @@ describe('notification decorators', async () => {
 
                 ht_return([
                   ht_testResult(true, true),
+                  // hs:disable-next-line HS-1163
                   ht_testResult((v as any).notificationHandlers?.length, 2),
                 ]);
               }
@@ -301,6 +307,7 @@ describe('notification decorators', async () => {
 
                 ht_return([
                   ht_testResult(true, true),
+                  // hs:disable-next-line HS-1163
                   ht_testResult((v as any).notificationHandlers?.length, 2),
                 ]);
               }
@@ -354,6 +361,7 @@ describe('notification decorators', async () => {
 
                 ht_return([
                   ht_testResult(true, true),
+                  // hs:disable-next-line HS-1163
                   ht_testResult((v as any).notificationHandlers?.length, 2),
                 ]);
               }

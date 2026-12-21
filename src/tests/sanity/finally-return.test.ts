@@ -118,7 +118,7 @@ describe('sanity: returns through finally', () => {
           try {
             fail(3, state);
           } catch (error: any) {
-            message = error.message;
+            message = (error as Error).message;
           }
           const saved = snapshot(state);
           ht_return([
@@ -154,7 +154,7 @@ describe('sanity: returns through finally', () => {
             choose(fail, log);
             return 'missing error';
           } catch (error: any) {
-            return error.message;
+            return (error as Error).message;
           }
         }
         function _main() {

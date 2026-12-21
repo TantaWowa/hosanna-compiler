@@ -113,6 +113,7 @@ describe('Arrow-valued property typed as an interface method', async () => {
              // hs:disable-next-line HS-1135
              isDescendantOf: (other) => false
            };
+           // hs:disable-next-line HS-1163
            const ok = !(newFocus as any).isDescendantOf.call({} as any, [{}]);
            ht_return([ ht_testResult(ok, true, 'suppressed + manual .call works') ]);
          }`),

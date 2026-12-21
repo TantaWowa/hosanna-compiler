@@ -264,7 +264,9 @@ describe('Object Method Call expressions', async () => {
             console.info('3', o2);
             console.info('4', o);
               ht_return([
+                // hs:disable-next-line HS-1163
                 ht_testResult(o2.key, 'value'),
+                // hs:disable-next-line HS-1163
                 ht_testResult(o2.key2, 'value2'),
               ]);
             };
@@ -287,8 +289,11 @@ describe('Object Method Call expressions', async () => {
             };
             Object.assign(o2, o);
               ht_return([
+                // hs:disable-next-line HS-1163
                 ht_testResult(o2.key, 'value'),
+                // hs:disable-next-line HS-1163
                 ht_testResult(o2.key2, 'value2'),
+                // hs:disable-next-line HS-1163
                 ht_testResult(o2.key3, 'value3'),
               ]);
             };
@@ -310,7 +315,9 @@ describe('Object Method Call expressions', async () => {
             };
             Object.assign(o2, o);
               ht_return([
+                // hs:disable-next-line HS-1163
                 ht_testResult(o2.key, 'value'),
+                // hs:disable-next-line HS-1163
                 ht_testResult(o2.key2, 'value2'),
               ]);
             };
@@ -332,7 +339,9 @@ describe('Object Method Call expressions', async () => {
             };
             Object.assign(o2, o);
               ht_return([
+                // hs:disable-next-line HS-1163
                 ht_testResult(o2.key, 'value'),
+                // hs:disable-next-line HS-1163
                 ht_testResult(o2.key2, 'value2'),
               ]);
             };
@@ -355,7 +364,9 @@ describe('Object Method Call expressions', async () => {
             };
             Object.assign(o2, o);
               ht_return([
+                // hs:disable-next-line HS-1163
                 ht_testResult(o2.key, 'value'),
+                // hs:disable-next-line HS-1163
                 ht_testResult(o2.key2, 'value2'),
               ]);
             };
@@ -377,7 +388,9 @@ describe('Object Method Call expressions', async () => {
             };
             Object.assign(o2, o);
               ht_return([
+                // hs:disable-next-line HS-1163
                 ht_testResult(o2.key, 'value'),
+                // hs:disable-next-line HS-1163
                 ht_testResult(o2.key2, 'value2'),
               ]);
             };
@@ -807,8 +820,11 @@ describe('Object Method Call expressions', async () => {
                 key: 'value',
                 key2: 'value2'
               };
+              // hs:disable-next-line HS-1163
               const result = o.hasOwnProperty('key');
+              // hs:disable-next-line HS-1163
               console.info('hasOwnProperty', o.hasOwnProperty('key'));
+              // hs:disable-next-line HS-1163
               const b = o.hasOwnProperty('key2');
               ht_return([
                 ht_testResult(result, true),
@@ -963,6 +979,7 @@ describe('Object Method Call expressions', async () => {
             `// hs:no-module
         function _main() {
           const n:any = null;
+          // hs:disable-next-line HS-1163
           const result = n.toString();
           console.info('toString null:', result);
           ht_return([
@@ -980,6 +997,7 @@ describe('Object Method Call expressions', async () => {
             `// hs:no-module
         function _main() {
           let u:any = undefined;
+          // hs:disable-next-line HS-1163
           const result = u.toString();
           console.info('toString undefined:', result);
           ht_return([
@@ -1019,7 +1037,9 @@ describe('Object Method Call expressions', async () => {
             `// hs:no-module
         function _main() {
           const obj: any = { a: 1, b: 2 };
+          // hs:disable-next-line HS-1163
           obj.self = obj;
+          // hs:disable-next-line HS-1163
           const result: string = obj.toString();
           console.info('toString circular:', result);
           ht_return([
@@ -1038,8 +1058,11 @@ describe('Object Method Call expressions', async () => {
             `// hs:no-module
         function _main() {
           const obj: any = { a: 1 };
+          // hs:disable-next-line HS-1163
           obj.nested = { b: 2 };
+          // hs:disable-next-line HS-1163
           obj.nested.parent = obj;
+          // hs:disable-next-line HS-1163
           const result: string = obj.toString();
           console.info('toString nested circular:', result);
           ht_return([
@@ -1081,6 +1104,7 @@ describe('Object Method Call expressions', async () => {
           for (let i = 0; i < 30; i++) {
             obj = { nested: obj };
           }
+          // hs:disable-next-line HS-1163
           const result: string = obj.toString();
           console.info('toString deep nesting:', result.substring(0, 100));
           ht_return([
@@ -1102,6 +1126,7 @@ describe('Object Method Call expressions', async () => {
           for (let i = 0; i < 60; i++) {
             obj = { nested: obj };
           }
+          // hs:disable-next-line HS-1163
           const result: string = obj.toString();
           console.info('toString very deep:', result.substring(0, 200));
           ht_return([
@@ -1154,7 +1179,9 @@ describe('Object Method Call expressions', async () => {
         function _main() {
           const obj: any = { name: 'test' };
           const arr: any[] = [obj];
+          // hs:disable-next-line HS-1163
           obj.items = arr;
+          // hs:disable-next-line HS-1163
           const result: string = obj.toString();
           console.info('toString mixed circular:', result);
           ht_return([
@@ -1173,8 +1200,11 @@ describe('Object Method Call expressions', async () => {
             `// hs:no-module
         function _main() {
           const obj: any = { a: 1 };
+          // hs:disable-next-line HS-1163
           obj.self1 = obj;
+          // hs:disable-next-line HS-1163
           obj.self2 = obj;
+          // hs:disable-next-line HS-1163
           const result: string = obj.toString();
           console.info('toString multiple circular:', result);
           ht_return([
@@ -1201,6 +1231,7 @@ describe('Object Method Call expressions', async () => {
                 key: 'value',
                 key2: 'value2'
               };
+              // hs:disable-next-line HS-1163
               const result = o.valueOf();
               console.info(result);
             };
@@ -1233,6 +1264,7 @@ describe('Object Method Call expressions', async () => {
               hs_core_init();
 
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               console.info(this.__hs_class_registry);
 
               const baseInstance = new Base();

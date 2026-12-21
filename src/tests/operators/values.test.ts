@@ -144,10 +144,12 @@ describe('Values and type tests', async () => {
           new HsTestFile('source/main.ts',
             `// hs:no-module
           function _main() {
+            // hs:disable-next-line HS-1163
             const n = "Sum: " + sum(5, 10);
             ht_return([ht_testResult(n, "Sum: 15")]);
           }
           function sum(v1, v2) {
+            // hs:disable-next-line HS-1163
             return v1 + v2;
           }
           `),
@@ -174,6 +176,7 @@ describe('Values and type tests', async () => {
           `// hs:no-module
         function _main(){
           const notThere: any = undefined;
+          // hs:disable-next-line HS-1163
           const f = "Count: " + notThere;
           ht_return([
             ht_testResult(f, "Count: null"),
@@ -181,6 +184,7 @@ describe('Values and type tests', async () => {
         }
 
         function sum(v1, v2) {
+          // hs:disable-next-line HS-1163
           return v1 + v2;
         }
       `),
@@ -201,6 +205,7 @@ describe('Values and type tests', async () => {
         }
 
         function sum(v1, v2) {
+          // hs:disable-next-line HS-1163
           return v1 + v2;
         }
       `),
@@ -392,10 +397,12 @@ describe('Values and type tests', async () => {
             function _main() {
 
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               this.isRightCalled = false;
               ht_return([
                 ht_testResult(getLeft() || getRight(), true),
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 ht_testResult(this.isRightCalled, false)
               ]);
             }
@@ -406,6 +413,7 @@ describe('Values and type tests', async () => {
 
             function getRight() {
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               this.isRightCalled = true;
               return true;
             }
@@ -421,10 +429,12 @@ describe('Values and type tests', async () => {
             function _main() {
 
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               this.isRightCalled = false;
               ht_return([
                 ht_testResult(getLeft() || getRight(), true),
                 // @ts-expect-error
+                // hs:disable-next-line HS-1163
                 ht_testResult(this.isRightCalled, false)
               ]);
             }
@@ -435,6 +445,7 @@ describe('Values and type tests', async () => {
 
             function getRight() {
               // @ts-expect-error
+              // hs:disable-next-line HS-1163
               this.isRightCalled = true;
               return true;
             }
@@ -524,8 +535,10 @@ describe('Values and type tests', async () => {
             function _main() {
               const observers = new Map();
               observers.set("a", new Map());
+              // hs:disable-next-line HS-1163
               observers.get("a").set("b", new Set());
               ht_return([
+                // hs:disable-next-line HS-1163
                 ht_testResult(observers.get("a").has("b"), true)
               ]);
             }

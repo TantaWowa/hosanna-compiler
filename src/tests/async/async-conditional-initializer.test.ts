@@ -67,6 +67,7 @@ describe('async/await: conditional initializers', () => {
           events,
           () => { fail.checks = fail.checks + 1; events.push('fail-check:' + fail.checks); return false; },
           () => { fail.fetches = fail.fetches + 1; events.push('fail-fetch:' + fail.fetches); return Promise.reject('boom'); },
+        // hs:disable-next-line HS-1163
         ).catch(err => { events.push('fail-rejected:' + err + ':fetches=' + fail.fetches); });
 
         events.push('caller-done');
@@ -204,7 +205,7 @@ describe('async/await: conditional initializers', () => {
         if (typeof error === 'string') {
           return error;
         }
-        return error.message;
+        return (error as Error).message;
       }
 
       async function guarded(

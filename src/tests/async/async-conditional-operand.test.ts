@@ -181,7 +181,7 @@ describe('async/await: conditional await operands', () => {
         if (typeof error === 'string') {
           return error;
         }
-        return error.message;
+        return (error as Error).message;
       }
 
       async function selectPageNamed(

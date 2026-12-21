@@ -33,6 +33,7 @@ function _main() {
   for (let i = 0; i < N; i++) {
     const a = { v: missing.value ?? 7 };
     const b = { v: present.value ?? 7 };
+    // hs:disable-next-line HS-1163
     fastSum += a.v + b.v;
   }
 
@@ -41,6 +42,7 @@ function _main() {
   for (let i = 0; i < N; i++) {
     const a = { v: missing.value ?? fallbackNum() };
     const b = { v: present.value ?? fallbackNum() };
+    // hs:disable-next-line HS-1163
     slowSum += a.v + b.v;
   }
 
@@ -74,6 +76,7 @@ export class Builder {
 
   build(config: any): any {
     return {
+      // hs:disable-next-line HS-1163
       clearColor: config.clearColor ?? this.resolveColor()
     };
   }
@@ -92,7 +95,9 @@ function _main() {
   for (let i = 0; i < N; i++) {
     const a = builder.build(withoutColor);
     const b = builder.build(withColor);
+    // hs:disable-next-line HS-1163
     if (a.clearColor === "#000000") { fallbackCount++; }
+    // hs:disable-next-line HS-1163
     if (b.clearColor === "#ffffff") { valueCount++; }
   }
   ht_return([

@@ -192,6 +192,7 @@ describe('Iteration tests: FOR-IN scenarios', async () => {
             let str = "abc";
             console.info('get string', str[0], str[1], str[2]);
             let res = [];
+            // hs:disable-next-line HS-1163
             for (const index in str as any) {
               console.info('index:', index);
               res.push(index);
@@ -211,6 +212,7 @@ describe('Iteration tests: FOR-IN scenarios', async () => {
           function _main() {
             let str = "abc";
             let res = [];
+            // hs:disable-next-line HS-1163
             for (const index in str as any) {
               console.info('char:', str[index]);
               res.push(str[index]);
@@ -230,6 +232,7 @@ describe('Iteration tests: FOR-IN scenarios', async () => {
           function _main() {
             let str = "";
             let res = [];
+            // hs:disable-next-line HS-1163
             for (const index in str as any) {
               console.info('should not run');
               res.push(index);
@@ -254,6 +257,7 @@ describe('Iteration tests: FOR-IN scenarios', async () => {
           let scope = {concatKeys: ''};
           const obj = { a: 1, b: 2, c: 3 };
           const appendKey = (key) => {
+            // hs:disable-next-line HS-1163
             scope.concatKeys += key;
           };
           for (const key in obj) {

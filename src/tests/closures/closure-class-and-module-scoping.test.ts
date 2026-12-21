@@ -576,10 +576,10 @@ describe('Function and closure tests', async () => {
           function _main() {
             const f = function (v: number) {
               // @ts-expect-error-error
-              // hs:disable-next-line ThisInNonArrowClosure
+              // hs:disable-next-line ThisInNonArrowClosure, HS-1163
               this.value += 10 + v;
               // @ts-expect-error-error
-              // hs:disable-next-line ThisInNonArrowClosure
+              // hs:disable-next-line ThisInNonArrowClosure, HS-1163
                 return this.value;
             };
             const instance = new MyClass();
@@ -699,6 +699,7 @@ describe('Function and closure tests', async () => {
             let a = 1;
             const outter = () => {
                 let b = 2;
+                // hs:disable-next-line HS-1163
                 return () => a + b + add(a, b);
             };
             ht_return([ht_testResult(outter()(), 6)]);
@@ -706,6 +707,7 @@ describe('Function and closure tests', async () => {
         `),
         new HsTestFile('source/module.ts',
           `export function add(a, b){
+          // hs:disable-next-line HS-1163
           return a+b
           }
         `),
