@@ -272,19 +272,6 @@ function _main() {
 `)
       ], /AssignmentExpressionValueNotSupported/);
     });
-
-    it('compound assignment to outer local in arrow body raises closure diagnostic', async () => {
-      await transpileAndExpectBrsErrors([
-        new HsTestFile('source/main.ts', `// hs:no-module
-function _main() {
-  let total = 0;
-  const nums = [1, undefined, 3] as any[];
-  nums.forEach((v: any) => total += v ?? 10);
-  ht_return([ht_testResult(total, 14)]);
-}
-`)
-      ], /closure/i);
-    });
   });
 
   // ---------------------------------------------------------------------------
@@ -432,31 +419,89 @@ export function getFlag(): string {
   // ---------------------------------------------------------------------------
   describe('closure interactions', () => {
 
-    it('?? write to outer local from closure raises closure-modification diagnostic', async () => {
-      await transpileAndExpectBrsErrors([
+    it('concise arrows and block bodies update captured locals with literal operands', async () => {
+      await transpileAndRunBrs([
         new HsTestFile('source/main.ts', `// hs:no-module
-function maybe(): any { return undefined; }
 function _main() {
-  let x: any = "init";
-  const f = () => { x = maybe() ?? "fb"; };
-  f();
-  ht_return([ht_testResult(x, "fb")]);
+  let total = 0;
+  const nums = [1, undefined, 3];
+  nums.forEach(v => total += v ?? 10);
+  let x = "init";
+  const choose = () => { x = true ? "A" : "B"; };
+  choose();
+  ht_return([
+    ht_testResult(total, 14, "forEach accumulates into the outer total"),
+    ht_testResult(x, "A", "ternary updates the outer local")
+  ]);
 }
 `)
-      ], /closure/i);
+      ]);
     });
 
-    it('ternary write to outer local from closure raises closure-modification diagnostic', async () => {
-      await transpileAndExpectBrsErrors([
+    it('compound assignment in a concise arrow reads the captured total before the ?? fallback', async () => {
+      await transpileAndRunBrs([
         new HsTestFile('source/main.ts', `// hs:no-module
 function _main() {
-  let x: any = "init";
-  const f = () => { x = true ? "A" : "B"; };
-  f();
-  ht_return([ht_testResult(x, "A")]);
+  let total = 0;
+  const seen: number[] = [];
+  const fallback = () => {
+    seen.push(total);
+    total = 100;
+    return 10;
+  };
+  const nums = [1, undefined, 3];
+  nums.forEach(v => total += v ?? fallback());
+  ht_return([
+    ht_testResult(seen.join(","), "1", "fallback runs once after the first addition"),
+    ht_testResult(total, 14, "+= uses the total read before the fallback changed it")
+  ]);
 }
 `)
-      ], /closure/i);
+      ]);
+    });
+
+    it('?? writes to a captured local and skips the fallback for an empty string', async () => {
+      await transpileAndRunBrs([
+        new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  let x = "init";
+  const calls: string[] = [];
+  const maybe = (value?: string) => { calls.push("left"); return value; };
+  const fallback = () => { calls.push("right"); return "fb"; };
+  const write = (value?: string) => { x = maybe(value) ?? fallback(); };
+  write(undefined);
+  const first = x;
+  write("");
+  ht_return([
+    ht_testResult(first, "fb", "undefined selects the fallback"),
+    ht_testResult(x, "", "empty string is preserved"),
+    ht_testResult(calls.join(","), "left,right,left", "left runs once per write")
+  ]);
+}
+`)
+      ]);
+    });
+
+    it('ternary writes to a captured local and evaluates only the selected branch', async () => {
+      await transpileAndRunBrs([
+        new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  let x = "init";
+  const calls: string[] = [];
+  const condition = (flag: boolean) => { calls.push("test"); return flag; };
+  const branch = (value: string) => { calls.push(value); return value; };
+  const write = (flag: boolean) => { x = condition(flag) ? branch("A") : branch("B"); };
+  write(true);
+  const first = x;
+  write(false);
+  ht_return([
+    ht_testResult(first, "A", "true selects the consequent"),
+    ht_testResult(x, "B", "false selects the alternate"),
+    ht_testResult(calls.join(","), "test,A,test,B", "condition runs before each selected branch")
+  ]);
+}
+`)
+      ]);
     });
 
     it('?? declaration inside closure body using closure params', async () => {
