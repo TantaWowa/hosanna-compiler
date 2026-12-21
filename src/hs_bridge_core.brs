@@ -5120,7 +5120,30 @@ function hs_string_lastIndexOf(str as dynamic, search as string, position = inva
     strLen = len(str)
     searchLen = len(search)
 
-    if not hs_isNumber(position)
+    if position = invalid
+        if searchLen = 1
+            ' Instr and Mid use one-based positions. Check the final two characters
+            ' first to avoid repeated probes for dense matches near the end.
+            if strLen < 2 then return Instr(1, str, search) - 1
+            if Instr(strLen - 1, str, search) > 0
+                if Mid(str, strLen, 1) = search then return strLen - 1
+                return strLen - 2
+            end if
+
+            ' hit is a known match and nothing matches beyond upper. Search the
+            ' upper half with native Instr, rounding up so each step shrinks the range.
+            hit = Instr(1, str, search)
+            if hit = 0 then return -1
+            upper = strLen - 2
+            while hit < upper
+                probe = (hit + upper + 1) \ 2
+                found = Instr(probe, str, search)
+                if found = 0 then upper = probe - 1 else hit = found
+            end while
+            return hit - 1
+        end if
+        startPos = strLen
+    else if not hs_isNumber(position)
         startPos = strLen
     else if position <> position
         startPos = strLen
