@@ -399,8 +399,10 @@ export const stringGuardsWorkload: BenchmarkWorkload = {
   group: 'core',
   description: 'Type checks on nullable inputs and strict comparisons inside a string guard',
   features: ['string-guards', 'string-guards:narrowed'],
-  canaryIterations: 150,
-  inDepthIterations: 600,
+  includeSubcasesInCanary: true,
+  // The narrowed case takes only 3-4 timer ticks at 150 iterations.
+  canaryIterations: 600,
+  inDepthIterations: 2400,
   createFiles: params => [
     new HsTestFile('source/main.ts', `
       // hs:no-module
@@ -438,15 +440,74 @@ export const stringGuardsWorkload: BenchmarkWorkload = {
         }
         return total;
       }
-      ${renderMainEntries(
-        params,
-        { feature: 'string-guards', expected: (1 + 2 + 4 + 4) * params.iterations, callExpr: 'runStringGuards(iterations)' },
-        [{
+      ${renderEntries(params, [
+        { feature: 'string-guards', expected: 11 * params.iterations, callExpr: 'runStringGuards(iterations)' },
+        {
           feature: 'string-guards:narrowed',
-          expected: (1 + 2) * params.iterations * NARROWED_BATCH_SIZE,
+          expected: 3 * params.iterations * NARROWED_BATCH_SIZE,
           callExpr: "runNarrowed(iterations, 'start', 'start') + runNarrowed(iterations, 'Start', 'start')",
-        }],
-      )}
+        },
+      ])}
+    `),
+  ],
+};
+
+// Measure comparison-only conditions with a while loop. Time each kind of
+// counted loop separately so a faster condition cannot hide a slower loop.
+export const controlFlowWorkload: BenchmarkWorkload = {
+  id: 'control-flow',
+  group: 'core',
+  description: 'Short-circuit style key comparisons, fixed and batched counted loops',
+  features: ['control-flow', 'control-flow:fixed', 'control-flow:batched'],
+  includeSubcasesInCanary: true,
+  canaryIterations: 800,
+  inDepthIterations: 3200,
+  createFiles: params => [
+    new HsTestFile('source/main.ts', `
+      // hs:no-module
+      function filterKey(key: string): number {
+        if (key !== '$extends' && key !== '_dataMap') {
+          if (key === 'horizontalAlignment' || key === 'horizAlign') return 2;
+          return 1;
+        }
+        return 0;
+      }
+
+      function runConditions(n: number): number {
+        let total = 0;
+        let i = 0;
+        while (i < n) {
+          total += filterKey('title');
+          total += filterKey('horizAlign');
+          total += filterKey('horizontalAlignment');
+          total += filterKey('_dataMap');
+          total += filterKey('$extends');
+          i++;
+        }
+        return total;
+      }
+
+      function runFixed(n: number): number {
+        let total = 0;
+        while (n > 0) {
+          for (let i = 0; i < 64; i++) total += i;
+          n--;
+        }
+        return total;
+      }
+
+      function runBatched(n: number): number {
+        let total = 0;
+        const count = n * 16;
+        for (let i = 0; i < count; i++) total += i;
+        return total;
+      }
+
+      ${renderEntries(params, [
+        { feature: 'control-flow', expected: 5 * params.iterations, callExpr: 'runConditions(iterations)' },
+        { feature: 'control-flow:fixed', expected: 2016 * params.iterations, callExpr: 'runFixed(iterations)' },
+        { feature: 'control-flow:batched', expected: (16 * params.iterations - 1) * 8 * params.iterations, callExpr: 'runBatched(iterations)' },
+      ])}
     `),
   ],
 };
@@ -1830,6 +1891,7 @@ export const CORE_WORKLOADS: BenchmarkWorkload[] = [
   closuresWorkload,
   equalityWorkload,
   stringGuardsWorkload,
+  controlFlowWorkload,
   callsWorkload,
   arraysWorkload,
   stringsWorkload,

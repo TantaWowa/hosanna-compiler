@@ -214,6 +214,8 @@ class LengthMemberExpressionHandler extends BaseMemberExpressionHandler {
             ')'
           ]);
         }
+        // Only this form guarantees an integer result for a saved loop bound.
+        node.isNativeStringLength = true;
         return createSourceNode(node, [
           'len(',
           chunks(node.object),

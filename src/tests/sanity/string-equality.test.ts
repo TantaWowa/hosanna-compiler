@@ -32,13 +32,39 @@ describe('direct string comparisons', () => {
     `);
     await transpileAndRunBrs([file]);
     const code = file.hsFile.transpiledCode;
-    expect(code).toContain('hs_typeof(value) = "string"');
-    expect(code).toContain('"string" = hs_typeof(value)');
-    expect(code).toContain('hs_typeof(value) <> "string"');
-    expect(code).toContain('"string" <> hs_typeof(value)');
+    expect(code.match(/getInterface\(value, "ifStringOps"\) <> invalid/g)).toHaveLength(3);
+    expect(code.match(/getInterface\(value, "ifStringOps"\) = invalid/g)).toHaveLength(2);
+    expect(code).not.toContain('hs_typeof(value)');
     expect(code).toContain('value = resolved');
     expect(code).toContain('resolved <> value');
     expect(code).not.toContain('hs_equal(');
+  });
+
+  it('sanity: evaluates effectful string guards exactly once and leaves other typeof uses intact', async () => {
+    const file = new HsTestFile('source/main.ts', `// hs:no-module
+      function read(log: number[], n: number): unknown {
+        log.push(n);
+        return n === 1 ? 'ok' : false;
+      }
+      function label(value: unknown) {
+        return typeof value;
+      }
+      function _main() {
+        const log: number[] = [];
+        const isText = typeof read(log, 1) === 'string';
+        const notText = 'string' !== typeof read(log, 2);
+        ht_return([
+          ht_testResult([isText, notText], [true, true]),
+          ht_testResult(log, [1, 2]),
+          ht_testResult(label(false), 'boolean'),
+        ]);
+      }
+    `);
+    await transpileAndRunBrs([file]);
+    const code = file.hsFile.transpiledCode;
+    expect(code).toContain('getInterface(read(log, 1), "ifStringOps") <> invalid');
+    expect(code).toContain('getInterface(read(log, 2), "ifStringOps") = invalid');
+    expect(code).toContain('return hs_typeof(value)');
   });
 
   it('sanity: evaluates operands once in order and keeps unproven comparisons safe', async () => {
@@ -72,7 +98,7 @@ describe('direct string comparisons', () => {
     });
     const code = file.hsFile.transpiledCode;
     expect(code).toContain('hs_typeof(value) = "number"');
-    expect(code).toContain('"string" <> hs_typeof(tag)');
+    expect(code).toContain('getInterface(tag, "ifStringOps") = invalid');
     expect(code).toContain('hs_strict_equal(hs_typeof(value), tag)');
     expect(code).toContain('hs_strict_equal(value, "0")');
     expect(code).toContain('not hs_strict_equal(mixed, "0")');
@@ -128,8 +154,8 @@ describe('direct string comparisons', () => {
     `);
     await transpileAndRunBrs([file]);
     const code = file.hsFile.transpiledCode;
-    expect(code).toContain('hs_typeof(value) = "string" and value = "start"');
-    expect(code).toContain('"string" <> hs_typeof(value) or "start" <> value');
+    expect(code).toContain('getInterface(value, "ifStringOps") <> invalid and value = "start"');
+    expect(code).toContain('getInterface(value, "ifStringOps") = invalid or "start" <> value');
     expect(code).toContain('value = "end"');
     expect(code).toContain('hs_typeof(value) = tag');
     expect(code).toContain('tag <> hs_typeof(value)');
@@ -139,5 +165,21 @@ describe('direct string comparisons', () => {
     expect(code).toContain('and a = b');
     expect(code).toContain('b <> a');
     expect(code).toContain('hs_equal(a, b)');
+  });
+
+  it('sanity: protects native type checks from local names and accepts optional reads', async () => {
+    const file = new HsTestFile('source/main.ts', `// hs:no-module
+      function inspect(GetInterface: number, item?: { text?: string }) {
+        return [GetInterface, typeof item?.text === 'string'];
+      }
+      function _main() {
+        ht_return([
+          ht_testResult(inspect(1, { text: '' }), [1, true]),
+          ht_testResult(inspect(2), [2, false]),
+        ]);
+      }
+    `);
+    await transpileAndRunBrs([file]);
+    expect(file.hsFile.transpiledCode).toContain('getInterface(item?.text, "ifStringOps") <> invalid');
   });
 });

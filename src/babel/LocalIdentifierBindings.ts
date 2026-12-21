@@ -188,6 +188,7 @@ export function analyzeLocalIdentifierBindings(
       const existingOrig = claimedLowerToOrig.get(lower);
       const needsRename =
         isBrightScriptReservedWord(orig) ||
+        lower === 'getinterface' || // Native typeof-string guards call this built-in.
         (existingOrig !== undefined && existingOrig !== orig);
 
       let emittedName: string;

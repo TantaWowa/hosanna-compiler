@@ -1,6 +1,6 @@
-import { BOOLEAN_NUMBER_BINARY_OPERATORS, EQUALITY_BINARY_OPERATORS, Expression, LogicalExpression } from '@babel/types';
+import { Expression, LogicalExpression } from '@babel/types';
 import { HSBabelNode, LogicalChainMetadata, LogicalExpressionNodeType } from '../interfaces.js';
-import { findMeaningfulParentForType, getCachedType, getParentReceiverType, isOptionalChained, isStrictBooleanType, isTsTypeBooleanLikeType } from '../TypeUtils.js';
+import { hasOnlyComparisons, findMeaningfulParentForType, getCachedType, getParentReceiverType, isOptionalChained, isStrictBooleanType, isTsTypeBooleanLikeType } from '../TypeUtils.js';
 import { chunks, createSourceNode } from './BabelUtils.js';
 import { TranspileState } from './TranspileState.js';
 import { createNullishCoalescingExpression } from './NullishCoalescing-utils.js';
@@ -74,16 +74,6 @@ export function handleLogicalExpression(node: LogicalExpression, state: Transpil
     const rightChunks = renderLogicalExpressionNode(node, node.right, state);
     return createSourceNode(node, wrapWithParensIfNeeded(node, [...leftChunks, ` ${operator} `, ...rightChunks]));
   }
-}
-
-// Comparisons always produce booleans. A TS boolean type alone isn't enough:
-// optional access and missing array elements can still yield invalid on Roku.
-function hasOnlyComparisons(node: Expression): boolean {
-  if (node.type === 'LogicalExpression') {
-    return node.operator !== '??' && hasOnlyComparisons(node.left) && hasOnlyComparisons(node.right);
-  }
-  return node.type === 'BinaryExpression' &&
-    (EQUALITY_BINARY_OPERATORS.includes(node.operator) || BOOLEAN_NUMBER_BINARY_OPERATORS.includes(node.operator));
 }
 
 export function handleLogicalExpressionEnter(node: LogicalExpression, state: TranspileState) {

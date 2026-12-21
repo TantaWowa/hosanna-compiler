@@ -13,6 +13,7 @@ import { DiagnosticMessages } from '../DiagnosticMessages';
 import * as ts from 'typescript';
 import { getAllEnums } from './enumMap';
 import { getEmittedLocalNameForNode } from './LocalIdentifierBindings';
+import { getChunksText } from './brs-utils';
 
 export enum LoopType {
   For,
@@ -198,6 +199,63 @@ export function handleWhileStatement(node: WhileStatement, state: TranspileState
   ]);
 }
 
+// Above 2^24, a Roku Float can round count - 1 back up to count.
+const MAX_EXACT_FLOAT_INTEGER = 2 ** 24;
+const MIN_BATCH_SIZE = 4;
+const MAX_DUPLICATED_BODY_LENGTH = 256;
+
+// Roku saves the inclusive end once and owns the increment. A live test such
+// as i < items.length, a captured counter or another write must stay a while.
+function planCountedLoop(node: ForStatement, state: TranspileState) {
+  const { init, test, update } = node;
+  if (!isVariableDeclaration(init, { kind: 'let' }) || init.declarations.length !== 1 ||
+      test?.type !== 'BinaryExpression' || test.operator !== '<' ||
+      update?.type !== 'UpdateExpression' || update.operator !== '++') return;
+
+  const { id, init: start } = init.declarations[0];
+  if (id.type !== 'Identifier' || start?.type !== 'NumericLiteral' || start.value !== 0 ||
+      test.left.type !== 'Identifier' || test.left.name !== id.name ||
+      update.argument.type !== 'Identifier' || update.argument.name !== id.name) return;
+
+  const scope = state.nodePath.scope;
+  const owner = scope.getFunctionParent();
+  const index = scope.getBinding(id.name);
+  if (!owner?.path.isFunction() || owner.path.node.async || index?.identifier !== id ||
+      index.constantViolations.length !== 1 || index.constantViolations[0].node !== update ||
+      index.referencePaths.some(ref => ref.scope.getFunctionParent() !== owner)) return;
+
+  const counter = createSourceNode(id, [getEmittedLocalNameForNode(id, state)]);
+  const bound = test.right;
+  const limit = bound.type === 'Identifier' ? scope.getBinding(bound.name) : undefined;
+  const local = limit?.kind === 'const' && limit.constant && limit.scope.getFunctionParent() === owner &&
+    limit.path.isVariableDeclarator() && limit.path.node.id === limit.identifier ? limit.path.node.init : undefined;
+  const value = local ?? bound;
+  if (value.type === 'NumericLiteral' && Number.isInteger(value.value) && value.value >= 0 && value.value <= MAX_EXACT_FLOAT_INTEGER) {
+    return { counter, end: createSourceNode(bound, [String(value.value - 1)]) };
+  }
+
+  if (bound.type !== 'Identifier' || !local ||
+      getChunksText(chunks(bound)) !== getEmittedLocalNameForNode(bound, state)) return;
+  const end = [chunks(bound), ' - 1'];
+  // Reuse the length emitter's proof for a saved count. An optional read or
+  // an array count can return invalid, and a live .length must be reread.
+  if ((local as HSBabelNode).isNativeStringLength) return { counter, end };
+
+  // A runtime check costs more than it saves on tiny loops. Consider only
+  // local batch counts with a stride of at least four, the measured crossover.
+  // A large batch makes the check worthwhile even though the product can be fractional.
+  if (local.type !== 'BinaryExpression' || local.operator !== '*' ||
+      ![local.left, local.right].some(n => n.type === 'NumericLiteral' && Number.isInteger(n.value) && n.value >= MIN_BATCH_SIZE)) return;
+
+  // Keep the fallback small and free of break/continue rewrites.
+  const statements = isBlockStatement(node.body) ? node.body.body : [node.body];
+  if (!statements.every(stmt => stmt.type === 'ExpressionStatement' ||
+    (stmt.type === 'IfStatement' && !stmt.alternate && stmt.consequent.type === 'ExpressionStatement')) ||
+    getChunksText(chunks(node.body)).length > MAX_DUPLICATED_BODY_LENGTH) return;
+
+  return { counter, end, batchCount: chunks(bound) };
+}
+
 export function handleForStatement(node: ForStatement, state: TranspileState) {
   const init = chunks(node.init);
   const test = getNullSafeTrueValueChunks(node.test as any, state);
@@ -207,6 +265,24 @@ export function handleForStatement(node: ForStatement, state: TranspileState) {
   const bodyChunks = isBlockStatement(node.body)
     ? chunks(node.body)
     : indentNode(node.body, chunks(node.body));
+
+  const counted = planCountedLoop(node, state);
+  let nativeLoop: HsSourceNode;
+  if (counted) {
+    updateBreakStatements(node, LoopType.For);
+    updateContinueStatements(node, LoopType.For, '');
+    nativeLoop = createSourceNode(node, [
+      'for ', counted.counter, ' = 0 to ', counted.end,
+      state.newline,
+      HsIndent,
+      bodyChunks,
+      state.newline,
+      HsOutdent,
+      indentNode(getSourceNodeAtEndOfBlockStatement(node.body), 'end for'),
+      state.newline,
+    ]);
+    if (!counted.batchCount) return nativeLoop;
+  }
 
   updateBreakStatements(node, LoopType.While);
   updateContinueStatements(node, LoopType.While, update);
@@ -224,6 +300,21 @@ export function handleForStatement(node: ForStatement, state: TranspileState) {
     '\n'
   ];
 
+  if (counted?.batchCount) {
+    // A positive fractional count can leave one iteration after the inclusive
+    // FOR. Resume from its final counter. Outside the exact range start the
+    // original loop at zero, without converting or rounding the bound.
+    return createSourceNode(node, [
+      'if 0 < ', counted.batchCount, state.newline, HsIndent,
+      indentNode(node.test, ['if ', counted.batchCount, ' <= ', String(MAX_EXACT_FLOAT_INTEGER)]), state.newline,
+      HsIndent, indentNode(node.init, nativeLoop), HsOutdent,
+      indentNode(node.test, 'else'), state.newline,
+      HsIndent, indentNode(node.init, init), HsOutdent,
+      indentNode(node.test, 'end if'), state.newline,
+      ...whileLoop,
+      HsOutdent, indentNode(node, 'end if'), state.newline,
+    ]);
+  }
   return createSourceNode(node, [
     init,
     // A VariableDeclaration init ends with its own newline, but an expression
