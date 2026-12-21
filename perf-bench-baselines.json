@@ -1096,7 +1096,7 @@
       "arch": "arm64",
       "tolerancePercent": 25,
       "minDeltaMs": 2,
-      "updatedAt": "2026-12-21T11:12:34.941Z",
+      "updatedAt": "2026-12-21T11:13:01.168Z",
       "features": {
         "string-guards": {
           "usPerOp": 88.3333,
@@ -1106,6 +1106,16 @@
         "string-guards:narrowed": {
           "usPerOp": 26.6667,
           "medianMs": 16,
+          "iterations": 600
+        },
+        "finally-return": {
+          "usPerOp": 36.6667,
+          "medianMs": 22,
+          "iterations": 600
+        },
+        "finally-return:local": {
+          "usPerOp": 10,
+          "medianMs": 6,
           "iterations": 600
         }
       }

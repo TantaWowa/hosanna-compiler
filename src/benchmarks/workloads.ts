@@ -68,7 +68,7 @@ export { CORE_WORKLOADS, OPT_IN_WORKLOADS };
 
 export const ALL_WORKLOADS: BenchmarkWorkload[] = [...CORE_WORKLOADS, ...OPT_IN_WORKLOADS];
 
-/** Default workloads run apples-to-apples on both pre-async baseline tags and main. */
+/** Default workloads for the paired PR canary and local runs. */
 export const DEFAULT_WORKLOADS: BenchmarkWorkload[] = CORE_WORKLOADS;
 
 export function getWorkloadsByGroup(group: BenchmarkGroupFilter = 'core'): BenchmarkWorkload[] {

@@ -89,7 +89,23 @@ export function containsSameFunctionReturn(node: Node | null | undefined): boole
   return false;
 }
 
-export function handleFinallyProtectedReturnStatement(node: ReturnStatement) {
+export function handleFinallyProtectedReturnStatement(node: ReturnStatement, state: TranspileState) {
+  // A final return can fall through to cleanup. A catch could also fall through,
+  // and an outer finally still needs to intercept the return.
+  const tryPath = state.nodePath.parentPath?.parentPath;
+  if (
+    tryPath?.isTryStatement()
+    && tryPath.node.finalizer
+    && !tryPath.node.handler
+    && !(tryPath.node as any).hsFlatten
+    && tryPath.node.block.body[tryPath.node.block.body.length - 1] === node
+    && !isInsideEnclosingFinallyProtectedRegion(tryPath)
+  ) {
+    const result = getTempVariableName();
+    tryPath.setData('finallyReturnValue', result);
+    return indentNode(node, [result, ' = ', node.argument ? chunks(node.argument) : 'invalid', '\n']);
+  }
+
   if (!node.argument) {
     return indentNode(node, `throw { ${FINALLY_RETURN_SENTINEL_KEY}: true, value: invalid }\n`);
   }
@@ -111,19 +127,19 @@ export function handleFinallyProtectedReturnStatement(node: ReturnStatement) {
   ]);
 }
 
-function buildUnwrapReturnChunks(node: TryStatement, errVar: string, state: TranspileState): any[] {
+function buildReturnChunks(node: TryStatement, value: string, state: TranspileState): any[] {
   const owningFunction = state.nodePath?.findParent((path) => isFunctionBoundary(path.node));
   const fnNode = owningFunction?.node as any;
   if (fnNode?._hsAsyncFastPath) {
-    return [indentNode(node, `return hs_async_resolved(${errVar}.value)\n`)];
+    return [indentNode(node, `return hs_async_resolved(${value})\n`)];
   }
   if (fnNode?.isAsyncLowered && fnNode?.asyncInfo?.valid) {
     return [
-      indentNode(node, `${ASYNC_STATE_NAME}.__hsResult = ${errVar}.value\n`),
+      indentNode(node, `${ASYNC_STATE_NAME}.__hsResult = ${value}\n`),
       indentNode(node, 'return 0\n'),
     ];
   }
-  return [indentNode(node, `return ${errVar}.value\n`)];
+  return [indentNode(node, `return ${value}\n`)];
 }
 
 function containsSameFunctionLoopExit(node: Node | null | undefined): boolean {
@@ -189,12 +205,16 @@ export function handleTryStatement(node: TryStatement, state: TranspileState) {
     return createSourceNode(node, pieces);
   }
 
+  const returnValue: string | undefined = state.nodePath.getData('finallyReturnValue');
   const hasErrVar = getTempVariableName();
-  const errVar = getTempVariableName();
+  // A failed evaluation has no pending result. Reuse its slot for the exception.
+  const errVar = returnValue ?? getTempVariableName();
   const caughtVar = getTempVariableName();
-  const isEnclosedByOuterFinally = isInsideEnclosingFinallyProtectedRegion(state.nodePath);
-  const needsReturnUnwrap = !isEnclosedByOuterFinally
-    && (containsSameFunctionReturn(node.block) || containsSameFunctionReturn(node.handler));
+  // Earlier, conditional returns still use the normal unwinding path.
+  const needsReturnUnwrap = returnValue
+    ? node.block.body.slice(0, -1).some(containsSameFunctionReturn)
+    : !isInsideEnclosingFinallyProtectedRegion(state.nodePath)
+      && (containsSameFunctionReturn(node.block) || containsSameFunctionReturn(node.handler));
 
   const innerPieces: any[] = node.handler
     ? [
@@ -214,11 +234,22 @@ export function handleTryStatement(node: TryStatement, state: TranspileState) {
     indentNode(node, `if ${hasErrVar} then\n`),
     HsIndent,
   ];
+  const loopExits: Map<string, HsSourceNode> | undefined = state.nodePath.getData('finallyLoopExits');
+  loopExits?.forEach((jump, action) => {
+    afterFinallyPieces.push(
+      indentNode(node, `if type(${errVar}) = "roAssociativeArray" and ${errVar}.${FINALLY_JUMP_SENTINEL_KEY} = true and ${errVar}.action = "${action}" then\n`),
+      HsIndent,
+      indentNode(node, jump),
+      state.newline,
+      HsOutdent,
+      indentNode(node, 'end if\n'),
+    );
+  });
   if (needsReturnUnwrap) {
     afterFinallyPieces.push(
       indentNode(node, `if type(${errVar}) = "roAssociativeArray" and ${errVar}.${FINALLY_RETURN_SENTINEL_KEY} = true then\n`),
       HsIndent,
-      ...buildUnwrapReturnChunks(node, errVar, state),
+      ...buildReturnChunks(node, `${errVar}.value`, state),
       HsOutdent,
       indentNode(node, 'end if\n'),
     );
@@ -231,7 +262,7 @@ export function handleTryStatement(node: TryStatement, state: TranspileState) {
 
   const pieces: any[] = [
     `${hasErrVar} = false\n`,
-    indentNode(node, `${errVar} = invalid\n`),
+    ...(returnValue ? [] : [indentNode(node, `${errVar} = invalid\n`)]),
     indentNode(node, 'try\n'),
     HsIndent,
     ...innerPieces,
@@ -245,6 +276,7 @@ export function handleTryStatement(node: TryStatement, state: TranspileState) {
     chunks(node.finalizer),
     state.newline,
     ...afterFinallyPieces,
+    ...(returnValue ? buildReturnChunks(node, returnValue, state) : []),
   ];
 
   return indentNode(node, pieces);

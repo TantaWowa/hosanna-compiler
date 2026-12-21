@@ -34,12 +34,13 @@ const EXPECTED_CORE_IDS = [
   'operators',
   'numeric',
   'try-finally',
+  'finally-return',
 ];
 
 const EXPECTED_OPT_IN_IDS = ['async-await', 'strict-object-equality'];
 
 describe('benchmark workloads: registry, groups, and CLI filtering', () => {
-  it('registers the core feature categories and separates opt-in main-only workloads', () => {
+  it('registers all core feature categories and separates opt-in main-only workloads', () => {
     expect(DEFAULT_WORKLOADS).toEqual(CORE_WORKLOADS);
     expect(CORE_WORKLOADS.map(w => w.id)).toEqual(EXPECTED_CORE_IDS);
     expect(OPT_IN_WORKLOADS.map(w => w.id)).toEqual(EXPECTED_OPT_IN_IDS);
@@ -132,7 +133,7 @@ describe('benchmark workloads: registry, groups, and CLI filtering', () => {
 
 describe('benchmark workloads: end-to-end brs-engine verification', () => {
   it(
-    'executes all core workloads in canary and in-depth modes with verified checksums',
+    'executes all core feature workloads in canary and in-depth modes with verified checksums',
     async () => {
       const canaryResult = await runBenchmarks({
         mode: 'canary',
@@ -229,7 +230,8 @@ describe('benchmark workloads: end-to-end brs-engine verification', () => {
     const defaults = file.baselines.filter(entry => !entry.gitRef);
     for (const workload of ALL_WORKLOADS) {
       const features = workload.features ?? [workload.id];
-      const refs = workload.group === 'opt-in' ? [] : ['v1.44.0', 'v1.53.0'];
+      // The historical compilers skipped cleanup on return and cannot pass this checksum.
+      const refs = workload.group === 'opt-in' || workload.id === 'finally-return' ? [] : ['v1.44.0', 'v1.53.0'];
       const covered = defaults.some(current => {
         const history = refs.map(ref => findBenchmarkBaseline(file, current.fingerprint, ref));
         return [current, ...history].every(entry =>
