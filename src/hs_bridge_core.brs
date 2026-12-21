@@ -6821,18 +6821,19 @@ end function
 
 ' Shift only the low 32 bits, using the low five bits of the shift count.
 function hs_left_shift(left as dynamic, right as dynamic) as dynamic
-    value% = hs_toInt32(left)
-    bits% = hs_toInt32(right) and 31
-    return (value% << bits%) + 0#
+    if type(left) <> "Integer" then left = hs_toInt32(left)
+    if type(right) <> "Integer" then right = hs_toInt32(right)
+    return (left << (right and 31)) + 0#
 end function
 
 ' BrightScript >> zero-fills. Shift the complement of a negative operand
 ' and invert the result to fill with ones without rounding through Float.
 function hs_right_shift(left as dynamic, right as dynamic) as dynamic
-    value% = hs_toInt32(left)
-    bits% = hs_toInt32(right) and 31
-    if value% < 0 then return (not ((not value%) >> bits%)) + 0#
-    return (value% >> bits%) + 0#
+    if type(left) <> "Integer" then left = hs_toInt32(left)
+    if type(right) <> "Integer" then right = hs_toInt32(right)
+    bits = right and 31
+    if left < 0 then return (not ((not left) >> bits)) + 0#
+    return (left >> bits) + 0#
 end function
 
 function hs_unsigned_right_shift(left as dynamic, right as dynamic) as dynamic
