@@ -103,7 +103,7 @@ describe('Object Method Call expressions', async () => {
       ]);
 
       const mainBrs = suite?.files.find((file) => file.path === 'source/main.brs')?.getDebugContents() ?? '';
-      expect(mainBrs).toContain('hs_array_includes(hs_object_keys(value), "name")');
+      expect(mainBrs).toContain('hs_primitive_includes(hs_object_keys(value), "name")');
       expect(mainBrs).not.toContain('value.doesExist("name")');
     });
 

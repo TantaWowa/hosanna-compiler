@@ -23,6 +23,7 @@ import {
 } from '@tantawowa/hosanna-supported-apis';
 import { sanitizeDisplayPath } from '../diagnostic-path.js';
 import { isAsyncAwaitEnabled } from './AsyncFunction-utils.js';
+import { isPrimitiveOrNullishOnlyType } from './BinaryExpression-utils.js';
 import { renderInlineArrayCall } from './InlineArrayCallbackLowering.js';
 
 function buildArrayMethodMap(): Record<string, boolean> {
@@ -741,8 +742,11 @@ class ArrayInstanceCallExpressionHandler extends BaseCallExpressionHandler {
         if (inlineArrayResult) {
           return inlineArrayResult;
         }
+        const helper = functionName === 'includes' && this.isPrimitiveIncludes(node, checker)
+          ? 'hs_primitive_includes'
+          : `hs_array_${functionName}`;
         return createSourceNode(node, [
-          `hs_array_${functionName}(`,
+          `${helper}(`,
           chunks((node.callee as any)?.object),
           ...this.handleArguments(
             (node as any).arguments,
@@ -771,6 +775,19 @@ class ArrayInstanceCallExpressionHandler extends BaseCallExpressionHandler {
       }
     }
     return undefined;
+  }
+
+  private isPrimitiveIncludes(node: CallExpression & HSBabelNode, checker: ts.TypeChecker): boolean {
+    const call = node.tsNode;
+    if (!call || !ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression) ||
+        call.arguments.length !== 1 || ts.isSpreadElement(call.arguments[0]) ||
+        !checker.getResolvedSignature(call)?.declaration?.getSourceFile().hasNoDefaultLib) {
+      return false;
+    }
+    const array = getCachedType(checker, call.expression.expression);
+    const element = array && checker.getIndexTypeOfType(array, ts.IndexKind.Number);
+    const value = getCachedType(checker, call.arguments[0]);
+    return !!element && !!value && isPrimitiveOrNullishOnlyType(element, checker) && isPrimitiveOrNullishOnlyType(value, checker);
   }
 
   private getDirectObjectKeysIncludesTarget(node: CallExpression & HSBabelNode, state: TranspileState): Expression | undefined {

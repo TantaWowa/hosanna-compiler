@@ -786,6 +786,105 @@ function _main() {
 
 
     describe('includes', async () => {
+      it('keeps primitive kinds distinct across offsets, holes and nested iteration', async () => {
+        const result = await transpileAndRunBrs([
+          new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  const values: (number | string | boolean | undefined)[] = [1, '2', false, '', undefined, 7];
+  const sparse: (number | undefined)[] = [];
+  sparse[0] = 1;
+  sparse[3] = 4;
+  const selected: number[] = [];
+  const rows = [1, 2, 3];
+  for (const row of rows) {
+    if (rows.includes(row)) selected.push(row);
+  }
+  const nan = Number('missing') ?? 0;
+  ht_return([
+    ht_testResult(([] as number[]).includes(0), false, 'empty array'),
+    ht_testResult(values.includes(1), true, 'first'),
+    ht_testResult(values.includes(7), true, 'last'),
+    ht_testResult(values.includes(1, -99), true, 'clamp before first'),
+    ht_testResult(values.includes(1, 1), false, 'skip first'),
+    ht_testResult(values.includes(7, -1), true, 'negative start'),
+    ht_testResult(values.includes(7, 6), false, 'start at length'),
+    ht_testResult(values.includes('1'), false, 'number is not a string'),
+    ht_testResult(values.includes(2), false, 'string is not a number'),
+    ht_testResult(values.includes(true), false, 'one is not true'),
+    ht_testResult(values.includes(0), false, 'false is not zero'),
+    ht_testResult(values.includes(''), true, 'empty string'),
+    ht_testResult(values.includes(undefined, -2), true, 'explicit undefined'),
+    ht_testResult(sparse.includes(undefined), true, 'hole'),
+    ht_testResult(sparse.includes(undefined, 3), false, 'past hole'),
+    ht_testResult(sparse.includes(4), true, 'after holes'),
+    ht_testResult([0].includes(-0), true, 'signed zero'),
+    ht_testResult([Number.isNaN(nan), [nan].includes(nan)], [true, true], 'Hosanna NaN representation'),
+    ht_testResult(selected, rows, 'nested iteration')
+  ]);
+}`),
+        ]);
+        const code = result.files.find(f => f.path === 'source/main.brs')?.contents ?? '';
+        expect(code).toContain('hs_primitive_includes(rows, row)');
+        expect(code).toContain('hs_primitive_includes(values, "1")');
+        expect(code).toContain('hs_array_includes(values, 1, 1)');
+      });
+
+      it('matches boxed primitives and keeps object and non-array behavior', async () => {
+        const nativeValues = new HsTestFile('source/nativeValues.brs', `
+function hs_boxed_items()
+    return [box(1), box("two"), box(true)]
+end function
+function hs_include_bytes()
+    bytes = CreateObject("roByteArray")
+    bytes.fromAsciiString("AB")
+    return bytes
+end function`);
+        nativeValues.isPreTranspiled = true;
+        const result = await transpileAndRunBrs([
+          nativeValues,
+          new HsTestFile('source/main.ts', `// hs:no-module
+declare function hs_boxed_items(): (number | string | boolean)[];
+declare function hs_include_bytes(): number[];
+class RowSelection {
+  includes(value: number) { return value === 7; }
+}
+function _main() {
+  const values = hs_boxed_items();
+  const row = { _hid: 'a', name: 'row' };
+  const mixed = [row, 1, 'two'];
+  const selection = new RowSelection();
+  const asserted = mixed as unknown as number[];
+  const untyped: any[] = [1, 2];
+  const unknowns: unknown[] = [1, 2];
+  const key: any = 1;
+  ht_return([
+    ht_testResult(values.includes(1), true, 'boxed number'),
+    ht_testResult(values.includes('two'), true, 'boxed string'),
+    ht_testResult(values.includes(true), true, 'boxed boolean'),
+    ht_testResult(values.includes('Two'), false, 'case-sensitive strings'),
+    ht_testResult(mixed.includes(1), true, 'primitive after object'),
+    ht_testResult(mixed.includes(row), true, 'same object'),
+    ht_testResult(mixed.includes({ _hid: 'b', name: 'row' }), false, 'distinct identity'),
+    ht_testResult(asserted.includes(row as unknown as number), true, 'object despite primitive type'),
+    ht_testResult(asserted.includes(1), true, 'unexpected object before match'),
+    ht_testResult(untyped.includes(1), true, 'any elements'),
+    ht_testResult(unknowns.includes(1), true, 'unknown elements'),
+    ht_testResult(values.includes(key), true, 'any search value'),
+    ht_testResult(hs_include_bytes().includes(66), true, 'byte array fallback'),
+    ht_testResult('name'.includes('am'), true, 'substring'),
+    ht_testResult(selection.includes(7), true, 'custom method')
+  ]);
+}`),
+        ]);
+        const code = result.files.find(f => f.path === 'source/main.brs')?.contents ?? '';
+        expect(code).toContain('hs_primitive_includes(asserted, row)');
+        expect(code).toContain('hs_primitive_includes(hs_include_bytes(), 66)');
+        expect(code).toContain('hs_array_includes(mixed, row)');
+        expect(code).toContain('hs_array_includes(untyped, 1)');
+        expect(code).toContain('hs_array_includes(unknowns, 1)');
+        expect(code).toContain('hs_array_includes(values, key)');
+      });
+
       it('simple includes', async () => {
         await transpileAndRunBrs([
           new HsTestFile('source/main.ts',
