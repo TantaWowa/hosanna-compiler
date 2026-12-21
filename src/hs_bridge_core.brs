@@ -4848,6 +4848,38 @@ function hs_spread_string_into_object(baseObject as dynamic, str as dynamic) as 
     return baseObject
 end function
 
+' Use the generic spread for other iterables crossing a typed boundary.
+function hs_copy_array(source as dynamic) as object
+    if type(source) <> "roArray" then return hs_spread_array(["§H1", source])
+    result = []
+    result.append(source)
+    ' Native Append skips unassigned indices. Slice materializes them as invalid.
+    if result.count() <> source.count() then return hs_array_slice(source)
+    return result
+end function
+
+' Only mutate the fresh destination of an array literal.
+function hs_append_array(target as object, source as dynamic) as object
+    if type(source) <> "roArray"
+        target.append(hs_spread_array(["§H1", source]))
+        return target
+    end if
+    startPos = target.count()
+    target.append(source)
+    if target.count() <> startPos + source.count()
+        ' Rewrite just the compacted suffix, including any missing slots.
+        for i = 0 to source.count() - 1
+            target[startPos + i] = source[i]
+        end for
+    end if
+    return target
+end function
+
+function hs_push_item(target as object, item as dynamic) as object
+    target.push(item)
+    return target
+end function
+
 function hs_spread_array(baseArray as dynamic) as dynamic
     resultArray = []
     isSpreading = false
@@ -4856,13 +4888,13 @@ function hs_spread_array(baseArray as dynamic) as dynamic
         if isSpreading then
             if type(element) = "roArray"
                 resultArray.append(element)
+            else if hs_isString(element)
+                ' Split returns a dense character array, including for empty strings.
+                resultArray.append(element.split(""))
             else
-                ' Strings are not iterable by BrightScript FOR EACH; split into characters.
                 ' Sets are runtime wrappers; spread their values, not their AA fields.
                 iterable = element
-                if hs_isString(element)
-                    iterable = element.split("")
-                else if hs_isAACompatible(element) and element.constructorName = "hs_Set"
+                if hs_isAACompatible(element) and element.constructorName = "hs_Set"
                     iterable = element.valuesArray()
                 end if
                 for each subElement in iterable

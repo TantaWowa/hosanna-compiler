@@ -73,6 +73,11 @@ function findInlineArrayHoistTarget(callPath: NodePath): Node | undefined {
   let parentPath: NodePath | null = callPath.parentPath;
 
   while (parentPath) {
+    if (parentPath.isArrayExpression() && childPath.key !== 0 &&
+      parentPath.node.elements.some(element => element?.type === 'SpreadElement')) {
+      // Hoisting this loop would run the callback before earlier elements are copied.
+      return undefined;
+    }
     if (parentPath.isConditionalExpression()) {
       if (childPath !== parentPath.get('test')) {
         return undefined;
