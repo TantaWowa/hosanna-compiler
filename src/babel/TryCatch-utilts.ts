@@ -1,5 +1,5 @@
 import { NodePath } from '@babel/traverse';
-import { CatchClause, Node, ReturnStatement, TryStatement, VISITOR_KEYS } from '@babel/types';
+import { BlockStatement, CatchClause, Node, ReturnStatement, TryStatement, VISITOR_KEYS } from '@babel/types';
 import { indentNode } from '../lib/SourceIndentationUtil';
 import { chunks, createSourceNode, HsIndent, HsOutdent, getTempVariableName } from './BabelUtils';
 import { HsSourceNode } from './HsSourceNode';
@@ -186,6 +186,33 @@ function catchNeedsFinallyReturnPassthrough(state: TranspileState): boolean {
   return Boolean(tryNode.finalizer) || isInsideEnclosingFinallyProtectedRegion(tryPath);
 }
 
+// Only copy a single, straight-line cleanup operation. Larger finalizers and
+// control flow share the existing unwind path instead of duplicating code.
+function isSmallCleanup(block: BlockStatement): boolean {
+  if (block.body.length !== 1) return false;
+  let statement = block.body[0];
+  if (statement.type === 'IfStatement' && !statement.alternate && statement.test.type === 'Identifier') {
+    const body = statement.consequent;
+    if (body.type !== 'BlockStatement' || body.body.length !== 1) return false;
+    statement = body.body[0];
+  }
+  if (statement.type !== 'ExpressionStatement') return false;
+  const expr = statement.expression;
+  return expr.type === 'UpdateExpression'
+    || (expr.type === 'UnaryExpression' && expr.operator === 'delete')
+    || (expr.type === 'AssignmentExpression' && expr.right.type === 'Identifier');
+}
+
+function isStableLocalReturn(statement: Node, state: TranspileState): statement is ReturnStatement {
+  if (statement.type !== 'ReturnStatement' || statement.argument?.type !== 'Identifier') return false;
+  const value = statement.argument;
+  const binding = state.nodePath.scope.getBinding(value.name);
+  // Captured cells, module reads and rewritten identifiers may perform work.
+  return binding?.kind === 'const' && binding.constant
+    && binding.scope.getFunctionParent() === state.nodePath.scope.getFunctionParent()
+    && extractChunkText(chunks(value)) === value.name;
+}
+
 export function handleTryStatement(node: TryStatement, state: TranspileState) {
   if ((node as any).hsFlatten) {
     return createSourceNode(node, '');
@@ -206,16 +233,45 @@ export function handleTryStatement(node: TryStatement, state: TranspileState) {
   }
 
   const returnValue: string | undefined = state.nodePath.getData('finallyReturnValue');
-  const hasErrVar = getTempVariableName();
-  // A failed evaluation has no pending result. Reuse its slot for the exception.
-  const errVar = returnValue ?? getTempVariableName();
-  const caughtVar = getTempVariableName();
   // Earlier, conditional returns still use the normal unwinding path.
   const needsReturnUnwrap = returnValue
     ? node.block.body.slice(0, -1).some(containsSameFunctionReturn)
     : !isInsideEnclosingFinallyProtectedRegion(state.nodePath)
       && (containsSameFunctionReturn(node.block) || containsSameFunctionReturn(node.handler));
 
+  const loopExits: Map<string, HsSourceNode> | undefined = state.nodePath.getData('finallyLoopExits');
+  if (returnValue && !needsReturnUnwrap && !loopExits && isSmallCleanup(node.finalizer)) {
+    const owner = state.nodePath.getFunctionParent()?.node;
+    if (owner && !owner.async && !owner['_hsAsyncFastPath'] && !owner['isAsyncLowered']) {
+      const [only] = node.block.body;
+      if (node.block.body.length === 1 && isStableLocalReturn(only, state)) {
+        // Reading this local cannot throw, and cleanup cannot rebind it.
+        return createSourceNode(node, [
+          chunks(node.finalizer), state.newline,
+          indentNode(only, ['return ', chunks(only.argument), state.newline]),
+        ]);
+      }
+
+      // Keep evaluation inside try. Cleanup on success is outside it, so an
+      // error from cleanup replaces the return without running cleanup twice.
+      const caught = getTempVariableName();
+      return indentNode(node, [
+        'try\n', HsIndent,
+        chunks(node.block), state.newline,
+        HsOutdent, indentNode(node, `catch ${caught}\n`), HsIndent,
+        chunks(node.finalizer), state.newline,
+        indentNode(node, `throw ${caught}\n`),
+        HsOutdent, indentNode(node, 'end try\n'),
+        chunks(node.finalizer), state.newline,
+        indentNode(node, `return ${returnValue}\n`),
+      ]);
+    }
+  }
+
+  const hasErrVar = getTempVariableName();
+  // A failed evaluation has no pending result. Reuse its slot for the exception.
+  const errVar = returnValue ?? getTempVariableName();
+  const caughtVar = getTempVariableName();
   const innerPieces: any[] = node.handler
     ? [
         indentNode(node, 'try\n'),
@@ -234,7 +290,6 @@ export function handleTryStatement(node: TryStatement, state: TranspileState) {
     indentNode(node, `if ${hasErrVar} then\n`),
     HsIndent,
   ];
-  const loopExits: Map<string, HsSourceNode> | undefined = state.nodePath.getData('finallyLoopExits');
   loopExits?.forEach((jump, action) => {
     afterFinallyPieces.push(
       indentNode(node, `if type(${errVar}) = "roAssociativeArray" and ${errVar}.${FINALLY_JUMP_SENTINEL_KEY} = true and ${errVar}.action = "${action}" then\n`),

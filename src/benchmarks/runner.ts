@@ -137,7 +137,9 @@ export async function runBenchmarks(
       const base = options.executeBaselineFn ? await options.executeBaselineFn(workload, params) : undefined;
       const measurements = await execFn(workload, params);
       if (options.executeBaselineFn) {
-        const expected = mode === 'canary' ? [workload.id] : workload.features ?? [workload.id];
+        const expected = mode === 'canary' && !workload.includeSubcasesInCanary
+          ? [workload.id]
+          : workload.features ?? [workload.id];
         for (const [side, rows] of [['base', base], ['candidate', measurements]] as const) {
           if (!expected.length || rows?.length !== expected.length || expected.some((id, i) =>
             rows[i].workloadId !== workload.id || rows[i].feature !== id || rows[i].iterations !== params.iterations

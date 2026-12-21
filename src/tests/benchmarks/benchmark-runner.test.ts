@@ -262,11 +262,12 @@ describe('sanity: benchmark runner: canary retries, auto in-depth escalation, an
     })).rejects.toThrow(`Missing or invalid ${side} comparison`);
   });
 
-  it('requires all declared subcases in a paired in-depth comparison', async () => {
-    const workload = { ...workloads[0], features: ['feature-a', 'feature-a:detail'] };
-    const measure = async () => [makeMeasurement({ feature: workload.id, iterations: workload.inDepthIterations })];
+  it.each(['canary', 'in-depth'] as const)('requires declared subcases in a paired %s comparison', async mode => {
+    const workload = { ...workloads[0], features: ['feature-a', 'feature-a:detail'], includeSubcasesInCanary: true };
+    const measure = async (_workload: BenchmarkWorkload, params: WorkloadRunParams) =>
+      [makeMeasurement({ feature: workload.id, iterations: params.iterations })];
     await expect(runBenchmarks({
-      mode: 'in-depth',
+      mode,
       workloads: [workload],
       executeBaselineFn: measure,
       executeWorkloadFn: measure,
