@@ -205,12 +205,58 @@ export function onSpreadElementExit(node: SpreadElement, state: TranspileState) 
 
 }
 
+function isTypedArraySpread(element: SpreadElement, checker: ts.TypeChecker) {
+  const source = element.argument as HSBabelNode;
+  const type = source.tsNode && getCachedType(checker, source.tsNode);
+  return type && (checker.isArrayType(type) || checker.isTupleType(type));
+}
+
+// Four spreads add at most eight nested calls with interleaved ordinary
+// elements. Leave room for the surrounding expression on Roku.
+const MAX_NESTED_ARRAY_SPREADS = 4;
+
 export function onSpreadArrayExit(node: ArrayExpression, state: TranspileState) {
-  return createSourceNode(node, [
-    'hs_spread_array(',
-    createSourceNode(node, ['[', HsIndent, ...childChunks(node.elements, ', '), HsOutdent, ']']), // Normal array elements
-    ')'
-  ]);
+  const spreads = node.elements.filter((el): el is SpreadElement => el?.type === 'SpreadElement');
+  const checker = state.file.typeChecker;
+  if (!spreads.length || spreads.length > MAX_NESTED_ARRAY_SPREADS || !spreads.every(el => isTypedArraySpread(el, checker))) {
+    const items = node.elements.map(el => {
+      if (!el) return 'invalid';
+      // Keep mixed and wide literals flat. Snapshot known arrays in source
+      // order, materializing holes before the generic helper appends them.
+      if (el.type === 'SpreadElement' && isTypedArraySpread(el, checker)) {
+        return createSourceNode(el, [`"${TranspilerOpCodes.NextItemNeedsSpread}", hs_copy_array(`, chunks(el.argument), ')']);
+      }
+      return chunks(el);
+    });
+    return createSourceNode(node, ['hs_spread_array([', HsIndent, ...joinSourceNodes(items), HsOutdent, '])']);
+  }
+
+  // The first group creates a fresh array. Append remaining groups from left
+  // to right, finishing each copy before evaluating the next operand.
+  let result: (string | HsSourceNode)[] = [];
+  for (let i = 0; i < node.elements.length;) {
+    const element = node.elements[i];
+    if (element?.type === 'SpreadElement') {
+      const source = chunks(element.argument);
+      result = result.length ? ['hs_append_array(', ...result, ', ', source, ')'] : ['hs_copy_array(', source, ')'];
+      i++;
+      continue;
+    }
+
+    const items: (string | HsSourceNode)[] = [];
+    while (i < node.elements.length && node.elements[i]?.type !== 'SpreadElement') {
+      const item = node.elements[i++];
+      items.push(item ? chunks(item) : 'invalid');
+    }
+    if (!result.length) {
+      result = ['[', ...joinSourceNodes(items), ']'];
+    } else if (items.length === 1) {
+      result = ['hs_push_item(', ...result, ', ', items[0], ')'];
+    } else {
+      result = ['hs_append_array(', ...result, ', [', ...joinSourceNodes(items), '])'];
+    }
+  }
+  return createSourceNode(node, result);
 }
 
 

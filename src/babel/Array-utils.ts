@@ -44,6 +44,7 @@ export function handleArrayExpression(node: ArrayExpression, state: TranspileSta
   // Process elements with boolean safety
   if (isBooleanArray) {
     for (const element of node.elements) {
+      if (!element) continue;
       const renderMode = getValueRenderModeForBooleanTarget((element as any).tsNode, state);
 
       // Non-boolean in boolean[]: use hs_truthy
@@ -59,15 +60,15 @@ export function handleArrayExpression(node: ArrayExpression, state: TranspileSta
   const renderChildChunks = (elements: any[], separator: any[], indent?: any, prefix?: any, suffix?: boolean) => {
     const result: any[] = [];
     elements.forEach((element, index) => {
-      if (element) {
-        if (element.custom_boolean_renderMode) {
-          result.push(...getBooleanRenderedChunks(element, element.custom_boolean_renderMode));
-        } else {
-          result.push(...chunks(element));
-        }
-        if (index < elements.length - 1) {
-          result.push(...separator);
-        }
+      if (!element) {
+        result.push('invalid');
+      } else if (element.custom_boolean_renderMode) {
+        result.push(...getBooleanRenderedChunks(element, element.custom_boolean_renderMode));
+      } else {
+        result.push(...chunks(element));
+      }
+      if (index < elements.length - 1) {
+        result.push(...separator);
       }
     });
     return result;
