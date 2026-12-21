@@ -26,6 +26,7 @@ const EXPECTED_CORE_IDS = [
   'closures',
   'equality',
   'string-guards',
+  'control-flow',
   'calls',
   'arrays',
   'strings',
@@ -145,10 +146,13 @@ describe('benchmark workloads: end-to-end brs-engine verification', () => {
       });
 
       expect(canaryResult.exitCode).toBe(0);
-      expect(canaryResult.effectiveReport.features.map(f => f.feature)).toEqual([
-        ...EXPECTED_CORE_IDS,
-        'finally-return:local',
-      ]);
+      const expectedCanaryFeatures = EXPECTED_CORE_IDS.flatMap(id => {
+        if (id === 'string-guards') return [id, 'string-guards:narrowed'];
+        if (id === 'control-flow') return [id, 'control-flow:fixed', 'control-flow:batched'];
+        if (id === 'finally-return') return [id, 'finally-return:local'];
+        return [id];
+      });
+      expect(canaryResult.effectiveReport.features.map(f => f.feature)).toEqual(expectedCanaryFeatures);
       for (const comparison of canaryResult.effectiveReport.features) {
         const workload = CORE_WORKLOADS.find(w => w.id === comparison.workloadId)!;
         expect(comparison.actual.checksumPassed).toBe(true);
@@ -233,8 +237,10 @@ describe('benchmark workloads: end-to-end brs-engine verification', () => {
     const defaults = file.baselines.filter(entry => !entry.gitRef);
     for (const workload of ALL_WORKLOADS) {
       const features = workload.features ?? [workload.id];
-      // The historical compilers skipped cleanup on return and cannot pass this checksum.
-      const refs = workload.group === 'opt-in' || workload.id === 'finally-return' ? [] : ['v1.44.0', 'v1.53.0'];
+      // The control flow workloads were added after the historical snapshots. Older
+      // compilers also skipped cleanup on return and cannot pass that checksum.
+      const mainOnly = workload.group === 'opt-in' || workload.id === 'finally-return' || workload.id === 'control-flow';
+      const refs = mainOnly ? [] : ['v1.44.0', 'v1.53.0'];
       const covered = defaults.some(current => {
         const history = refs.map(ref => findBenchmarkBaseline(file, current.fingerprint, ref));
         return [current, ...history].every(entry =>

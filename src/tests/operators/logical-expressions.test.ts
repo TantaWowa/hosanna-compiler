@@ -2956,7 +2956,7 @@ describe('logical expressions', () => {
         }
       `);
       await transpileAndRunBrs([file]);
-      expect(file.hsFile.transpiledCode).toContain('return hs_typeof(value) = "string" and len(value) > 0');
+      expect(file.hsFile.transpiledCode).toContain('return getInterface(value, "ifStringOps") <> invalid and len(value) > 0');
       expect(file.hsFile.transpiledCode).toContain('return hs_logical_chain(');
     });
   });

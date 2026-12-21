@@ -49,6 +49,7 @@ export type HsTSNode = ts.Node & {
 export type HSBabelNode = Node & {
   tsNode?: HsTSNode;
   bs?: HsSourceNode,
+  isNativeStringLength?: boolean;
   isFunctionObject?: boolean,
   isClo1sure?: boolean,
   isHSImport?: boolean;

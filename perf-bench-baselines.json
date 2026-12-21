@@ -1096,17 +1096,17 @@
       "arch": "arm64",
       "tolerancePercent": 25,
       "minDeltaMs": 2,
-      "updatedAt": "2026-12-21T11:13:01.168Z",
+      "updatedAt": "2026-12-21T14:25:26.328Z",
       "features": {
         "string-guards": {
-          "usPerOp": 88.3333,
-          "medianMs": 53,
-          "iterations": 600
+          "usPerOp": 67.0833,
+          "medianMs": 161,
+          "iterations": 2400
         },
         "string-guards:narrowed": {
-          "usPerOp": 26.6667,
-          "medianMs": 16,
-          "iterations": 600
+          "usPerOp": 22.9167,
+          "medianMs": 55,
+          "iterations": 2400
         },
         "finally-return": {
           "usPerOp": 36.6667,
@@ -1117,6 +1117,21 @@
           "usPerOp": 10,
           "medianMs": 6,
           "iterations": 600
+        },
+        "control-flow": {
+          "usPerOp": 39.375,
+          "medianMs": 126,
+          "iterations": 3200
+        },
+        "control-flow:fixed": {
+          "usPerOp": 24.6875,
+          "medianMs": 79,
+          "iterations": 3200
+        },
+        "control-flow:batched": {
+          "usPerOp": 6.25,
+          "medianMs": 20,
+          "iterations": 3200
         }
       }
     }

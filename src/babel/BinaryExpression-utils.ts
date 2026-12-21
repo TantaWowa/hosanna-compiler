@@ -262,6 +262,15 @@ function isStringLiteralOrTypeof(node: HSBabelNode): boolean {
   return isStringLiteral(node) || isUnaryExpression(node, { operator: 'typeof' });
 }
 
+// Both narrowing and emission must recognize exactly the same literal tag.
+function stringTypeGuard(test: BinaryExpression) {
+  const tag = isStringLiteral(test.left) ? test.left : test.right;
+  const check = tag === test.left ? test.right : test.left;
+  if (isStringLiteral(tag, { value: 'string' }) && isUnaryExpression(check, { operator: 'typeof' })) {
+    return { check, tag };
+  }
+}
+
 function provesString(test: Expression, whenTrue: boolean, name: string): boolean {
   // Both terms are known only for a true conjunction or a false disjunction.
   if (test.type === 'LogicalExpression' && test.operator === (whenTrue ? '&&' : '||')) {
@@ -269,10 +278,8 @@ function provesString(test: Expression, whenTrue: boolean, name: string): boolea
   }
   if (test.type !== 'BinaryExpression' || test.operator !== (whenTrue ? '===' : '!==')) return false;
 
-  const tag = isStringLiteral(test.left) ? test.left : test.right;
-  const check = tag === test.left ? test.right : test.left;
-  return isStringLiteral(tag, { value: 'string' }) &&
-    isUnaryExpression(check, { operator: 'typeof' }) && isIdentifier(check.argument, { name });
+  const guard = stringTypeGuard(test);
+  return !!guard && isIdentifier(guard.check.argument, { name });
 }
 
 // With strictNullChecks off, a string type alone can't rule out undefined.
@@ -458,6 +465,21 @@ function handleCompatibleBinaryExpression(
   const isEqualityOperator = node.operator === '===' || node.operator === '!==';
   const leftString = isEqualityOperator && isStringLiteralOrTypeof(node.left);
   const rightString = isEqualityOperator && isStringLiteralOrTypeof(node.right);
+
+  // ifString also accepts roPath. ifStringOps matches primitive and boxed strings.
+  // Use the argument once, even for a call or a getter on the right of the literal.
+  const guard = leftString && rightString && stringTypeGuard(node);
+  if (guard) {
+    const { check, tag } = guard;
+    return createSourceNode(node, [
+      openParen,
+      createSourceNode(check, ['getInterface(', chunks(check.argument), ', "ifStringOps")']),
+      node.operator === '===' ? ' <> ' : ' = ',
+      createSourceNode(tag, ['invalid']),
+      closeParen,
+    ]);
+  }
+
   if (isLeftNullish || isRightNullish || (leftString && rightString)) {
     return createSourceNode(node, [
       openParen,

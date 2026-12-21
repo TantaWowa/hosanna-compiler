@@ -1,7 +1,7 @@
 import ts, { isIdentifier } from 'typescript';
 import { HSBabelNode, HsTSNode, IteratorType, LogicalExpressionNodeType, ModuleItem } from './interfaces.js';
 import { TranspileState } from './babel/TranspileState';
-import { ClassDeclaration, Identifier, isBinaryExpression, isCallExpression, isLogicalExpression, isExportDefaultDeclaration, isExportNamedDeclaration, isThisExpression, MemberExpression, isClassDeclaration, isOptionalCallExpression, Declaration } from '@babel/types';
+import { BOOLEAN_NUMBER_BINARY_OPERATORS, EQUALITY_BINARY_OPERATORS, Expression, ClassDeclaration, Identifier, isBinaryExpression, isCallExpression, isLogicalExpression, isExportDefaultDeclaration, isExportNamedDeclaration, isThisExpression, MemberExpression, isClassDeclaration, isOptionalCallExpression, Declaration } from '@babel/types';
 import { HsFile } from './HsFile.js';
 import { chunks } from './babel/BabelUtils.js';
 import { addTranspileDiagnostic } from './diagnosticUtils.js';
@@ -1044,6 +1044,16 @@ export function isValuePreservingLogicalExpressionResult(
   return false;
 }
 
+// Comparisons always produce booleans. A TS boolean type alone isn't enough:
+// optional access and missing array elements can still yield invalid on Roku.
+export function hasOnlyComparisons(node: Expression): boolean {
+  if (node.type === 'LogicalExpression') {
+    return node.operator !== '??' && hasOnlyComparisons(node.left) && hasOnlyComparisons(node.right);
+  }
+  return node.type === 'BinaryExpression' &&
+    (EQUALITY_BINARY_OPERATORS.includes(node.operator) || BOOLEAN_NUMBER_BINARY_OPERATORS.includes(node.operator));
+}
+
 export function getNullSafeTrueValueChunks(node: Node & HSBabelNode, state: TranspileState) {
   // Required methods on native Roku objects are guaranteed by their interface,
   // but evaluating the method reference itself (e.g. roScreen.GetWidth) can
@@ -1063,8 +1073,11 @@ export function getNullSafeTrueValueChunks(node: Node & HSBabelNode, state: Tran
   // BRS lowering (hs_logical_chain) preserves that value semantics — so the
   // condition can be invalid at runtime regardless of the TS-inferred type,
   // and a raw BRS `if` rejects invalid ('roInvalid is used in IF-clause').
-  // Always coerce logical-expression conditions to boolean.
+  // Only skip coercion for boolean conditions made entirely of comparisons.
   if (isLogicalExpression(node)) {
+    if (node['logicalChainMetadata']?.isBooleanOnly && hasOnlyComparisons(node)) {
+      return chunks(node);
+    }
     return [
       `hs_truthy(`,
       ...chunks(node),
