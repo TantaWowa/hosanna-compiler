@@ -457,8 +457,8 @@ export const stringGuardsWorkload: BenchmarkWorkload = {
 export const controlFlowWorkload: BenchmarkWorkload = {
   id: 'control-flow',
   group: 'core',
-  description: 'Short-circuit style key comparisons, fixed and batched counted loops',
-  features: ['control-flow', 'control-flow:fixed', 'control-flow:batched'],
+  description: 'Short-circuit style key comparisons, fixed and batched counted loops, complementary string guards',
+  features: ['control-flow', 'control-flow:fixed', 'control-flow:batched', 'control-flow:guard-pairs'],
   includeSubcasesInCanary: true,
   canaryIterations: 800,
   inDepthIterations: 3200,
@@ -503,10 +503,28 @@ export const controlFlowWorkload: BenchmarkWorkload = {
         return total;
       }
 
+      // Isolate the repeated type tests from the calls and comparisons in string-guards.
+      function runGuardPairs(n: number, a: string | number, b: string | undefined): number {
+        let total = 0;
+        while (n > 0) {
+          if (typeof a === 'string') total += 1;
+          if (typeof a !== 'string') total += 2;
+          if ('string' !== typeof b) total += 4;
+          if ('string' === typeof b) total += 8;
+          n--;
+        }
+        return total;
+      }
+
       ${renderEntries(params, [
         { feature: 'control-flow', expected: 5 * params.iterations, callExpr: 'runConditions(iterations)' },
         { feature: 'control-flow:fixed', expected: 2016 * params.iterations, callExpr: 'runFixed(iterations)' },
         { feature: 'control-flow:batched', expected: (16 * params.iterations - 1) * 8 * params.iterations, callExpr: 'runBatched(iterations)' },
+        {
+          feature: 'control-flow:guard-pairs',
+          expected: (5 + 2 * 10) * params.iterations,
+          callExpr: "runGuardPairs(iterations, '', undefined) + 2 * runGuardPairs(iterations, 0, 'ok')",
+        },
       ])}
     `),
   ],

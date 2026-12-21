@@ -262,12 +262,13 @@ function isStringLiteralOrTypeof(node: HSBabelNode): boolean {
   return isStringLiteral(node) || isUnaryExpression(node, { operator: 'typeof' });
 }
 
-// Both narrowing and emission must recognize exactly the same literal tag.
-function stringTypeGuard(test: BinaryExpression) {
+// Narrowing, branch planning and emission must recognize exactly the same test.
+export function stringTypeGuard(test: Expression) {
+  if (test.type !== 'BinaryExpression' || (test.operator !== '===' && test.operator !== '!==')) return;
   const tag = isStringLiteral(test.left) ? test.left : test.right;
   const check = tag === test.left ? test.right : test.left;
   if (isStringLiteral(tag, { value: 'string' }) && isUnaryExpression(check, { operator: 'typeof' })) {
-    return { check, tag };
+    return { check, tag, whenString: test.operator === '===' };
   }
 }
 
@@ -276,10 +277,8 @@ function provesString(test: Expression, whenTrue: boolean, name: string): boolea
   if (test.type === 'LogicalExpression' && test.operator === (whenTrue ? '&&' : '||')) {
     return provesString(test.left, whenTrue, name) || provesString(test.right, whenTrue, name);
   }
-  if (test.type !== 'BinaryExpression' || test.operator !== (whenTrue ? '===' : '!==')) return false;
-
   const guard = stringTypeGuard(test);
-  return !!guard && isIdentifier(guard.check.argument, { name });
+  return guard?.whenString === whenTrue && isIdentifier(guard.check.argument, { name });
 }
 
 // With strictNullChecks off, a string type alone can't rule out undefined.
@@ -474,7 +473,7 @@ function handleCompatibleBinaryExpression(
     return createSourceNode(node, [
       openParen,
       createSourceNode(check, ['getInterface(', chunks(check.argument), ', "ifStringOps")']),
-      node.operator === '===' ? ' <> ' : ' = ',
+      guard.whenString ? ' <> ' : ' = ',
       createSourceNode(tag, ['invalid']),
       closeParen,
     ]);
