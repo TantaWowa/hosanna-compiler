@@ -1,4 +1,4 @@
-import { describe, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { HsTestFile } from '../../HsFile';
 import { transpileAndRunBrs } from '../../test-utils/test-utils';
 
@@ -104,6 +104,81 @@ describe('Math Call expressions', async () => {
                 ]);
               }
             `),
+        ]);
+      });
+
+      it('compares two numbers without a variadic array and evaluates operands once in order', async () => {
+        const pairs = [[-2.5, -7], [0, 0], [4.25, 4.25], [0.5, 3], [2147483648, 2147483647]];
+        const checks = pairs.flatMap(([a, b]) => [
+          `ht_testResult(Math.min(${a}, ${b}), ${Math.min(a, b)}, 'min ${a}, ${b}')`,
+          `ht_testResult(Math.max(${a}, ${b}), ${Math.max(a, b)}, 'max ${a}, ${b}')`,
+        ]);
+        const result = await transpileAndRunBrs([
+          new HsTestFile('source/main.ts', `// hs:no-module
+            function observe(log: number[], value: number): number {
+              log.push(value);
+              return value;
+            }
+            function _main() {
+              const log: number[] = [];
+              const value = Math.max(observe(log, 1), Math.min(observe(log, 3), observe(log, 2)));
+              const missing: number | undefined = undefined;
+              ht_return([
+                ${checks.join(',\n')},
+                ht_testResult(Math.min(Number.POSITIVE_INFINITY, -7), -7, 'positive infinity'),
+                ht_testResult(Math.max(Number.NEGATIVE_INFINITY, 3), 3, 'negative infinity'),
+                ht_testResult(value, 2, 'nested result'),
+                ht_testResult(log.join(','), '1,3,2', 'operand order'),
+                ht_testResult(Math.min(4, missing as number), undefined, 'missing right min'),
+                ht_testResult(Math.max(4, missing as number), undefined, 'missing right max')
+              ]);
+            }
+          `),
+        ]);
+        const code = result.files.find(f => f.path.endsWith('main.brs'))?.contents ?? '';
+        expect(code).toContain('hs_Math_max2(observe(log, 1), hs_Math_min2(observe(log, 3), observe(log, 2)))');
+        expect(code).not.toContain('hs_spread_array(');
+      });
+
+      it('keeps other arities, spreads, dynamic operands and hypot on their variadic paths', async () => {
+        const result = await transpileAndRunBrs([
+          new HsTestFile('source/main.ts', `// hs:no-module
+            function _main() {
+              const values = [-8, 5, 2];
+              const dynamicValue: any = 7;
+              ht_return([
+                ht_testResult(Math.min(), 2147483647, 'empty min'),
+                ht_testResult(Math.max(), -2147483647, 'empty max'),
+                ht_testResult(Math.min(6), 6, 'one'),
+                ht_testResult(Math.max(2, 8, 6), 8, 'many'),
+                ht_testResult(Math.max(...values, 3), 5, 'spread first'),
+                ht_testResult(Math.min(0, ...values), -8, 'spread last'),
+                ht_testResult(Math.min(dynamicValue, 2), 2, 'dynamic'),
+                ht_testResult(Math.hypot(3, 4), 5, 'hypot')
+              ]);
+            }
+          `),
+        ]);
+        const code = result.files.find(f => f.path.endsWith('main.brs'))?.contents ?? '';
+        expect(code).not.toMatch(/hs_Math_(min|max)2\(/);
+        expect(code).toContain('hs_Math_hypot(hs_spread_array([3, 4]))');
+      });
+
+      it('respects a local Math receiver', async () => {
+        await transpileAndRunBrs([
+          new HsTestFile('source/main.ts', `// hs:no-module
+            class LocalMath {
+              min(a: number, b: number) { return a + b; }
+              max(a: number, b: number) { return a - b; }
+            }
+            function _main() {
+              const Math = new LocalMath();
+              ht_return([
+                ht_testResult(Math.min(4, 3), 7, 'local min'),
+                ht_testResult(Math.max(4, 3), 1, 'local max')
+              ]);
+            }
+          `),
         ]);
       });
 

@@ -6682,6 +6682,18 @@ end function
 '++ Maths
 '+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
+function hs_Math_max2(a as dynamic, b as dynamic) as dynamic
+    if a = invalid or b = invalid then return invalid
+    if b > a then return b
+    return a
+end function
+
+function hs_Math_min2(a as dynamic, b as dynamic) as dynamic
+    if a = invalid or b = invalid then return invalid
+    if b < a then return b
+    return a
+end function
+
 function hs_Math_max(values as dynamic) as dynamic
     if values = invalid then return invalid
     if values.count() = 0 then return -2147483647 'infinity

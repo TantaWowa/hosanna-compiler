@@ -1158,14 +1158,19 @@ class MathCallExpressionHandler extends BaseCallExpressionHandler {
 
   override handleExpression(objectName: string, functionName: string, node: CallExpression & HSBabelNode, state: TranspileState): HsSourceNode | undefined {
     if (objectName === 'Math') {
-      // Define a mapping of Math functions to BrightScript equivalents if needed
+      const isMinMax = functionName === 'min' || functionName === 'max';
+      if (isMinMax && state.nodePath.scope.getBinding('Math')) {
+        return undefined;
+      }
 
-      // Check if the function exists in our map, otherwise return undefined
       const isVariadic = this.brsVariadicFunctionMap[functionName];
       const brsFunctionName = this.brsFunctionMap[functionName];
 
       if (brsFunctionName) {
         const args = brsFunctionName === 'Rnd' && node.arguments.length === 0 ? ['0'] : childChunks(node.arguments, ', ');
+        if (isMinMax && this.isNumericPair(node, state.file.typeChecker)) {
+          return createSourceNode(node, [`${brsFunctionName}2(`, ...args, ')']);
+        }
         return createSourceNode(node, [
           `${brsFunctionName}(`,
           isVariadic ? 'hs_spread_array([' : '',
@@ -1178,6 +1183,17 @@ class MathCallExpressionHandler extends BaseCallExpressionHandler {
       }
     }
     return undefined;
+  }
+
+  private isNumericPair(node: CallExpression & HSBabelNode, checker: ts.TypeChecker): boolean {
+    const call = node.tsNode;
+    if (!call || !ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression) ||
+        !ts.isIdentifier(call.expression.expression) || call.arguments.length !== 2 ||
+        !checker.getResolvedSignature(call)?.declaration?.getSourceFile().hasNoDefaultLib) {
+      return false;
+    }
+
+    return call.arguments.every(arg => !ts.isSpreadElement(arg) && isTsTypeNumberLikeType(getCachedType(checker, arg), checker));
   }
 }
 
