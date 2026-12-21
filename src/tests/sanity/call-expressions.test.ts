@@ -62,4 +62,49 @@ function _main(){
       `)
     ]);
   });
+
+  it('sanity: string lastIndexOf preserves delimiter, bound and receiver semantics', async () => {
+    const cases: [string, string][] = [
+      ['//', '/'], ['x/', '/'], ['x//', '/'], ['client1/tiles/banner.png', '/'],
+      ['école-écriture-étoile', 'é'], ['日本/日本/日本', '/'], ['a😀b', 'b'], ['😀x😀y', '😀'],
+      ['abababababa', 'aba'], ['abababababa-long-tail', 'aba'], ['abc', ''],
+    ];
+    for (const length of [0, 1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 63, 64, 65]) {
+      const suffix = 'x'.repeat(length);
+      cases.push([suffix, '/'], ['/' + suffix, '/'], ['a/b/c/d/e/' + suffix, '/'], ['////' + suffix, '/']);
+    }
+    const expected = cases.map(([text, needle]) => text.lastIndexOf(needle));
+
+    await transpileAndRunBrs([
+      new HsTestFile(
+        'source/main.ts',
+        `// hs:no-module
+function find(value: string | string[]) {
+  return value.lastIndexOf('/');
+}
+
+function _main() {
+  const pairs: string[][] = ${JSON.stringify(cases)};
+  const results: number[] = [];
+  for (const pair of pairs) {
+    results.push(pair[0].lastIndexOf(pair[1]));
+  }
+  const lastIndexOf = (value: number) => value + 1;
+  const text = '/x/y/';
+  ht_return([
+    ht_testResult(results, ${JSON.stringify(expected)}, 'last delimiter matches TS'),
+    ht_testResult(text.lastIndexOf('/', undefined), 4),
+    ht_testResult(text.lastIndexOf('/', 0), 0),
+    ht_testResult(text.lastIndexOf('/', -1), 0),
+    ht_testResult(text.lastIndexOf('/', 3.5), 2),
+    ht_testResult(text.lastIndexOf('/', 99), 4),
+    ht_testResult(find(text), 4),
+    ht_testResult(find(['/', 'x', '/', 'y']), 2),
+    ht_testResult(lastIndexOf(7), 8),
+  ]);
+}
+`
+      ),
+    ]);
+  });
 });
