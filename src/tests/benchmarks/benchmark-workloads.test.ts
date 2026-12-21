@@ -82,6 +82,9 @@ describe('benchmark workloads: registry, groups, and CLI filtering', () => {
     expect(filterWorkloads(CORE_WORKLOADS, ['string-guards:narrowed']).map(w => w.id)).toEqual([
       'string-guards',
     ]);
+    expect(filterWorkloads(CORE_WORKLOADS, ['control-flow:guard-pairs']).map(w => w.id)).toEqual([
+      'control-flow',
+    ]);
     expect(filterWorkloads(OPT_IN_WORKLOADS, ['async-await:try-finally']).map(w => w.id)).toEqual([
       'async-await',
     ]);
@@ -148,7 +151,7 @@ describe('benchmark workloads: end-to-end brs-engine verification', () => {
       expect(canaryResult.exitCode).toBe(0);
       const expectedCanaryFeatures = EXPECTED_CORE_IDS.flatMap(id => {
         if (id === 'string-guards') return [id, 'string-guards:narrowed'];
-        if (id === 'control-flow') return [id, 'control-flow:fixed', 'control-flow:batched'];
+        if (id === 'control-flow') return [id, 'control-flow:fixed', 'control-flow:batched', 'control-flow:guard-pairs'];
         if (id === 'finally-return') return [id, 'finally-return:local'];
         return [id];
       });
