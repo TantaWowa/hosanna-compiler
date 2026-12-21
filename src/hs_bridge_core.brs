@@ -593,12 +593,6 @@ function hs_array_toString(value)
     return hs_toString(value)
 end function
 
-function hs_toString(value, radix = invalid, isOptionalCall = false)
-    ' Initialize visited array and call internal helper
-    visited = []
-    return hs_toStringInternal(value, radix, isOptionalCall, visited, 0, "")
-end function
-
 function hs_numberToString(value as dynamic) as string
     ' matches Integer/roInt/roInteger/LongInteger/roLongInteger via substrings
     if instr(1, "roInteger roLongInteger", type(value)) > 0
@@ -607,17 +601,13 @@ function hs_numberToString(value as dynamic) as string
     return str(value).trim()
 end function
 
-' Internal helper function with cycle detection and depth limiting
-' visited: array of objects/arrays we've seen in this traversal
-' depth: current recursion depth
-' path: string describing the path to current value (for error messages)
-function hs_toStringInternal(value, radix, isOptionalCall, visited, depth, path)
-    ' Maximum depth to prevent stack overflow from deeply nested structures
-    maxDepth = 50
-
+' Only arrays start a traversal. Primitive formatting needs no cycle tracking.
+' Recursive calls carry the visited objects, nesting depth and diagnostic path.
+function hs_toString(value, radix = invalid, isOptionalCall = false, visited = invalid, depth = 0, path = "")
     valueType = type(value)
     jsType = m.__hs_typeMap[valueType]
 
+    if jsType = "string" then return value
     if jsType = "undefined"
         if isOptionalCall
             return invalid
@@ -656,7 +646,7 @@ function hs_toStringInternal(value, radix, isOptionalCall, visited, depth, path)
                 ' Top-level array: return comma-separated like JS
                 ' Each element uses toString() (objects return "[object Object]")
                 ' But we still need to track visited objects to prevent circular refs
-                visited.push(value)
+                visited = [value]
                 result = ""
                 index = 0
                 for each item in value
@@ -675,7 +665,7 @@ function hs_toStringInternal(value, radix, isOptionalCall, visited, depth, path)
                         itemStr = "[Circular]"
                     else
                         ' Call toString on each item (which will return "[object Object]" for objects)
-                        itemStr = hs_toStringInternal(item, invalid, false, visited, 1, "[" + str(index).trim() + "]")
+                        itemStr = hs_toString(item, invalid, false, visited, 1, "[" + str(index).trim() + "]")
                     end if
 
                     if result <> ""
@@ -757,7 +747,7 @@ function hs_toStringInternal(value, radix, isOptionalCall, visited, depth, path)
                     else
                         itemPath = "[" + indexStr + "]"
                     end if
-                    itemStr = hs_toStringInternal(item, invalid, false, visited, depth + 1, itemPath)
+                    itemStr = hs_toString(item, invalid, false, visited, depth + 1, itemPath)
                     result = result + itemStr + ", "
                     index = index + 1
                 end for
@@ -854,7 +844,7 @@ function hs_toStringInternal(value, radix, isOptionalCall, visited, depth, path)
                     else
                         keyPath = keyStr
                     end if
-                    itemStr = hs_toStringInternal(value[key], invalid, false, visited, depth + 1, keyPath)
+                    itemStr = hs_toString(value[key], invalid, false, visited, depth + 1, keyPath)
                     result = result + keyStr + " : " + itemStr + ", "
                 end for
                 if visited.count() > 0
@@ -867,8 +857,6 @@ function hs_toStringInternal(value, radix, isOptionalCall, visited, depth, path)
                 end if
             end if
         end if
-    else if jsType = "string"
-        return value
     end if
 
     ' unknown type fallback
