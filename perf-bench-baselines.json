@@ -1096,7 +1096,7 @@
       "arch": "arm64",
       "tolerancePercent": 25,
       "minDeltaMs": 2,
-      "updatedAt": "2026-12-21T15:24:45.406Z",
+      "updatedAt": "2026-12-21T16:41:03.672Z",
       "features": {
         "string-guards": {
           "usPerOp": 51.6667,
@@ -1137,6 +1137,42 @@
           "usPerOp": 20.3125,
           "medianMs": 65,
           "iterations": 3200
+        },
+        "arrays:spread-and-build": {
+          "workloadRevision": 2,
+          "usPerOp": 50,
+          "medianMs": 30,
+          "iterations": 600
+        },
+        "strings:last-index-of": {
+          "workloadRevision": 2,
+          "usPerOp": 103.3333,
+          "medianMs": 62,
+          "iterations": 600
+        },
+        "strings:spread-and-split": {
+          "workloadRevision": 2,
+          "usPerOp": 183.3333,
+          "medianMs": 110,
+          "iterations": 600
+        },
+        "objects:record-literals": {
+          "workloadRevision": 2,
+          "usPerOp": 16.6667,
+          "medianMs": 10,
+          "iterations": 600
+        },
+        "objects:spread-merge": {
+          "workloadRevision": 2,
+          "usPerOp": 31.6667,
+          "medianMs": 19,
+          "iterations": 600
+        },
+        "numeric:int-and-math": {
+          "workloadRevision": 2,
+          "usPerOp": 106.25,
+          "medianMs": 51,
+          "iterations": 480
         }
       }
     }

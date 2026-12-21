@@ -6,6 +6,7 @@ import {
   DEFAULT_BENCHMARK_TOLERANCE_PERCENT,
   DEFAULT_MIN_DELTA_MS,
   findBenchmarkBaseline,
+  findStoredFeatureBaseline,
   getCurrentMachineProfile,
   loadBenchmarkBaselines,
   saveBenchmarkBaselines,
@@ -152,7 +153,7 @@ export async function runBenchmarks(
       }
       if (measurements.length > 0) workloadCompileMs.set(workload.id, measurements[0].compileMs);
       workloadResults.set(workload.id, measurements.map((measurement, index) =>
-        compareFeatureToBaseline(measurement, base ? base[index] : machineBaseline?.features[measurement.feature], {
+        compareFeatureToBaseline(measurement, base ? base[index] : findStoredFeatureBaseline(machineBaseline, measurement.feature), {
           defaultTolerancePercent: defaultTolerance, defaultMinDeltaMs, attempts,
         }),
       ));

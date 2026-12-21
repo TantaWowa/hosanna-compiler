@@ -229,6 +229,28 @@ describe('sanity: benchmark runner: canary retries, auto in-depth escalation, an
 
   const workloads = [makeFakeWorkload('feature-a'), makeFakeWorkload('feature-b')];
 
+  it('does not count dropped loop bookkeeping as a compiler improvement', async () => {
+    const feature = 'numeric:int-and-math';
+    const previous = makeMeasurement({ feature, samplesMs: [100] });
+    const measure = async () => [makeMeasurement({ feature, samplesMs: [50] })];
+    const options = { workloads: [makeFakeWorkload(feature)], executeWorkloadFn: measure };
+    const old = await runBenchmarks({
+      ...options,
+      machineBaseline: { ...baseline, features: { [feature]: previous } },
+    });
+    expect(old.effectiveReport.features[0].status).toBe('warn_no_baseline');
+
+    const fresh = await runBenchmarks({
+      ...options,
+      machineBaseline: buildBenchmarkBaselineEntry(TEST_PROFILE, [previous]),
+    });
+    expect(fresh.effectiveReport.features[0].status).toBe('improved');
+
+    // The paired runner gives both compilers the same current workload.
+    const paired = await runBenchmarks({ ...options, executeBaselineFn: async () => [previous] });
+    expect(paired.effectiveReport.features[0].status).toBe('improved');
+  });
+
   it('pairs identical workloads against the base compiler and deepens only persistent regressions', async () => {
     const calls: string[] = [];
     const measure = (side: string) => async (w: BenchmarkWorkload, params: WorkloadRunParams) => {

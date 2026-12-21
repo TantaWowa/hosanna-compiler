@@ -5,6 +5,8 @@ interface MeasureSpec {
   feature: string;
   expected: number;
   callExpr: string;
+  /** Run once before the first warmup, only when this case is selected. */
+  setup?: string;
 }
 
 function renderMainEntries(params: WorkloadRunParams, primary: MeasureSpec, subCases: MeasureSpec[]): string {
@@ -14,7 +16,7 @@ function renderMainEntries(params: WorkloadRunParams, primary: MeasureSpec, subC
 function renderEntries(params: WorkloadRunParams, specs: MeasureSpec[]): string {
   const lines = specs.map(
     (spec, idx) => `
-        const entry_${idx} = ht_benchMeasure(
+        ${spec.setup ? spec.setup + '\n        ' : ''}const entry_${idx} = ht_benchMeasure(
           '${spec.feature}',
           iterations,
           ${params.warmupRuns},
@@ -827,12 +829,18 @@ export const arraysWorkload: BenchmarkWorkload = {
         const left = [1, 4, 9];
         const right = [16, 25];
         let total = 0;
+        let middle = 0;
+        let last = 1;
         for (let i = 0; i < n; i++) {
-          const built = [...left, i % 7, ...right];
-          built.push((i % 5) + 1);
-          total = (total + built[0] + built[3] + built[built.length - 1] + built.length) % 1000003;
+          const built = [...left, middle, ...right];
+          built.push(last);
+          total += built[0] + built[3] + built[built.length - 1] + built.length;
+          middle++;
+          if (middle === 7) middle = 0;
+          last++;
+          if (last === 6) last = 1;
         }
-        return total;
+        return total % 1000003;
       }
 
       function runArraysDynamicLength(n: number): number {
@@ -975,9 +983,9 @@ export const stringsWorkload: BenchmarkWorkload = {
           const p2 = s1.lastIndexOf('ab', 10);
           const p3 = s2.lastIndexOf('one');
           const miss = s2.lastIndexOf('missing');
-          total = (total + p1 + p2 + p3 + (miss + 2)) % 1000003;
+          total += p1 + p2 + p3 + (miss + 2);
         }
-        return total;
+        return total % 1000003;
       }
 
       function runStringsSpreadSplit(n: number): number {
@@ -988,9 +996,9 @@ export const stringsWorkload: BenchmarkWorkload = {
           const tokens = csv.split(',');
           const all = [...tokens, ...extra];
           const joined = all.join('-');
-          total = (total + all.length + joined.length) % 1000003;
+          total += all.length + joined.length;
         }
-        return total;
+        return total % 1000003;
       }
       ${renderMainEntries(
         params,
@@ -1120,31 +1128,38 @@ export const objectsWorkload: BenchmarkWorkload = {
       function runObjectsRecord(n: number): number {
         const keys = ['k0', 'k1', 'k2', 'k3'];
         let total = 0;
+        let v = 0;
+        let keyIndex = 0;
         for (let i = 0; i < n; i++) {
-          const v = i % 23;
           const rec: Record<string, number> = {
             k0: v + 1,
             k1: v + 2,
             k2: v + 4,
             k3: v + 8,
           };
-          const picked = rec[keys[i % 4]];
+          const picked = rec[keys[keyIndex]];
           rec['k1'] = picked + 1;
-          total = (total + picked + rec['k1']) % 1000003;
+          total += picked + rec['k1'];
+          v++;
+          if (v === 23) v = 0;
+          keyIndex++;
+          if (keyIndex === 4) keyIndex = 0;
         }
-        return total;
+        return total % 1000003;
       }
 
       function runObjectsSpread(n: number): number {
         const defaults = { a: 1, b: 2, c: 3, d: 4 };
         let total = 0;
+        let bucket = 0;
         for (let i = 0; i < n; i++) {
-          const bucket = i % 19;
           const patch = { b: bucket + 2, d: bucket + 5 };
           const combined = { ...defaults, ...patch, e: bucket + 9 };
-          total = (total + combined.a + combined.b + combined.c + combined.d + combined.e) % 1000003;
+          total += combined.a + combined.b + combined.c + combined.d + combined.e;
+          bucket++;
+          if (bucket === 19) bucket = 0;
         }
-        return total;
+        return total % 1000003;
       }
 
       function runObjectsPropertyAccess(n: number): number {
@@ -1620,17 +1635,32 @@ export const numericWorkload: BenchmarkWorkload = {
         return total;
       }
 
-      function runNumericIntMath(n: number): number {
-        let total = 0;
+      // The product remainder contributes to the checksum independently of the math under test.
+      function numericChecksumSeed(n: number): number {
+        let seed = 0;
         for (let i = 0; i < n; i++) {
           const a = (i % 53) + 1;
           const b = (i % 19) + 1;
+          seed += (a * b) % 97;
+        }
+        return seed;
+      }
+
+      function runNumericIntMath(n: number, seed: number): number {
+        let total = seed;
+        let a = 1;
+        let b = 1;
+        for (let i = 0; i < n; i++) {
           const q = Math.floor((a * 7 + b) / 3);
           const d = Math.abs(a - b * 2);
           const clamped = Math.min(Math.max(q + d, 5), 250);
-          total = (total + clamped + ((a * b) % 97)) % 1000003;
+          total += clamped;
+          a++;
+          if (a === 54) a = 1;
+          b++;
+          if (b === 20) b = 1;
         }
-        return total;
+        return total % 1000003;
       }
 
       function runNumericFloatInc(n: number): number {
@@ -1670,7 +1700,12 @@ export const numericWorkload: BenchmarkWorkload = {
         params,
         { feature: 'numeric', expected: expectedNumericPrimary(n), callExpr: 'runNumericPrimary(iterations)' },
         [
-          { feature: 'numeric:int-and-math', expected: expectedNumericIntMath(n), callExpr: 'runNumericIntMath(iterations)' },
+          {
+            feature: 'numeric:int-and-math',
+            expected: expectedNumericIntMath(n),
+            setup: 'const seed = numericChecksumSeed(iterations);',
+            callExpr: 'runNumericIntMath(iterations, seed)',
+          },
           { feature: 'numeric:float-and-inc', expected: expectedNumericFloatInc(n), callExpr: 'runNumericFloatInc(iterations)' },
           { feature: 'numeric:epoch-arithmetic', expected: expectedNumericEpoch(n), callExpr: 'runNumericEpoch(iterations)' },
         ],

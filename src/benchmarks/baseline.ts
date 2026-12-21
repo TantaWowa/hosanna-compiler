@@ -15,6 +15,25 @@ export const DEFAULT_BENCHMARK_BASELINES_FILENAME = 'perf-bench-baselines.json';
 export const DEFAULT_BENCHMARK_TOLERANCE_PERCENT = 25;
 export const DEFAULT_MIN_DELTA_MS = 2;
 
+// These loops used to time remainder-heavy bookkeeping. Keep the original
+// measurements readable without counting the harness change as a compiler gain.
+const WORKLOAD_REVISIONS = new Map([
+  ['numeric:int-and-math', 2],
+  ['arrays:spread-and-build', 2],
+  ['strings:last-index-of', 2],
+  ['strings:spread-and-split', 2],
+  ['objects:record-literals', 2],
+  ['objects:spread-merge', 2],
+]);
+
+export function findStoredFeatureBaseline(
+  machine: BenchmarkMachineBaseline | undefined,
+  feature: string,
+): FeatureBaseline | undefined {
+  const baseline = machine?.features[feature];
+  return baseline?.workloadRevision === WORKLOAD_REVISIONS.get(feature) ? baseline : undefined;
+}
+
 export function getBenchmarkBaselineFilePath(customPath?: string): string {
   if (customPath) {
     return path.resolve(customPath);
@@ -111,6 +130,7 @@ export function buildBenchmarkBaselineEntry(
   for (const m of measurements) {
     const existing = features[m.feature];
     features[m.feature] = {
+      workloadRevision: WORKLOAD_REVISIONS.get(m.feature),
       usPerOp: roundNumber(m.usPerOp, 4),
       medianMs: roundNumber(m.medianMs, 3),
       iterations: m.iterations,

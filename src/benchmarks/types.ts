@@ -64,6 +64,8 @@ export interface FeatureMeasurement {
 }
 
 export interface FeatureBaseline {
+  /** Absent for the original workload. Only compare stored results from the same loop. */
+  workloadRevision?: number;
   usPerOp: number;
   medianMs: number;
   iterations: number;
