@@ -4725,6 +4725,31 @@ function hs_create_record(pairs = invalid as dynamic) as object
     return result
 end function
 
+' Five to eight static string keys. Omitted pairs have invalid keys, but a provided value can be invalid.
+function hs_create_medium_record(k1, v1, k2, v2, k3, v3, k4, v4, k5, v5, k6 = invalid, v6 = invalid, k7 = invalid, v7 = invalid, k8 = invalid, v8 = invalid) as object
+    result = {}
+    result.SetModeCaseSensitive()
+    result[k1] = v1
+    result[k2] = v2
+    result[k3] = v3
+    result[k4] = v4
+    result[k5] = v5
+    if k6 <> invalid then result[k6] = v6
+    if k7 <> invalid then result[k7] = v7
+    if k8 <> invalid then result[k8] = v8
+    return result
+end function
+
+' More than eight compile-time string keys, still case-sensitive.
+function hs_create_static_record(pairs as object) as object
+    result = {}
+    result.SetModeCaseSensitive()
+    for i = 0 to pairs.count() - 1 step 2
+        result[pairs[i]] = pairs[i + 1]
+    end for
+    return result
+end function
+
 ' Static keys arrive as strings. Only an omitted key can be invalid.
 function hs_create_small_record(k1, v1, k2 = invalid, v2 = invalid, k3 = invalid, v3 = invalid, k4 = invalid, v4 = invalid) as object
     result = {}
