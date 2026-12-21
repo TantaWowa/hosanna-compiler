@@ -6502,26 +6502,54 @@ function hs_Set(values = [], comparisonType = "simple")
     return instance
 end function
 
+' Only keys without a framework identity need a reference scan. A miss returns
+' the empty string so reads never allocate an ID or retain the lookup object.
+function hs_mapReferenceKey(map as object, key as object) as string
+    if map.references <> invalid
+        for each k in map.references
+            if m.__hs_roUtils.IsSameObject(key, map.references[k]) then return k
+        end for
+    end if
+    return ""
+end function
+
 function hs_Map(values = [])
     instance = {
         constructorName: "hs_Map",
-        data: {},
+        data: hs_create_record(),
         size: 0,
-        keyIndex: {}, ' normalizedKey -> original key
+        keyIndex: hs_create_record(), ' normalizedKey -> original key
         orderedKeys: [], ' normalized keys in insertion order
         normalizeKey: function(key as dynamic) as string
-            if getInterface(key, "ifAssociativeArray") <> invalid
-                if key._hid <> invalid
-                    return "__IHID__:" + hs_toString(key._hid)
-                end if
-                if key.__oid <> invalid
-                    return "__OID__:" + hs_toString(key.__oid)
-                end if
-                if key.id <> invalid
-                    return "__ID__:" + hs_toString(key.id)
-                end if
+            ' Prefix all keys so strings cannot shadow AA methods or collide with other types.
+            t = type(key)
+            if t = "String" or t = "roString" then return "s:" + key
+            if instr(1, "roInteger roLongInteger", t) > 0 then return "n:" + key.toStr()
+            if t <> "roAssociativeArray" and instr(1, "roFloat roDouble roIntrinsicDouble", t) > 0
+                ' Keep integral floats equal to integers without rounding nearby doubles together.
+                if key = 0 then return "n:0"
+                return "n:" + key.toStr("%.17g")
             end if
-            return hs_toString(key)
+            if t = "roAssociativeArray" or getInterface(key, "ifAssociativeArray") <> invalid
+                if key._hid <> invalid
+                    prefix = "h:"
+                    id = key._hid
+                else if key.__oid <> invalid
+                    prefix = "o:"
+                    id = key.__oid
+                else if key.id <> invalid
+                    prefix = "i:"
+                    id = key.id
+                else
+                    return hs_mapReferenceKey(m, key)
+                end if
+                idType = type(id)
+                if idType = "String" or idType = "roString" then return prefix + id
+                if instr(1, "roInteger roLongInteger", idType) > 0 then return prefix + id.toStr()
+                return prefix + hs_toString(id)
+            end if
+            if t = "roArray" then return hs_mapReferenceKey(m, key)
+            return "v:" + hs_toString(key)
         end function,
 
         ' Initialize the map with initial key-value pairs (optional)
@@ -6539,8 +6567,14 @@ function hs_Map(values = [])
         ' Set a key-value pair in the map
         set: function(key as dynamic, value as dynamic) as void
             k = m.normalizeKey(key)
+            if k = ""
+                k = "r:" + hs_getNextId()
+                if m.references = invalid then m.references = {}
+                m.references[k] = key
+            end if
             if not m.data.doesExist(k)
                 m.size = m.size + 1
+                if k = "n:0" then key = 0 ' Iteration exposes +0 even when the first key was -0.
                 m.keyIndex[k] = key
                 m.orderedKeys.push(k)
             end if
@@ -6549,12 +6583,7 @@ function hs_Map(values = [])
 
         ' Get the value for a given key
         get: function(key as dynamic) as dynamic
-            k = m.normalizeKey(key)
-            if m.data.doesExist(k)
-                return m.data[k]
-            else
-                return invalid ' Return invalid if key not found
-            end if
+            return m.data[m.normalizeKey(key)]
         end function,
 
         ' Check if the map contains a given key
@@ -6569,6 +6598,7 @@ function hs_Map(values = [])
             if m.data.doesExist(k)
                 m.data.delete(k)
                 m.keyIndex.delete(k)
+                if m.references <> invalid then m.references.delete(k)
                 for i = 0 to m.orderedKeys.count() - 1
                     if m.orderedKeys[i] = k
                         m.orderedKeys.delete(i)
@@ -6636,6 +6666,7 @@ function hs_Map(values = [])
         clear: function()
             m.data.clear()
             m.keyIndex.clear()
+            m.references = invalid
             m.orderedKeys = []
             m.size = 0
         end function,
