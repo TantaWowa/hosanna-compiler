@@ -1,5 +1,6 @@
 import os from 'os';
 import path from 'path';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { HsTestFile } from '../../HsFile';
 import {
@@ -10,6 +11,7 @@ import {
   executeWorkload,
   filterWorkloads,
   findBenchmarkBaseline,
+  findStoredFeatureBaseline,
   getWorkloadsByGroup,
   loadBenchmarkBaselines,
   parseBenchmarkCliArgs,
@@ -95,6 +97,31 @@ describe('benchmark workloads: registry, groups, and CLI filtering', () => {
         featureFilter: ['async-await'],
       }),
     ).rejects.toThrow(/matched optional workload; pass --group opt-in or --group all/);
+  });
+
+  it.each([
+    ['numeric:int-and-math', 'runNumericIntMath'],
+    ['arrays:spread-and-build', 'runArraysSpread'],
+    ['strings:last-index-of', 'runStringsLastIndexOf'],
+    ['strings:spread-and-split', 'runStringsSpreadSplit'],
+    ['objects:record-literals', 'runObjectsRecord'],
+    ['objects:spread-merge', 'runObjectsSpread'],
+  ])('sanity: measures %s with a matching baseline and no remainder in %s', (feature, name) => {
+    const workload = CORE_WORKLOADS.find(w => w.features?.includes(feature))!;
+    const [file] = workload.createFiles({
+      mode: 'in-depth',
+      iterations: workload.inDepthIterations,
+      warmupRuns: 1,
+      sampleRuns: 2,
+    });
+    const source = ts.createSourceFile(file.path, file.contents, ts.ScriptTarget.Latest);
+    const run = source.statements.filter(ts.isFunctionDeclaration).find(fn => fn.name?.text === name);
+    const loop = run?.body?.statements.find(ts.isForStatement);
+    expect(loop).toBeDefined();
+    expect(loop!.getText(source)).not.toContain('%');
+
+    const { baselines } = loadBenchmarkBaselines();
+    expect(baselines.some(b => !b.gitRef && findStoredFeatureBaseline(b, feature))).toBe(true);
   });
 
   it('rejects workloads whose BrightScript execution produces a wrong checksum', async () => {

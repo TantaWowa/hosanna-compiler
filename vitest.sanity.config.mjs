@@ -5,6 +5,7 @@ export default defineConfig({
   test: {
     include: [
       'src/tests/benchmarks/benchmark-runner.test.ts',
+      'src/tests/benchmarks/benchmark-workloads.test.ts',
       'src/tests/comments/comments.test.ts',
       'src/tests/functions/functions.test.ts',
       'src/tests/loops/for-of.test.ts',
