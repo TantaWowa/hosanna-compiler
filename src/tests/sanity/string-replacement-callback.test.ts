@@ -66,6 +66,7 @@ describe('sanity: string replacement callbacks', () => {
           const calls: unknown[][] = [];
           const result = 'a1 b22 c3'.replace(/([a-z])(\d+)/g, (match, letter, digits, offset, input) => {
             calls.push([match, letter, digits, offset, input]);
+            // hs:disable-next-line HS-1163
             return letter.toUpperCase();
           });
           ht_return([

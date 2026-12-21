@@ -43,6 +43,10 @@ export function computeBuildHash(config: FinalizedHsConfig, transpilerIdentity?:
 
   // Hash config options that affect output
   const configHash = JSON.stringify({
+    // A successful build under an override must not bypass a restored error.
+    diagnosticSeverityOverrides: config.diagnosticSeverityOverrides,
+    diagnosticFilters: config.diagnosticFilters,
+    diagnosticExcludePaths: config.diagnosticExcludePaths,
     transpileOptions: config.transpileOptions,
     sourceGenerationOptions: config.sourceGenerationOptions,
     buildFlags: config.buildFlags,

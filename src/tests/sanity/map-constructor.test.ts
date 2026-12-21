@@ -38,6 +38,7 @@ describe('Map constructor', () => {
           const pairs: any = [[7, "seven"], [false, "false"], [key, undefined],
             [objectKey, "object"], [itemKey, "item"]];
           const map = new Map(pairs);
+          // hs:disable-next-line HS-1163
           const copy = new Map((map as any).items());
           ht_return([
             ht_testResult(new Map().size, 0),

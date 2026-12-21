@@ -69,7 +69,11 @@ export class HsFile implements ICodeModule {
           const codes = codeMatch ? codeMatch[1].split(',').map(c => c.trim().toLowerCase()) : ['*'];
           const nextLine = line + 1;
           this.suppressedDiagnostics[nextLine] = this.suppressedDiagnostics[nextLine] || new Set();
-          codes.forEach(code => this.suppressedDiagnostics[nextLine].add(code === '*' ? '*' : code));
+          for (const token of codes) {
+            this.suppressedDiagnostics[nextLine].add(token);
+            // Accept the same mapped ESLint rule names as hs:disable.
+            resolveToHsCodes(token).forEach(code => this.suppressedDiagnostics[nextLine].add(code));
+          }
         } else if (commentText.match(/hs:\s*disable/)) {
           const codeMatch = commentText.match(/hs:\s*disable\s*(.+)/);
           const tokens = codeMatch ? codeMatch[1].split(',').map(c => c.trim()) : ['*'];

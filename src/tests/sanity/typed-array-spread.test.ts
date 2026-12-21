@@ -109,6 +109,7 @@ function _main() {
 
   it('sanity: keeps generic iteration for strings, Sets, unions and any, including unexpected runtime values', async () => {
     const code = await run(`
+// hs:disable-next-line HS-1163
 function dynamicCopy(input: any) { return [...input]; }
 function mixedCopy(input: string[] | string) { return [...input, ...new Set(['x', 'x', 'y'])]; }
 function typedCopy(input: readonly string[]) { return [...input]; }

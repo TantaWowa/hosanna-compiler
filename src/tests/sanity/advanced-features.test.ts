@@ -27,7 +27,7 @@ function _main(){
   const lastIndex = arr.lastIndexOf(3); // Should be 2
 
   // Scenario 5: Safe chaining patterns
-  const safeObj = { a: null };
+  const safeObj: { a?: { b?: { c: string } } } = { a: undefined };
   const safeResult = safeObj.a?.b?.c ?? "default"; // Should be "default"
 
   ht_return([

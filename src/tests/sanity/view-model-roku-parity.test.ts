@@ -254,7 +254,7 @@ it('sanity: lowers array methods on readonly arrays, tuples, nullable arrays, an
       export function collectKinds(feed?: Feed | null): string[] {
         const out: string[] = [];
         if (Array.isArray(feed?.sections)) {
-          feed.sections.forEach(section => {
+          feed.sections.forEach((section: { kind: string }) => {
             out.push(section.kind);
           });
         }

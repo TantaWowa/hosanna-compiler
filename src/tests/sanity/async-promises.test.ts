@@ -207,7 +207,7 @@ function _main(){
   });
 
   // Scenario 2: Exception in executor
-  const executorContainer = { error: null, executed: false };
+  const executorContainer = { error: undefined as Error | undefined, executed: false };
 
   const throwingPromise = new HsPromise<number>((resolve, reject) => {
     throw "Executor error";

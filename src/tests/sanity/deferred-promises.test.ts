@@ -150,10 +150,12 @@ describe('deferred promises', () => {
       pending.resolve(9);
       const before = events.join(',');
       Promise.reject('failure').catch(reason => {
+        // hs:disable-next-line HS-1163
         events.push('caught:' + reason);
         return 12;
       }).then(value => { events.push('recovered:' + value); });
       Promise.resolve().then(() => { throw new Error('thrown'); })
+        // hs:disable-next-line HS-1163
         .catch(error => { events.push('caught:' + error.message); });
       HsPromise.resolve('kept').finally(() => { events.push('finally'); })
         .then(value => { events.push(value); });
@@ -172,7 +174,7 @@ describe('deferred promises', () => {
       const adopted = HsPromise.resolve().then(() => pending);
       adopted.then(value => { events.push('adopted:' + value); });
       const root = new HsPromise<any>();
-      root.catch(error => { events.push(error.message); });
+      root.catch((error: Error) => { events.push(error.message); });
       root.resolve(root);
       Promise.resolve(5).then(value => { events.push('healthy:' + value); });
       ht_asyncDrain();
@@ -250,6 +252,8 @@ describe('deferred promises', () => {
       const pending = new HsPromise<number>();
       const resolve = pending.resolve.bind(pending);
       resolve(7);
+      // Inspect private fields on the generated Roku promise shells.
+      // hs:disable HS-1163
       const first = (pending as any).__hsClosureInstance === undefined;
       resolve(9);
       const repeated = (pending as any).__hsClosureInstance === undefined;
@@ -263,6 +267,7 @@ describe('deferred promises', () => {
       const rejectFirst = rejected.reject.bind(rejected);
       rejectFirst('error');
       const rejectedReleased = (rejected as any).__hsClosureInstance === undefined;
+      // hs:enable HS-1163
       ht_asyncDrain();
       ht_return([
         ht_testResult(first, true, 'fulfilled promise releases bound resolver'),

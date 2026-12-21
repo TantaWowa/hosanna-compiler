@@ -631,6 +631,7 @@ export const callsWorkload: BenchmarkWorkload = {
       }
 
       function callDynamicReceiver(receiver: any, a: number, b: number): number {
+        // hs:disable-next-line HS-1163
         return receiver.compute(a, b);
       }
 
@@ -782,6 +783,7 @@ export const arraysWorkload: BenchmarkWorkload = {
         `
       // hs:no-module
       function readDynamicLen(value: any): number {
+        // hs:disable-next-line HS-1163
         return value.length;
       }
 

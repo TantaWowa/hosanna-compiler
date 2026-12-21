@@ -43,6 +43,7 @@ export function annotated(value: ${inputType}): string | number {
   return -1;
 }
 export function unguarded(value: any): number {
+  // hs:disable-next-line HS-1163
   return value.length;
 }
       `),

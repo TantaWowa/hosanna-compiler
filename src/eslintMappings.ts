@@ -7,6 +7,7 @@ import { toEslintToHsMapping } from '@tantawowa/hosanna-supported-apis';
  */
 const ESLINT_RULE_TO_HS_FALLBACK: Record<string, string | string[]> = {
   'no-any-unknown-equality-unsafe': 'HS-1118',
+  'no-unsafe-any-operation': 'HS-1163',
   'no-unsigned-right-shift': 'HS-1119',
   'no-member-assignment-on-callable-reference': 'HS-1121',
   'no-for-in-over-scenegraph-node': 'HS-1122',

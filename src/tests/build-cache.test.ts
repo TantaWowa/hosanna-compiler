@@ -100,6 +100,13 @@ describe('build-cache', () => {
       expect(hash1).not.toBe(hash2);
     });
 
+    it('invalidates a successful build when an error override or filter changes', () => {
+      const baseline = computeBuildHash(testConfig);
+      expect(computeBuildHash({ ...testConfig, diagnosticSeverityOverrides: { 'HS-1163': 'warn' } })).not.toBe(baseline);
+      expect(computeBuildHash({ ...testConfig, diagnosticFilters: ['HS-1163'] })).not.toBe(baseline);
+      expect(computeBuildHash({ ...testConfig, diagnosticExcludePaths: ['src/generated/**'] })).not.toBe(baseline);
+    });
+
     it('should return different hash when config changes', () => {
       const hash1 = computeBuildHash(testConfig);
 
