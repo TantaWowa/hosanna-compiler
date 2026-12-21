@@ -991,7 +991,7 @@ function hasKeyCaseWriteOptOut(
   return false;
 }
 
-function isPlainDataObjectType(type: ts.Type, checker: ts.TypeChecker): boolean {
+export function isPlainDataObjectType(type: ts.Type, checker: ts.TypeChecker): boolean {
   if (!type) return false;
   if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return false;
   // Generic type parameters (e.g. `function f<T extends IRowItem>(item: T)`) carry

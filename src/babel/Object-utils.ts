@@ -144,10 +144,15 @@ export function shouldUseCaseSensitiveObject(node: ObjectExpression, state: Tran
 export function renderObjectPropertyKeyAndValueChunks(
   prop: ObjectProperty,
   objectExpressionTsNode: any,
-  state: TranspileState
+  state: TranspileState,
+  mode: 'record' | 'plain' = 'record'
 ): { keyChunks: any[]; valueChunks: any[] } {
-  const keyText = getStaticObjectPropertyKeyName(prop);
-  const renderMode = getValueRenderModeForObjectKey(prop as any, keyText, state);
+  // Match handleObjectProperty when replacing an ordinary AA in a spread.
+  // Only identifier keys have a contextual type, and shorthand values stay as-is.
+  const keyText = mode === 'plain' && !isIdentifier(prop.key) ? undefined : getStaticObjectPropertyKeyName(prop);
+  const renderMode = mode === 'plain' && prop.shorthand
+    ? LogicalExpressionNodeType.AsIs
+    : getValueRenderModeForObjectKey(prop as any, keyText, state);
   const valueChunks = getBooleanRenderedChunks(prop.value as any, renderMode);
   const propType = keyText ? getObjectExpressionPropertyType(objectExpressionTsNode, keyText, state) : undefined;
   const wrapLong = isTypeRoLongInteger(propType, state);

@@ -1,4 +1,4 @@
-import { SpreadElement, ObjectExpression, ArrayExpression, isArrayExpression, isCallExpression, isObjectExpression } from '@babel/types';
+import { SpreadElement, ObjectExpression, ObjectProperty, ArrayExpression, isArrayExpression, isCallExpression, isObjectExpression } from '@babel/types';
 import { TranspilerOpCodes, TranspileState } from './TranspileState.js';
 import { chunks, createSourceNode, childChunks, HsIndent, HsOutdent, joinSourceNodes, getInvokedFunctionNode } from './BabelUtils.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
@@ -6,6 +6,9 @@ import { addTranspileDiagnostic } from '../diagnosticUtils.js';
 import { HsSourceNode } from './HsSourceNode.js';
 import { isAsyncAwaitEnabled } from './AsyncFunction-utils.js';
 import { renderObjectPropertyKeyAndValueChunks, shouldUseCaseSensitiveObject } from './Object-utils.js';
+import { isPlainDataObjectType } from './MemberExpression-utils.js';
+import { getCachedType, isSceneGraphNodeType } from '../TypeUtils.js';
+import { HSBabelNode } from '../interfaces.js';
 import * as ts from 'typescript';
 
 /** Render an already-composed chunk (string | HsSourceNode | array) to plain text. */
@@ -211,8 +214,44 @@ export function onSpreadArrayExit(node: ArrayExpression, state: TranspileState) 
 }
 
 
+function isPlainSpread(prop: ObjectExpression['properties'][number], state: TranspileState): prop is SpreadElement {
+  if (prop.type !== 'SpreadElement') return false;
+  const source = prop.argument as HSBabelNode;
+  const checker = state.file.typeChecker;
+  const type = source.tsNode && getCachedType(checker, source.tsNode);
+  if (!type || !(type.flags & ts.TypeFlags.Object)) return false;
+  return isPlainDataObjectType(type, checker) && !isSceneGraphNodeType(state, source);
+}
+
+function renderNamedOverrides(node: ObjectExpression, state: TranspileState) {
+  const [base, second] = node.properties;
+  const patch = second?.type === 'SpreadElement' ? second : undefined;
+  const props = node.properties.slice(patch ? 2 : 1);
+  if (props.length < 1 || props.length > 2 ||
+    !props.every((prop): prop is ObjectProperty => prop.type === 'ObjectProperty' && !prop.computed &&
+      (prop.key.type === 'Identifier' || prop.key.type === 'StringLiteral'))) {
+    return;
+  }
+  if (!isPlainSpread(base, state) || (patch && !isPlainSpread(patch, state))) return;
+
+  // Snapshot each source before the next expression can mutate it.
+  let copy = createSourceNode(base, ['hs_copy_spread_object(', chunks(base.argument), ')']);
+  if (patch) {
+    copy = createSourceNode(patch, ['hs_shallow_merge(', copy, ', ', chunks(patch.argument), ')']);
+  }
+  const args = props.map(prop => {
+    const { keyChunks, valueChunks } = renderObjectPropertyKeyAndValueChunks(prop, (node as HSBabelNode).tsNode, state, 'plain');
+    return createSourceNode(prop, [...keyChunks, ', ', ...valueChunks]);
+  });
+  return createSourceNode(node, ['hs_override_object(', copy, ', ', ...joinSourceNodes(args), ')']);
+}
+
 export function handleObjectSpread(node: ObjectExpression, state: TranspileState) {
   const caseSensitive = shouldUseCaseSensitiveObject(node, state);
+  if (!caseSensitive) {
+    const overrides = renderNamedOverrides(node, state);
+    if (overrides) return overrides;
+  }
   const objectExpressionTsNode = (node as any)?.tsNode;
   const mergeChunks = [];
 
