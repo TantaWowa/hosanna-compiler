@@ -5746,6 +5746,19 @@ function hs_lastIndexOf(target as dynamic, search = invalid as dynamic, fromInde
     return -1
 end function
 
+' Array.includes(value) for typed primitives. Indexed reads include sparse slots.
+function hs_primitive_includes(array as dynamic, value as dynamic) as dynamic
+    if type(array) <> "roArray" then return hs_array_includes(array, value)
+    kinds = m.__hs_primitiveTypes
+    kind = kinds[type(value)]
+    if kind = invalid then return hs_array_includes(array, value)
+    for i = 0 to array.count() - 1
+        item = array[i]
+        if kinds[type(item)] = kind and item = value then return true
+    end for
+    return false
+end function
+
 ' Mimics JavaScript's Array.includes()
 function hs_array_includes(array as dynamic, value as dynamic, start = 0 as dynamic) as dynamic
     if array = invalid then return invalid

@@ -199,7 +199,7 @@ function getStrictPrimitiveKind(
   return undefined;
 }
 
-function isPrimitiveOrNullishOnlyType(
+export function isPrimitiveOrNullishOnlyType(
   type: ts.Type,
   typeChecker: ts.TypeChecker,
   visited: Set<ts.Type> = new Set()
