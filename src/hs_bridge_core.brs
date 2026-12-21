@@ -56,6 +56,8 @@ function hs_core_init()
     hs_closure_pool_init()
 
     hs_createTypeMap()
+    ' brs-engine returns "" for boxed strings even when Roku joins them correctly.
+    m.__hs_joinsBoxedStrings = ([box("x")].join("") = "x")
     hs_createHosannaFieldMaps()
     m.__hs_nodeFieldObservers = {}
     m.__hs_nodeFieldPortObservers = {}
@@ -5713,8 +5715,33 @@ end function
 ' Mimics JavaScript's Array.join()
 function hs_array_join(array as dynamic, separator = "," as string) as dynamic
     if array = invalid then return invalid
+    n = array.count()
+    if n = 0 then return ""
+    if type(array) = "roArray"
+        ' Join the input directly unless a value needs coercion.
+        parts = invalid
+        for i = 0 to n - 1
+            item = array[i]
+            t = type(item)
+            if t <> "roString" and t <> "String"
+                if parts = invalid
+                    ' Copy just the string prefix. Append can skip sparse slots.
+                    parts = []
+                    for j = 0 to i - 1
+                        parts.push(array[j])
+                    end for
+                end if
+                parts.push(hs_toString(item))
+            else if parts <> invalid
+                parts.push(item)
+            end if
+        end for
+        if parts <> invalid then array = parts
+        joined = array.join(separator)
+        if joined <> "" or m.__hs_joinsBoxedStrings = true then return joined
+    end if
     result = ""
-    for i = 0 to array.count() - 1
+    for i = 0 to n - 1
         result = result + hs_toString(array[i])
         if i < array.count() - 1
             result = result + separator

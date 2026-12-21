@@ -545,6 +545,67 @@ describe('Array Method Call expressions', async () => {
     });
 
     describe('join', async () => {
+      it('keeps separator placement and Hosanna coercion for string and mixed arrays', async () => {
+        const nativeValues = new HsTestFile('source/nativeValues.brs', `
+function hs_boxed_join_values()
+    return [box("one"), box("two")]
+end function
+function hs_join_bytes()
+    bytes = CreateObject("roByteArray")
+    bytes.fromAsciiString("AB")
+    return hs_array_join(bytes, "-")
+end function`);
+        nativeValues.isPreTranspiled = true;
+        await transpileAndRunBrs([
+          nativeValues,
+          new HsTestFile('source/main.ts', `// hs:no-module
+function joins(values: unknown[]) {
+  return [values.join(), values.join('::'), values.join('')];
+}
+declare function hs_boxed_join_values(): string[];
+declare function hs_join_bytes(): string;
+function _main() {
+  const sparse: string[] = [];
+  sparse[0] = 'x';
+  sparse[3] = 'y';
+  const mixed = ['a', '', 'b', -15, false, undefined];
+  ht_return([
+    ht_testResult(joins([]), ['', '', ''], 'empty'),
+    ht_testResult(joins(['one']), ['one', 'one', 'one'], 'singleton'),
+    ht_testResult(joins(['', '']), [',', '::', ''], 'empty strings'),
+    ht_testResult(joins(['', 'é', '', 'b', '']), [',é,,b,', '::é::::b::', 'éb'], 'strings'),
+    ht_testResult(joins(hs_boxed_join_values()), ['one,two', 'one::two', 'onetwo'], 'boxed strings'),
+    ht_testResult(hs_join_bytes(), '65-66', 'non-array receiver'),
+    ht_testResult(joins(sparse), ['x,null,null,y', 'x::null::null::y', 'xnullnully'], 'sparse'),
+    ht_testResult(joins([['a', 1], ['b']]), ['a,1,b', 'a,1::b', 'a,1b'], 'nested'),
+    ht_testResult(joins([[], [], '']), [',,', '::::', ''], 'empty after coercion'),
+    ht_testResult(joins(mixed), ['a,,b,-15,false,null', 'a::::b::-15::false::null', 'ab-15falsenull'], 'mixed'),
+    ht_testResult(joins(['a', 'b', 'c', 4]), ['a,b,c,4', 'a::b::c::4', 'abc4'], 'late number'),
+    ht_testResult(mixed, ['a', '', 'b', -15, false, undefined], 'unchanged input')
+  ]);
+}`),
+        ]);
+      });
+
+      it('evaluates the receiver and separator once in order before reading the joined values', async () => {
+        await transpileAndRunBrs([
+          new HsTestFile('source/main.ts', `// hs:no-module
+function receiver(values: string[]) {
+  values.push('a');
+  return values;
+}
+function separator(values: string[]) {
+  values.push('b');
+  return '/';
+}
+function _main() {
+  const values: string[] = [];
+  const result = receiver(values).join(separator(values));
+  ht_return([ht_testResult(result, 'a/b', 'evaluation order')]);
+}`),
+        ]);
+      });
+
       it('simple joins', async () => {
         await transpileAndRunBrs([
           new HsTestFile('source/main.ts',
