@@ -3,6 +3,9 @@ import { ArrayPattern, BreakStatement, ContinueStatement, DoWhileStatement, ForI
 import { indentNode } from '../lib/SourceIndentationUtil';
 import { classifyForInRhs, getCachedType, getIteratorTypeForNode, getNullSafeTrueValueChunks } from '../TypeUtils';
 import { chunks, createSourceNode, getSourceNodeAtEndOfBlockStatement, getTempVariableName, HsIndent, HsOutdent } from './BabelUtils';
+import { NodePath } from '@babel/traverse';
+import { HsSourceNode } from './HsSourceNode';
+import { FINALLY_JUMP_SENTINEL_KEY } from './TryCatch-utilts';
 import { TranspileState } from './TranspileState';
 import { HSBabelNode, IteratorType } from '../interfaces';
 import { addTranspileDiagnostic } from '../diagnosticUtils';
@@ -533,15 +536,15 @@ export function isNodeLoopStatement(node: Node) {
   return node.type === 'ForStatement' || node.type === 'WhileStatement' || node.type === 'DoWhileStatement' || node.type === 'ForInStatement' || node.type === 'ForOfStatement';
 }
 
-function findOutermostFinallyBetween(startPath: any, ancestorPath: any): any | undefined {
+function findOutermostFinallyBetween(startPath: NodePath, ancestorPath: NodePath): NodePath | undefined {
   let cur = startPath;
-  let outermost: any | undefined;
+  let outermost: NodePath | undefined;
   while (cur && cur !== ancestorPath && cur.parentPath) {
     const parent = cur.parentPath;
     if (parent.node.type === 'TryStatement') {
       const tryNode = parent.node as any;
       if (tryNode.finalizer && (cur.node === tryNode.block || cur.node === tryNode.handler)) {
-        outermost = tryNode;
+        outermost = parent;
       }
     }
     if (
@@ -550,11 +553,27 @@ function findOutermostFinallyBetween(startPath: any, ancestorPath: any): any | u
       && (parent.node as any).hsFlatten
       && cur.node === (parent.node as any).body
     ) {
-      outermost = parent.node;
+      outermost = parent;
     }
     cur = parent;
   }
   return outermost;
+}
+
+function emitLoopExit(node: BreakStatement | ContinueStatement, state: TranspileState, loop: NodePath, jump: HsSourceNode) {
+  const target = findOutermostFinallyBetween(state.nodePath, loop);
+  if (!target) return indentNode(node, jump);
+  if ((loop.node as any).hsFlatten) {
+    (jump as any)._hsOutermostFinally = target.node;
+    return indentNode(node, jump);
+  }
+
+  // The loop emitter fills in the actual jump (including any increment).
+  // Run it only after the last finally crossed on the way to this loop.
+  const action = node.type === 'BreakStatement' ? 'break' : 'continue';
+  const exits: Map<string, HsSourceNode> = target.getData('finallyLoopExits', new Map());
+  exits.set(action, jump);
+  return indentNode(node, `throw { ${FINALLY_JUMP_SENTINEL_KEY}: true, action: "${action}" }`);
 }
 
 export function handleContinueStatement(node: ContinueStatement, state: TranspileState) {
@@ -570,14 +589,8 @@ export function handleContinueStatement(node: ContinueStatement, state: Transpil
     }
     // Code is provided later, based on the loop type
     const continueNode = createSourceNode(node, '');
-    if ((ancestorNode as any).hsFlatten) {
-      const outermostFinally = findOutermostFinallyBetween(state.nodePath, loopPath);
-      if (outermostFinally) {
-        (continueNode as any)._hsOutermostFinally = outermostFinally;
-      }
-    }
     continueStatements.push(continueNode);
-    return indentNode(node, continueNode);
+    return emitLoopExit(node, state, loopPath, continueNode);
   }
 
   return createSourceNode(node, '');
@@ -608,12 +621,6 @@ export function handleBreakStatement(node: BreakStatement, state: TranspileState
   }
 
   const breakNode = createSourceNode(node, '');
-  if ((ancestorNode as any).hsFlatten) {
-    const outermostFinally = findOutermostFinallyBetween(state.nodePath, loopPath);
-    if (outermostFinally) {
-      (breakNode as any)._hsOutermostFinally = outermostFinally;
-    }
-  }
   breakStatements.push(breakNode);
-  return indentNode(node, breakNode);
+  return emitLoopExit(node, state, loopPath, breakNode);
 }

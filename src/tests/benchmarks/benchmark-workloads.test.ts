@@ -32,12 +32,13 @@ const EXPECTED_CORE_IDS = [
   'operators',
   'numeric',
   'try-finally',
+  'finally-return',
 ];
 
 const EXPECTED_OPT_IN_IDS = ['async-await', 'strict-object-equality'];
 
 describe('benchmark workloads: registry, groups, and CLI filtering', () => {
-  it('registers all 10 core feature categories and separates opt-in main-only workloads', () => {
+  it('registers all core feature categories and separates opt-in main-only workloads', () => {
     expect(DEFAULT_WORKLOADS).toEqual(CORE_WORKLOADS);
     expect(CORE_WORKLOADS.map(w => w.id)).toEqual(EXPECTED_CORE_IDS);
     expect(OPT_IN_WORKLOADS.map(w => w.id)).toEqual(EXPECTED_OPT_IN_IDS);
@@ -127,7 +128,7 @@ describe('benchmark workloads: registry, groups, and CLI filtering', () => {
 
 describe('benchmark workloads: end-to-end brs-engine verification', () => {
   it(
-    'executes all 10 core feature workloads in canary and in-depth modes with verified checksums',
+    'executes all core feature workloads in canary and in-depth modes with verified checksums',
     async () => {
       const canaryResult = await runBenchmarks({
         mode: 'canary',
@@ -221,21 +222,22 @@ describe('benchmark workloads: end-to-end brs-engine verification', () => {
 
     const v144 = file.baselines.find(entry => entry.gitRef === 'v1.44.0');
     const v153 = file.baselines.find(entry => entry.gitRef === 'v1.53.0');
-    const mainDefault = file.baselines.find(entry => !entry.gitRef);
+    const current = file.baselines.filter(entry => !entry.gitRef);
 
     expect(v144).toBeDefined();
     expect(v153).toBeDefined();
-    expect(mainDefault).toBeDefined();
+    expect(current.length).toBeGreaterThan(0);
 
-    const expectedCoreFeatures = CORE_WORKLOADS.flatMap(w => w.features ?? [w.id]);
+    // The historical compilers skipped cleanup on return and cannot pass this checksum.
+    const historicalFeatures = CORE_WORKLOADS.filter(w => w.id !== 'finally-return').flatMap(w => w.features ?? [w.id]);
     const expectedAllFeatures = ALL_WORKLOADS.flatMap(w => w.features ?? [w.id]);
 
-    for (const feature of expectedCoreFeatures) {
+    for (const feature of historicalFeatures) {
       expect(v144!.features[feature]?.usPerOp).toBeGreaterThan(0);
       expect(v153!.features[feature]?.usPerOp).toBeGreaterThan(0);
     }
     for (const feature of expectedAllFeatures) {
-      expect(mainDefault!.features[feature]?.usPerOp).toBeGreaterThan(0);
+      expect(current.some(entry => entry.features[feature]?.usPerOp > 0), feature).toBe(true);
     }
   });
 });

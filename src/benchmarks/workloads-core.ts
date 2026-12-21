@@ -1711,6 +1711,56 @@ export const tryFinallyWorkload: BenchmarkWorkload = {
   },
 };
 
+// Keep this separate from fallthrough so the PR canary times successful returns.
+export const finallyReturnWorkload: BenchmarkWorkload = {
+  id: 'finally-return',
+  group: 'core',
+  description: 'Recursive and local returns through synchronous finally blocks',
+  features: ['finally-return', 'finally-return:local'],
+  canaryIterations: 150,
+  inDepthIterations: 600,
+  createFiles: (params: WorkloadRunParams) => {
+    const n = params.iterations;
+    return [
+      new HsTestFile(
+        'source/main.ts',
+        `
+      // hs:no-module
+      function resolveValue(depth: number, state: { cleanups: number }): number {
+        if (depth > 0) {
+          try {
+            return resolveValue(depth - 1, state);
+          } finally {
+            state.cleanups++;
+          }
+        }
+        const value = 7;
+        try {
+          return value;
+        } finally {
+          state.cleanups++;
+        }
+      }
+
+      function runReturns(n: number, depth: number): number {
+        const state = { cleanups: 0 };
+        let sum = 0;
+        for (let i = 0; i < n; i++) {
+          sum += resolveValue(depth, state);
+        }
+        return sum + state.cleanups;
+      }
+      ${renderMainEntries(
+        params,
+        { feature: 'finally-return', expected: n * (7 + 4), callExpr: 'runReturns(iterations, 3)' },
+        [{ feature: 'finally-return:local', expected: n * (7 + 1), callExpr: 'runReturns(iterations, 0)' }],
+      )}
+      `,
+      ),
+    ];
+  },
+};
+
 export const CORE_WORKLOADS: BenchmarkWorkload[] = [
   closuresWorkload,
   equalityWorkload,
@@ -1722,4 +1772,5 @@ export const CORE_WORKLOADS: BenchmarkWorkload[] = [
   operatorsWorkload,
   numericWorkload,
   tryFinallyWorkload,
+  finallyReturnWorkload,
 ];
