@@ -24,6 +24,10 @@ function buildCompoundValue(operator: string, leftChunks: Chunks, rightChunks: C
   const left = asChunkArray(leftChunks);
   const right = asChunkArray(rightChunks);
   switch (operator) {
+    case '<<=':
+      return ['hs_left_shift(', ...left, ', ', ...right, ')'];
+    case '>>=':
+      return ['hs_right_shift(', ...left, ', ', ...right, ')'];
     case '>>>=':
       return ['hs_unsigned_right_shift(', ...left, ', ', ...right, ')'];
     case '&=':

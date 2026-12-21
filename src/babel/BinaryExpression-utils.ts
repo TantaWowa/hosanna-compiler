@@ -417,11 +417,19 @@ function handleCompatibleBinaryExpression(
     addTranspileDiagnostic(DiagnosticMessages.comparisonOfBrsNodeMethodCausesCrash(), state);
   }
 
-  if (node.operator === '>>>') {
-    addTranspileDiagnostic(DiagnosticMessages.unsignedRightShiftPolyfill(), state, false, (node as any).tsNode);
+  if (node.operator === '<<' || node.operator === '>>' || node.operator === '>>>') {
+    if (node.operator === '>>>') {
+      addTranspileDiagnostic(DiagnosticMessages.unsignedRightShiftPolyfill(), state, false, (node as any).tsNode);
+    }
+    const helperName = node.operator === '<<'
+      ? 'hs_left_shift'
+      : node.operator === '>>'
+        ? 'hs_right_shift'
+        : 'hs_unsigned_right_shift';
     return createSourceNode(node, [
       openParen,
-      'hs_unsigned_right_shift(',
+      helperName,
+      '(',
       leftChunks,
       ', ',
       rightChunks,

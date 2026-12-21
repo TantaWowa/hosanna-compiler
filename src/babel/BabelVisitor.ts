@@ -4,7 +4,7 @@ import { HSBabelNode } from '../interfaces.js'
 import { DiagnosticMessages } from '../DiagnosticMessages.js'
 import { TranspileState } from './TranspileState.js'
 import { addIndentationToStatements, childChunks, chunks, createSourceNode, escapeString, getTempVariableName, isNumericLiteralInRoLongIntegerCast } from './BabelUtils.js'
-import { getChunksText, isValidStandaloneBrsCallStatement, splitSurroundingCommentChunks } from './brs-utils.js'
+import { formatWideNumberLiteral, getChunksText, isValidStandaloneBrsCallStatement, splitSurroundingCommentChunks } from './brs-utils.js'
 
 import { HsSourceNode } from './HsSourceNode.js'
 import { onSpreadElementExit } from './SpreadUtils.js'
@@ -408,14 +408,12 @@ export const traverseExitHandlers: Record<string, (node: any, state?: TranspileS
   },
 
   NumericLiteral: (node: NumericLiteral, state: TranspileState) => {
-    //if the literal is > maxint, then we need to append &
-    //or if it is cast as roLongInteger
     const explicitlyCastAsRoLongInteger =
       !!node.extra?.isRoLongInteger ||
       isNumericLiteralInRoLongIntegerCast(state);
 
-    if (node.value > MAX_ROKU_SAFE_INT || node.extra.isRoLongInteger) {
-      if (!node.extra.isRoLongInteger) {
+    if (node.value > MAX_ROKU_SAFE_INT || node.extra?.isRoLongInteger) {
+      if (Number.isSafeInteger(node.value) && !node.extra?.isRoLongInteger) {
         if (!node.extra) {
           node.extra = {};
         }
@@ -426,7 +424,7 @@ export const traverseExitHandlers: Record<string, (node: any, state?: TranspileS
       if (node.value > MAX_ROKU_SAFE_INT && !explicitlyCastAsRoLongInteger) {
         addTranspileDiagnostic(DiagnosticMessages.numericLiteralExceedsMaxRokuSafeInt(node.value), state, false);
       }
-      return createSourceNode(node, `${node.value.toString()}&`);
+      return createSourceNode(node, formatWideNumberLiteral(node.value));
     }
 
     return createSourceNode(node, node.value.toString());
