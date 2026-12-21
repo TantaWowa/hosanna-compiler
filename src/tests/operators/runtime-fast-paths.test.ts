@@ -30,7 +30,74 @@ function _main() {
     ]);
     const code = result.files.find(f => f.path === 'source/main.brs')?.contents ?? '';
     expect(code.match(/hs_create_small_record\(/g)).toHaveLength(4);
-    expect(code).toContain('five = hs_create_record([');
+    expect(code).toContain('five = hs_create_medium_record(');
+  });
+
+  it('preserves case, unusual keys and evaluation order for medium and large records', async () => {
+    const result = await transpileAndRunBrs([
+      new HsTestFile('source/main.ts', `// hs:no-module
+function observe(log: number[], value: number) {
+  log.push(value);
+  return value;
+}
+function _main() {
+  const log: number[] = [];
+  const named = 7;
+  const six: Record<string, number | undefined> = {
+    x: observe(log, 1), X: observe(log, 2), count: 3, SetModeCaseSensitive: 4, named, "": undefined
+  };
+  const eight: Record<string, number | undefined> = {
+    a: observe(log, 3), A: 4, b: 5, c: 6, d: 7, 12: 8, "": 9, "a-b": observe(log, 4)
+  };
+  const nine: Record<string, number | undefined> = {
+    "": observe(log, 5), k: 2, K: 3, 42: 4, named, "a-b": 6, append: 7, z: undefined, Z: observe(log, 6)
+  };
+  ht_return([
+    ht_testResult(log, [1, 2, 3, 4, 5, 6], 'evaluation order'),
+    ht_testResult([six.x, six.X, six.count, six.SetModeCaseSensitive, six.named], [1, 2, 3, 4, 7], 'six'),
+    ht_testResult(Object.keys(six).length, 6, 'all six keys'),
+    ht_testResult(six[""] === undefined, true, 'empty key with undefined value'),
+    ht_testResult([eight.a, eight.A, eight["12"], eight[""], eight["a-b"]], [3, 4, 8, 9, 4], 'eight'),
+    ht_testResult([nine[""], nine.k, nine.K, nine["42"], nine.named, nine["a-b"], nine.append, nine.Z],
+      [5, 2, 3, 4, 7, 6, 7, 6], 'nine'),
+    ht_testResult(Object.keys(nine).length === 9 && nine.z === undefined, true, 'large undefined slot')
+  ]);
+}`),
+    ]);
+    const code = result.files.find(f => f.path === 'source/main.brs')?.contents ?? '';
+    expect(code).toContain('six = hs_create_medium_record(');
+    expect(code).toContain('eight = hs_create_medium_record(');
+    expect(code).toContain('nine = hs_create_static_record([');
+  });
+
+  it('keeps computed keys on the converting paths and applies overwrites in source order', async () => {
+    const result = await transpileAndRunBrs([
+      new HsTestFile('source/main.ts', `// hs:no-module
+enum Key { Numeric = 42 }
+function key(log: number[]) {
+  log.push(2);
+  return "x";
+}
+function value(log: number[], n: number) {
+  log.push(n);
+  return n;
+}
+function _main() {
+  const log: number[] = [];
+  const dynamicRow: Record<string, number> = {
+    x: value(log, 1), X: 9, a: 7, b: 6, c: 5, [key(log)]: value(log, 3), d: value(log, 4)
+  };
+  const enumRow: Record<string, number> = { x: 1, X: 2, a: 3, b: 4, [Key.Numeric]: 5 };
+  ht_return([
+    ht_testResult(log, [1, 2, 3, 4], 'key and value order'),
+    ht_testResult([dynamicRow.x, dynamicRow.X, dynamicRow.d, Object.keys(dynamicRow).length], [3, 9, 4, 6], 'overwrite'),
+    ht_testResult([enumRow.x, enumRow.X, enumRow["42"]], [1, 2, 5], 'enum key')
+  ]);
+}`),
+    ]);
+    const code = result.files.find(f => f.path === 'source/main.brs')?.contents ?? '';
+    expect(code).toContain('dynamicRow = hs_object_from_entries([');
+    expect(code).toContain('enumRow = hs_create_record([');
   });
 
   it('preserves shallow copies, empty spreads, order and undefined slots', async () => {

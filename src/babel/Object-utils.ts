@@ -235,16 +235,21 @@ function handleCaseSensitiveObjectExpression(node: ObjectExpression, state: Tran
     return createSourceNode(node, ['hs_create_record()']);
   }
 
-  // Pass a small set of known string keys directly to avoid a temporary array and runtime key conversion.
-  const small = pairChunks.length <= 4 && node.properties.every(prop =>
+  // All static keys render as strings. Keep the four-pair helper cheap and
+  // limit direct calls to eight pairs so larger literals use one array.
+  const staticKeys = node.properties.every(prop =>
     prop.type === 'ObjectProperty' && getStaticObjectPropertyKeyName(prop) !== undefined
   );
+  const direct = staticKeys && pairChunks.length <= 8;
+  const helper = direct
+    ? (pairChunks.length <= 4 ? 'hs_create_small_record(' : 'hs_create_medium_record(')
+    : (staticKeys ? 'hs_create_static_record([' : 'hs_create_record([');
   return createSourceNode(node, [
-    small ? 'hs_create_small_record(' : 'hs_create_record([',
+    helper,
     HsIndent,
     ...joinSourceNodes(pairChunks, ', '),
     HsOutdent,
-    small ? ')' : '])'
+    direct ? ')' : '])'
   ]);
 }
 
