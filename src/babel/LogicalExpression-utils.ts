@@ -1,9 +1,12 @@
-import { Expression, LogicalExpression } from '@babel/types';
+import { Expression, Identifier, LogicalExpression, isIdentifier } from '@babel/types';
 import { HSBabelNode, LogicalChainMetadata, LogicalExpressionNodeType } from '../interfaces.js';
 import { hasOnlyComparisons, findMeaningfulParentForType, getCachedType, getParentReceiverType, isOptionalChained, isStrictBooleanType, isTsTypeBooleanLikeType } from '../TypeUtils.js';
-import { chunks, createSourceNode } from './BabelUtils.js';
+import { HsIndent, HsOutdent, chunks, createSourceNode } from './BabelUtils.js';
 import { TranspileState } from './TranspileState.js';
-import { createNullishCoalescingExpression } from './NullishCoalescing-utils.js';
+import { createNullishCoalescingExpression, getLiftableAssignmentContext } from './NullishCoalescing-utils.js';
+import { getBindingOwnerFunctionScope, getLiveClosureBinding } from './LiveClosureBindings.js';
+import { isPrimitiveOrNullishOnlyType } from './BinaryExpression-utils.js';
+import { indentNode } from '../lib/SourceIndentationUtil.js';
 import { renderLogicalExpressionNode, shouldRenderAsEqualsTrue, wrapWithParensIfNeeded } from './node-rendering-utils.js';
 import ts from 'typescript';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
@@ -60,6 +63,7 @@ export function handleLogicalExpression(node: LogicalExpression, state: Transpil
 
     if (metadata.isChainRoot && metadata.rootNode === node) {
       state.logicalChains.pop();
+      if (tryLiftLocalDefault(node, state)) return undefined;
 
       return createSourceNode(node, [
         `hs_logical_chain("${metadata.chainKey}", `,
@@ -74,6 +78,81 @@ export function handleLogicalExpression(node: LogicalExpression, state: Transpil
     const rightChunks = renderLogicalExpressionNode(node, node.right, state);
     return createSourceNode(node, wrapWithParensIfNeeded(node, [...leftChunks, ` ${operator} `, ...rightChunks]));
   }
+}
+
+// A fresh local can hold the selected value directly, provided no operand or
+// closure can observe it before the initializer finishes.
+function tryLiftLocalDefault(node: LogicalExpression, state: TranspileState): boolean {
+  const path = state.nodePath;
+  const decl = path.parentPath;
+  if (node.operator !== '||' || !decl?.isVariableDeclarator() || !isIdentifier(decl.node.id) ||
+      decl.node.id.typeAnnotation || !decl.parentPath.isVariableDeclaration() ||
+      !decl.parentPath.parentPath?.isBlockStatement()) return false;
+  const context = getLiftableAssignmentContext(state);
+  const owner = path.getFunctionParent();
+  if (!context || !(owner?.isFunctionDeclaration() || owner?.isClassMethod()) ||
+      owner.node.async || owner.node.generator || owner.getFunctionParent() || owner.getData('unsafeTruthyCall')) return false;
+
+  const target = decl.node.id;
+  const checker = state.file.typeChecker;
+  const typeOf = (value: HSBabelNode) => value.tsNode && getCachedType(checker, value.tsNode);
+  const isPrimitive = (value: HSBabelNode) => {
+    const type = typeOf(value);
+    return !!type && isPrimitiveOrNullishOnlyType(type, checker);
+  };
+  const isPlainLocal = (value: Identifier) => {
+    const binding = path.scope.getBinding(value.name);
+    const rendered = chunks(value);
+    if (!binding || !['const', 'let', 'param'].includes(binding.kind) ||
+        getBindingOwnerFunctionScope(binding) !== owner.scope || getLiveClosureBinding(binding, state) ||
+        binding.referencePaths.some(ref => ref.scope.getFunctionParent() !== owner.scope) ||
+        binding.constantViolations.some(write => write.scope.getFunctionParent() !== owner.scope)) return false;
+    // Rewritten identifiers may read through a receiver or require a type suffix.
+    if (rendered.length !== 1 || rendered[0].getText?.() !== value.name) return false;
+    return value === target ? binding.identifier === target : value.name.toLowerCase() !== target.name.toLowerCase();
+  };
+  if (!isPlainLocal(target)) return false;
+
+  const fallbacks: Expression[] = [];
+  let first: Expression = node;
+  while (first.type === 'LogicalExpression' && first.operator === '||') {
+    const rhs = first.right;
+    if (isIdentifier(rhs)) {
+      if (!isPlainLocal(rhs) || !isPrimitive(rhs)) return false;
+    } else if (rhs.type !== 'StringLiteral' && rhs.type !== 'NumericLiteral' && rhs.type !== 'BooleanLiteral') {
+      return false;
+    }
+    if (chunks(rhs).length !== 1) return false;
+    fallbacks.push(rhs);
+    first = first.left;
+  }
+  if (first.type === 'MemberExpression' && first.computed) {
+    const { object, property } = first;
+    if (!isIdentifier(object) || !isPlainLocal(object)) return false;
+    const arrayType = typeOf(object);
+    if (!arrayType || !checker.isArrayType(arrayType)) return false;
+    if (property.type !== 'NumericLiteral' &&
+        !(isIdentifier(property) && isPlainLocal(property) && (typeOf(property)?.flags & ts.TypeFlags.NumberLike))) return false;
+  } else if (!isIdentifier(first) || !isPlainLocal(first)) return false;
+  if (!isPrimitive(first)) return false;
+
+  // The rightmost fallback is collected first. Nest each earlier guard
+  // around it so a hit skips all later tests, including truthiness checks.
+  const guard = `if not hs_truthy(${target.name}) then`;
+  const assign = (rhs: Expression) => [`${target.name} = `, chunks(rhs)];
+  const [last, ...earlier] = fallbacks;
+  let branch = indentNode(last, [guard, ' ', ...assign(last)]);
+  for (const rhs of earlier) {
+    branch = indentNode(rhs, [
+      guard, state.newline, HsIndent,
+      indentNode(rhs, assign(rhs)), state.newline, branch, state.newline,
+      HsOutdent, indentNode(rhs, 'end if')
+    ]);
+  }
+  context.assignmentNode['alternateStatement'] = createSourceNode(node, [
+    context.target, ' = ', chunks(first), state.newline, branch
+  ]);
+  return true;
 }
 
 export function handleLogicalExpressionEnter(node: LogicalExpression, state: TranspileState) {

@@ -83,11 +83,9 @@ export interface TranspileOptions {
   optimizeModuleConsts?: boolean;
 
   /**
-   * Conditional-assignment lifting. When enabled (the default), an assignment whose value
-   * is a nullish-coalescing (`x = a ?? b`) or ternary (`x = cond ? a : b`) expression is
-   * lowered to a lifted `if/else` statement instead of the `hs_coalesce` / `hs_ternary` /
-   * IIFE expression forms. Set to `false` to always emit the expression forms (both paths
-   * are behaviourally identical).
+   * Conditional-assignment lifting. Lower eligible nullish-coalescing (`x = a ?? b`),
+   * ternary (`x = cond ? a : b`) and simple local defaults (`const x = a || b`) to
+   * conditional statements. Set to `false` to always emit the expression forms.
    * @default true
    */
   optimizeConditionalAssignments?: boolean;

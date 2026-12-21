@@ -140,6 +140,14 @@ export function analyzeLocalIdentifierBindings(
     Scopable(path) {
       collectScope(path.scope);
     },
+    CallExpression(path) {
+      // Inline BrightScript can add locals that Babel cannot see. Include
+      // enclosing functions in case a callback is emitted in its caller.
+      if (path.node.callee.type !== 'Identifier' || path.node.callee.name !== 'hs_native_roku') return;
+      for (let owner = path.getFunctionParent(); owner; owner = owner.getFunctionParent()) {
+        owner.setData('unsafeTruthyCall', true);
+      }
+    },
   });
 
   // Track claimed lowercase -> original spelling and allocated rename names per
@@ -179,6 +187,9 @@ export function analyzeLocalIdentifierBindings(
     for (const binding of bindings) {
       allDeclaredLower.add(binding.identifier.name.toLowerCase());
     }
+    // Direct truthiness checks cannot call the helper if any block shares
+    // its name. BrightScript locals are function-scoped and case-insensitive.
+    if (allDeclaredLower.has('hs_truthy')) ownerFnPath.setData('unsafeTruthyCall', true);
 
     const allocatedLower = new Set<string>();
 

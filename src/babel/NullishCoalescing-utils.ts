@@ -604,15 +604,13 @@ const OPTIMIZED_ASSIGNMENT_OPERATORS = new Set(['=', '+=', '-=', '*=', '/=']);
 
 /**
  * Finds the assignment context (VariableDeclarator or statement-level
- * AssignmentExpression) that a ??/ternary expression can be lifted into as an
+ * AssignmentExpression) that a conditional expression can be lifted into as an
  * if/else statement, applying every safety gate. Returns undefined when the
  * pass must bail to the expression forms (hs_coalesce/hs_ternary/IIFE), which
  * are correct in any position.
  */
-function getLiftableAssignmentContext(state: TranspileState) {
-  // `transpileOptions.optimizeConditionalAssignments: false` disables the lift for both ??
-  // and ternary (this is their single shared gate): bailing here routes both back to the
-  // always-correct expression forms (hs_coalesce / hs_ternary / IIFE).
+export function getLiftableAssignmentContext(state: TranspileState) {
+  // Shared switch for ??, ternary and simple local || defaults.
   if (state.config.transpileOptions.optimizeConditionalAssignments === false) return undefined;
 
   let currentPath: NodePath | null = state.nodePath;
