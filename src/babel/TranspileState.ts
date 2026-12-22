@@ -9,6 +9,7 @@ import type { InlineArrayCallbackInfo } from './InlineArrayCallbackLowering.js';
 import type { LiveClosureBindingsAnalysis } from './LiveClosureBindings.js';
 import type { LocalIdentifierBindingsAnalysis } from './LocalIdentifierBindings.js';
 import { FinalizedHsConfig } from '../HsConfig.js';
+import { PrivateMapIteration } from './PrivateMapIteration.js';
 import { SourceGenerator } from '../SourceGenerator.js';
 import { FunctionDeclaration, Node } from 'typescript';
 
@@ -68,6 +69,7 @@ export class TranspileState {
     return this.asyncFunctionStack[this.asyncFunctionStack.length - 1];
   }
   tsNode: Node;
+  readonly privateMapIteration = new PrivateMapIteration();
   currentClassProperty?: NodePath<ClassProperty>;
   logicalChains: LogicalChainMetadata[] = [];
   activeLogLevel: number = 4;
