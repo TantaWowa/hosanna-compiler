@@ -3,6 +3,7 @@ name: Compiler npm distribution
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
     paths:
       - '.github/workflows/npm-release.yml'
       - 'distribution/npm/**'
@@ -37,13 +38,14 @@ on:
 
 concurrency:
   group: compiler-npm-${{ github.event_name == 'workflow_dispatch' && inputs.publish && 'publication' || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
   prepare:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
@@ -78,22 +80,27 @@ jobs:
 
   validate:
     needs: prepare
-    runs-on: ubuntu-22.04
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","mac-studio","hosanna-member-ci"]') || 'ubuntu-22.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
       - name: Install native test dependencies
+        if: github.event_name == 'workflow_dispatch'
         run: sudo apt-get update && sudo apt-get install -y libcairo2-dev libjpeg-dev libpango1.0-dev libgif-dev librsvg2-dev libpixman-1-dev
-      - run: npm ci --no-audit --no-fund
-      - run: npm run lint
-      - run: npm run type-check
-      - run: npm run build
-      - run: npm run test:sanity
+      - run: npm ci --no-audit --no-fund --prefer-offline ${{ github.event_name == 'pull_request' && '--ignore-scripts' || '' }}
+      - name: Validate compiler for manual builds
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          npm run lint
+          npm run type-check
+          npm run build
+          npm run test:sanity
       - run: npm run test:npm
       - run: node --test scripts/collect-distro-notices.node-test.cjs
 

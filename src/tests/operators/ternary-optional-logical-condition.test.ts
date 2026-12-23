@@ -150,7 +150,9 @@ function _main() {
 
     const result = await transpileAndRunBrs([
       new HsTestFile('source/main.ts', `// hs:no-module
-function inspect(saved: any, key: any) {
+type SavedState = { key: number; loaded: boolean; page: number };
+
+function inspect(saved: SavedState | 0 | undefined, key: number) {
   let condCalls = 0;
   let trueCalls = 0;
   let falseCalls = 0;
@@ -162,7 +164,7 @@ function inspect(saved: any, key: any) {
   const restore = computeRestore();
   const pickTrue = () => {
     trueCalls++;
-    return Math.min(saved.page, 4);
+    return Math.min((saved as SavedState).page, 4);
   };
   const pickFalse = () => {
     falseCalls++;
@@ -179,7 +181,7 @@ function inspect(saved: any, key: any) {
   };
   const pickDirectTrue = () => {
     directTrueCalls++;
-    return Math.min(saved.page, 4);
+    return Math.min((saved as SavedState).page, 4);
   };
   const pickDirectFalse = () => {
     directFalseCalls++;
@@ -197,7 +199,7 @@ function inspect(saved: any, key: any) {
     };
     const pickIifeTrue = () => {
       iifeTrueCalls++;
-      return Math.min(saved.page, 4);
+      return Math.min((saved as SavedState).page, 4);
     };
     const pickIifeFalse = () => {
       iifeFalseCalls++;

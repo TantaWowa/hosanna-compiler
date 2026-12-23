@@ -26,7 +26,7 @@ describe('hs_getClassByName', () => {
           const _ = TestClass;
 
           // Now get the class constructor by name
-          const ClassConstructor = hs_getClassByName("TestClass");
+          const ClassConstructor: (value: string) => TestClass = hs_getClassByName("TestClass");
 
           // Verify we got a function and create an instance
           const instance = ClassConstructor("test-value");
@@ -97,8 +97,8 @@ describe('hs_getClassByName', () => {
           const _b = ClassB;
 
           // Get both classes by name (modules are now cached)
-          const ClassAConstructor = hs_getClassByName("ClassA");
-          const ClassBConstructor = hs_getClassByName("ClassB");
+          const ClassAConstructor: (name: string) => ClassA = hs_getClassByName("ClassA");
+          const ClassBConstructor: (id: number) => ClassB = hs_getClassByName("ClassB");
 
           // Create instances
           const instanceA = ClassAConstructor("A");
@@ -158,7 +158,7 @@ describe('hs_getClassByName', () => {
           const _ = TestClass;
 
           // Get the class constructor by file path and class name
-          const ClassConstructor = hs_getClassByName("source/utils/TestClass,TestClass");
+          const ClassConstructor: (value: string) => TestClass = hs_getClassByName("source/utils/TestClass,TestClass");
 
           // Verify we got a function and create an instance
           const instance = ClassConstructor("test-value");
@@ -192,7 +192,7 @@ describe('hs_getClassByName', () => {
           const _ = Button;
 
           // Get the class constructor without .ts extension
-          const ClassConstructor = hs_getClassByName("source/components/Button,Button");
+          const ClassConstructor: (label: string) => Button = hs_getClassByName("source/components/Button,Button");
           const instance = ClassConstructor("Click Me");
 
           ht_return([
@@ -323,7 +323,7 @@ describe('hs_getClassByName', () => {
           // Get the class constructor by name WITHOUT pre-loading the module
           // This exercises the fallback path where hs_getModuleByName uses m.__hs_modules
           // and calls the function pointer to get the module object
-          const ClassConstructor = hs_getClassByName("LazyLoadedClass");
+          const ClassConstructor: (value: string) => { value: string; getValue(): string } = hs_getClassByName("LazyLoadedClass");
 
           // Verify we got a function and create an instance
           const instance = ClassConstructor("lazy-loaded-value");
@@ -364,7 +364,7 @@ describe('hs_getClassByName', () => {
           // Get the class constructor by name WITHOUT pre-loading the module
           // This exercises the fallback path where hs_getModuleByName uses m.__hs_modules
           // and correctly extracts the base name from "my_utility_1" -> "my_utility"
-          const ClassConstructor = hs_getClassByName("MyUtility");
+          const ClassConstructor: (value: string) => { value: string; getValue(): string } = hs_getClassByName("MyUtility");
 
           // Verify we got a function and create an instance
           const instance = ClassConstructor("test-value");
@@ -406,7 +406,7 @@ describe('hs_getClassByName', () => {
           // Get class by simple name (no comma) - this should work correctly
           // With the bug, this would incorrectly try to parse as "path,ClassName" format
           // because instr(",") returns 0 (not found), and 0 >= 0 is true
-          const ClassConstructor = hs_getClassByName("SimpleClass");
+          const ClassConstructor: (id: number) => SimpleClass = hs_getClassByName("SimpleClass");
 
           // Verify we got a function and create an instance
           const instance = ClassConstructor(42);
@@ -489,7 +489,7 @@ describe('hs_getClassByName', () => {
 
           // Get the class constructor using path,ClassName format
           // The path "source/utils/helpers/MyHelper" should be parsed correctly without the comma
-          const ClassConstructor = hs_getClassByName("source/utils/helpers/MyHelper,MyHelper");
+          const ClassConstructor: (id: number) => MyHelper = hs_getClassByName("source/utils/helpers/MyHelper,MyHelper");
 
           // Verify we got a function and create an instance
           const instance = ClassConstructor(42);
