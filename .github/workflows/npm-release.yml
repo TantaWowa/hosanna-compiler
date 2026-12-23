@@ -3,6 +3,7 @@ name: Compiler npm distribution
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/npm-release.yml'
       - 'distribution/npm/**'
@@ -44,6 +45,7 @@ permissions:
 
 jobs:
   prepare:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:

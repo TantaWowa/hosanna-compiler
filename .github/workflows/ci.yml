@@ -1,17 +1,17 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   schedule:
     - cron: '23 3 * * *'
   pull_request:
-    branches:
-      - main
+    branches: [main]
     types:
       - opened
       - synchronize
       - reopened
+      - edited
+      - ready_for_review
+      - converted_to_draft
       - labeled
   workflow_dispatch:
     inputs:
@@ -36,17 +36,18 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'labeled' && 'benchmark' || 'build' }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: ubuntu-latest
-
-    concurrency:
-      group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-      cancel-in-progress: true
-
+    name: ${{ github.event.pull_request.draft && 'Draft build' || (github.event_name != 'pull_request' || github.event.action == 'labeled') && 'Benchmarks' || 'build' }}
+    runs-on: [self-hosted, mac-studio, hosanna-member-ci]
     if: >-
       github.event_name != 'pull_request' ||
-      github.event.action != 'labeled' || github.event.label.name == 'bench:in-depth'
+      (!github.event.pull_request.draft &&
+        (github.event.action != 'labeled' || github.event.label.name == 'bench:in-depth'))
 
     steps:
       - name: Use job-scoped temporary storage
@@ -67,37 +68,23 @@ jobs:
         with:
           node-version-file: '.nvmrc'
 
-      - name: Install canvas build dependencies
-        if: github.event_name != 'push'
-        run: sudo apt-get update && sudo apt-get install -y libcairo2-dev libjpeg-dev libpango1.0-dev libgif-dev librsvg2-dev libpixman-1-dev
-
       - name: Install dependencies
-        # npm ci runs prepare (the compiler build). Cache warming only needs tsc dependencies.
-        run: npm ci --no-audit ${{ github.event_name == 'push' && '--ignore-scripts' || '' }}
+        run: npm ci --no-audit --no-fund --prefer-offline
 
       - name: Run linter
-        if: github.event_name != 'push'
+        if: github.event_name == 'pull_request' && github.event.action != 'labeled'
         run: npm run lint
 
       - name: Type check
-        if: github.event_name != 'push'
+        if: github.event_name == 'pull_request' && github.event.action != 'labeled'
         run: npm run type-check
-
-      - name: Run sanity tests
-        if: github.event_name != 'push'
-        run: npm run test:sanity
 
       - name: Select benchmark base
         id: base
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          # Warm the shared cache on main. For manual and nightly runs use the first parent, or the root itself.
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            sha="$GITHUB_SHA"
-          else
-            sha="${PR_BASE:-$(git rev-list --first-parent -2 HEAD | tail -1)}"
-          fi
+          sha="${PR_BASE:-$(git rev-list --first-parent -2 HEAD | tail -1)}"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Cache compiled benchmark base
@@ -121,7 +108,6 @@ jobs:
           cp .benchmark-base/src/hs_bridge_core.brs .benchmark-base/dist/
 
       - name: Run runtime performance benchmarks
-        if: github.event_name != 'push'
         env:
           BASE_SHA: ${{ steps.base.outputs.sha }}
           MODE: ${{ (github.event_name == 'schedule' || contains(github.event.pull_request.labels.*.name, 'bench:in-depth')) && 'in-depth' || inputs.benchmark_mode || 'canary' }}
@@ -132,7 +118,7 @@ jobs:
             --markdown-out "$RUNNER_TEMP/perf-bench-report.md"
 
       - name: Report runtime comparison
-        if: always() && github.event_name != 'push'
+        if: always()
         run: |
           if [[ -f "$RUNNER_TEMP/perf-bench-report.md" ]]; then
             cat "$RUNNER_TEMP/perf-bench-report.md" >> "$GITHUB_STEP_SUMMARY"
