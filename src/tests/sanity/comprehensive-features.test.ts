@@ -134,11 +134,11 @@ function _main(){
   // ===== TRY-CATCH-FINALLY COVERAGE =====
 
   // Scenario 14: Basic try-catch
-  let caughtError: any = null;
+  let caughtError: Error;
   try {
     throw new Error('test error');
   } catch (e) {
-    caughtError = e;
+    caughtError = e as Error;
   }
   results.push(ht_testResult(caughtError.message, 'test error'));
 

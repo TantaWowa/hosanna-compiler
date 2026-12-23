@@ -749,8 +749,8 @@ describe('Values and type tests', async () => {
         `),
         new HsTestFile('source/thing.ts',
           `
-          export function getThing() {
-            return {} as any;
+          export function getThing(): { anything?: { sayHello?(): void } } | undefined {
+            return {};
           }
         `),
       ]);

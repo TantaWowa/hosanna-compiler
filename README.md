@@ -95,6 +95,13 @@ Run `npm run lint`, `npm run type-check`, `npm run build`, and
 `npm run test:sanity` before submitting a change. Use the Node.js version in
 `.nvmrc`. Repository contribution instructions are in [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
+CI runs on ready pull requests targeting `main`. Drafts, PRs targeting other
+branches and pushes to `main` skip the suite. Marking a draft ready or
+retargeting a ready PR to `main` starts CI. The self-hosted Mac Studios run
+all three batches of `npm test` in parallel regardless of label, including
+`ci:full` and `ci:fast`. Merging requires both `build` and `Full regression`
+from GitHub Actions. Every batch must pass.
+
 The tests load `brs-engine` version `1.8.9`. Keep the exact pin until the
 `ParseJson` regression described in [brs-engine.md](brs-engine.md) is resolved
 and verified. See [debugging the transpiler](docs/developing/developer-tips.md)
