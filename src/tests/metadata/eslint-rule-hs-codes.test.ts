@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { ESLINT_RULE_TO_HS_CODES } from '@tantawowa/hosanna-supported-apis';
 import { HsDiagnosticCode } from '../../DiagnosticMessages.js';
+import { eslintToHsMapping } from '../../eslintMappings.js';
 
 const validCodes = new Set(Object.values(HsDiagnosticCode).map((c) => c.toLowerCase()));
 
-describe('ESLINT_RULE_TO_HS_CODES', () => {
+describe('eslintToHsMapping', () => {
   it('every mapped code exists on HsDiagnosticCode', () => {
-    for (const codes of Object.values(ESLINT_RULE_TO_HS_CODES)) {
-      for (const code of codes) {
-        expect(validCodes.has(code.toLowerCase()), `missing ${code}`).toBe(true);
+    for (const [rule, codes] of Object.entries(eslintToHsMapping)) {
+      for (const code of [codes].flat()) {
+        expect(validCodes.has(code.toLowerCase()), `${rule} maps to unknown code ${code}`).toBe(true);
       }
     }
   });

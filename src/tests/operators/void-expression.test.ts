@@ -113,16 +113,19 @@ function _main() {
     const { brs } = await transpileMain(`
 class VoidExpressionScreen {
   videoPlayerState: any;
+  typedVideoPlayerState: { openCastPicker(): void };
 
   run() {
     // hs:disable-next-line HS-1163
     void this.videoPlayerState.openCastPicker();
+    void this.typedVideoPlayerState.openCastPicker();
   }
 }
 `);
 
-    expect(brs).toMatch(/m\.videoPlayerState\.openCastPicker\(\)/);
-    expect(brs).not.toMatch(/\bvoid\s+m\.videoPlayerState/);
+    expect(brs).toContain('hs_dynamic_invoke(m.videoPlayerState, "openCastPicker"');
+    expect(brs).toContain('m.typedVideoPlayerState.openCastPicker()');
+    expect(brs).not.toMatch(/\bvoid\b/);
   });
 
   it('keeps value-position void on the existing unsupported unary path', async () => {

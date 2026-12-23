@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { spawnSync } from 'child_process';
@@ -58,7 +58,7 @@ describe('install-local-hsc', () => {
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(readFileSync(fixture.receipt, 'utf8'))).toEqual({
       args: ['link', compilerRoot, '--no-save'],
-      cwd: fixture.target,
+      cwd: realpathSync(fixture.target),
     });
     expect(readFileSync(fixture.manifest, 'utf8')).toBe(originalManifest);
     expect(existsSync(join(fixture.target, 'bin', 'hsc'))).toBe(false);

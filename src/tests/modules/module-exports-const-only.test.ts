@@ -41,7 +41,7 @@ describe('module with only const export is importable', async () => {
           autoPlayNextEpisode: false,
           autoPlayPreview: false,
           myListRow: { id: '', items: [], data: {} },
-        } as any;
+        };
       `),
       new HsTestFile('source/main.ts', `
         // hs:no-module

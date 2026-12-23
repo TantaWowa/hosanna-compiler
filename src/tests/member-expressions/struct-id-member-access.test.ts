@@ -23,13 +23,22 @@ function getViewsTestFile() {
     return function (target: any, key?: string): void {}
   }
 
+  interface ViewState {
+    id?: string;
+    text?: string;
+    visible?: boolean;
+    includeInLayout?: boolean;
+    onClick?: Function;
+    isInitialFocus?: boolean;
+  }
+
   @hs_struct("ViewStruct")
   export class ViewStruct {
-    state: any;
+    state: ViewState;
     _cacheKey = 'viewStruct';
     _children: ViewStruct[] = [];
 
-    constructor(state: any) {
+    constructor(state: ViewState) {
       this.state = state;
     }
 
@@ -76,10 +85,10 @@ function getViewsTestFile() {
   export function Group(children: ViewStruct[]) {
     return new _Group(children);
   }
-  export function Button(state: any) {
+  export function Button(state: ViewState) {
     return new _Button(state);
   }
-  export function Label(state: any) {
+  export function Label(state: ViewState) {
     return new _Label(state);
   }
 
