@@ -125,8 +125,8 @@ function isObjectPatternInLocalArrayDeclarator(path: NodePath): boolean {
 
 export const traverseEnterHandlers: Record<string, (node: any, state?: TranspileState) => void> = {
   Program(node: Program, state: TranspileState) {
-    analyzeLocalIdentifierBindings(state.nodePath as unknown as NodePath<Program>, state);
-    analyzeLiveClosureBindings(state.nodePath as unknown as NodePath<Program>, state);
+    analyzeLocalIdentifierBindings(state);
+    analyzeLiveClosureBindings(state);
   },
 
   SwitchStatement(node: SwitchStatement, state: TranspileState) {

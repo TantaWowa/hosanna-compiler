@@ -329,6 +329,15 @@ export class BabelProgram {
     const moduleManager = this.program.moduleManager;
     console.debug('Preprocessing AST for file', file.srcPath);
     traverse(file.ast, {
+      Scopable(path) {
+        file.bindingScopes.add(path.scope);
+      },
+      CallExpression(path) {
+        if (path.node.callee.type !== 'Identifier' || path.node.callee.name !== 'hs_native_roku') return;
+        for (let owner = path.getFunctionParent(); owner; owner = owner.getFunctionParent()) {
+          owner.setData('unsafeTruthyCall', true);
+        }
+      },
       enter(path: NodePath<any>) {
         const node = path.node;
         transpileState.nodePath = path;

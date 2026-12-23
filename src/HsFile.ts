@@ -7,6 +7,7 @@ import { ensureDirSync } from 'fs-extra';
 import ts, { Diagnostic } from 'typescript';
 import { HSBabelNode, HsDiagnostic, ICodeModule, IProgram, ModuleItem } from './interfaces.js';
 import { createRange, getExtension, replaceExtension } from './utils.js';
+import type { Scope } from '@babel/traverse';
 import { ClassDeclaration, Node } from '@babel/types';
 import { SourceNode } from 'source-map';
 import { chunks } from './babel/BabelUtils.js';
@@ -224,6 +225,7 @@ export class HsFile implements ICodeModule {
   sourceMap: any;
   sourceNode: SourceNode;
   ast?: any;
+  readonly bindingScopes = new Set<Scope>();
 
   /*******************************************************************
    * Transpile support
@@ -544,6 +546,7 @@ export class HsFile implements ICodeModule {
   cleanup() {
     // Clear large data structures to allow garbage collection
     this.ast = undefined as any;
+    this.bindingScopes.clear();
     this.tsSourceFile = undefined as any;
     this.tsNodeMap = undefined as any;
     this.tsNodeByEndPositionMap = undefined as any;
