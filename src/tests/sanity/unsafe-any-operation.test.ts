@@ -15,6 +15,24 @@ async function diagnostics(source: string) {
 }
 
 describe('operations on any', () => {
+  it('sanity: tracks block overrides across CRLF lines and multiline comments', async () => {
+    const errors = await diagnostics([
+      'export function inspect(value: any) {',
+      '  value.before();',
+      '  /* hs:disable HS-1163 */',
+      '  value.disabled();',
+      '  /*',
+      '   * hs:enable HS-1163',
+      '   */',
+      '  value.after();',
+      '  // hs:disable-next-line HS-1163',
+      '  value.allowed();',
+      '  value.last();',
+      '}'
+    ].join('\r\n'));
+    expect(errors.map(d => [d.code, d.range.start.line])).toEqual([2, 8, 11].map(line => ['HS-1163', line]));
+  });
+
   it('sanity: reports the first unsafe operation on each chain, including inferred and propagated any', async () => {
     const errors = await diagnostics(`
       function identity<T>(value: T): T { return value; }

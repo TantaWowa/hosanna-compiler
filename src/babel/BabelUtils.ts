@@ -727,7 +727,7 @@ export function isRoLongInteger(node: HSBabelNode & Identifier, state: Transpile
 
   if (!tsNode || !typeChecker) return false;
 
-  const actualType = typeChecker.getTypeAtLocation(tsNode);
+  const actualType = getCachedType(typeChecker, tsNode);
   return isTypeRoLongInteger(actualType, state);
 }
 
@@ -751,14 +751,13 @@ export function isTypeRoLongInteger(type: ts.Type | undefined, state: TranspileS
 
   const roLongDecl = state.tsInfo.types?.['roLongInteger'];
   if (!roLongDecl) return false;
-  const roLongType = typeChecker.getTypeAtLocation((roLongDecl as any).name);
-  if (!roLongType) return false;
   const isBranded = (type as ts.IntersectionType).types?.some(t => {
     const props = t.getProperties();
     return props.some(p => p.name === '__brand');
   });
   if (!isBranded) return false;
-  return typeChecker.isTypeAssignableTo(type, roLongType);
+  const roLongType = getCachedType(typeChecker, (roLongDecl as ts.TypeAliasDeclaration).name);
+  return !!roLongType && typeChecker.isTypeAssignableTo(type, roLongType);
 }
 
 function buildObjectPatternMemberAccess(prop: any, tmpVarName: string): any[] {

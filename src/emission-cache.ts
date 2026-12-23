@@ -1,9 +1,9 @@
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { RawSourceMap, SourceNode } from 'source-map';
+import { MappedSourceNode, type Span, walkSpans } from './lib/MappedSourceNode.js';
 import type { HsFile } from './HsFile.js';
 
 type Block = [start: number, end: number];
-type Span = [sourceIndex: number, line: number, column: number, length: number, name?: string];
 
 export interface Fragment {
   sources: string[];
@@ -96,21 +96,8 @@ export class EmissionCache {
     if (previous) {
       return { sources: previous.sources, code: this.copy(previous.code), spans: this.copy(previous.spans) };
     }
-    const sources: string[] = [];
-    const spans: Span[] = [];
-    let code = '';
-    node.walk((text, { source, line, column, name }) => {
-      let index = sources.indexOf(source);
-      if (index < 0) index = sources.push(source) - 1;
-      code += text;
-      const last = spans[spans.length - 1];
-      if (last && last[0] === index && last[1] === line && last[2] === column && last[4] === name) {
-        last[3] += text.length;
-      } else {
-        spans.push([index, line, column, text.length, name]);
-      }
-    });
-    return { sources, code: this.append(pack(code)), spans: this.append(pack(spans)) };
+    const mapped = node instanceof MappedSourceNode ? node : MappedSourceNode.from(node);
+    return { sources: mapped.sources, code: this.append(pack(mapped.toString())), spans: this.append(pack(mapped.spans)) };
   }
 }
 
@@ -126,12 +113,7 @@ class CachedSourceNode extends SourceNode {
   }
 
   walk(visit: Parameters<SourceNode['walk']>[0]) {
-    const code = this.toString();
     const { sources, spans } = this.fragment;
-    let start = 0;
-    for (const [index, line, column, length, name] of unpack<Span[]>(this.bytes.subarray(...spans))) {
-      visit(code.slice(start, start + length), { source: sources[index], line, column, name });
-      start += length;
-    }
+    walkSpans(this.toString(), sources, unpack<Span[]>(this.bytes.subarray(...spans)), visit);
   }
 }

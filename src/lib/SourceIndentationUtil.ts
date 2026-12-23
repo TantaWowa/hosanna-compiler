@@ -1,62 +1,35 @@
-import { SourceNode } from 'source-map';
+import { MappedSourceNode } from './MappedSourceNode.js';
 import { Chunks, createSourceNode, HsIndent, HsOutdent } from '../babel/BabelUtils.js';
 import { Node } from '@babel/types'
 import { HsSourceNode } from '../babel/HsSourceNode.js';
 
-let indentationText = '';
-let depth = 0;
+export function applyIndentation(programChunks: Chunks[], source: string, indentWidth = 2) {
+  const output = new MappedSourceNode(null, null, source);
+  let depth = 0;
+  let indentation = '';
 
-export function resetIndentation() {
-  indentationText = '';
-  depth = 0;
-}
-
-export function applyIndentation(programChunks: Chunks[], indentWidth = 2) {
-  return correctIndentation(programChunks, indentWidth);
-}
-
-
-export function correctIndentation(chunks: Chunks[], indentWidth = 2): (string | SourceNode)[] {
-  const correctedChunks: (string | SourceNode)[] = [];
-
-  for (const chunk of chunks) {
-    if (chunk === HsIndent) {
-      depth++;
-      // console.warn(`HsIndent detected, depth: ${depth}`);
-      indentationText = ' '.repeat(depth * indentWidth);
-    } else if (chunk === HsOutdent) {
-      depth--;
-      if (depth < 0) {
-        // console.error('Depth is negative');
-        depth = 0;
+  function correctIndentation(items: Chunks[], location: HsSourceNode | MappedSourceNode) {
+    for (const item of items) {
+      if (item === HsIndent || item === HsOutdent) {
+        depth = Math.max(0, depth + (item === HsIndent ? 1 : -1));
+        indentation = ' '.repeat(depth * indentWidth);
+      } else if (typeof item === 'string') {
+        output.appendText(item, location);
+      } else if (item instanceof HsSourceNode) {
+        if (item['isIndentedNode']) item.chunks[0][0] = indentation;
+        correctIndentation(item.chunks, item);
+      } else if (Array.isArray(item)) {
+        correctIndentation(item, location);
+      } else if (item == null) {
+        console.warn('Null chunk');
+      } else {
+        console.error(`Unexpected chunk  ${(item as any)?.tsNode?.getText?.()}`);
       }
-      // console.warn(`HsOutdent detected, depth: ${depth}`);
-      indentationText = ' '.repeat(depth * indentWidth);
-    } else if (typeof chunk === 'string') {
-      // console.info('got text', chunk);
-      correctedChunks.push(chunk);
-    } else if (chunk instanceof HsSourceNode) {
-      if (chunk['isIndentedNode']) {
-        chunk.chunks[0][0] = indentationText;
-      }
-      const correctedChildren = correctIndentation(chunk.chunks, indentWidth);
-      correctedChunks.push(new SourceNode(chunk.line, chunk.column, chunk.source, correctedChildren));
-    } else if (Array.isArray(chunk)) {
-      if (chunk['isIndentedNode']) {
-        (chunk as any).chunks[0][0] = indentationText;
-      }
-      const correctedChildren = correctIndentation(chunk, indentWidth);
-      correctedChunks.push(...correctedChildren);
-
-    } else if (chunk === null || chunk === undefined) {
-      console.warn('Null chunk');
-    } else {
-      console.error(`Unexpected chunk  ${(chunk as any)?.tsNode?.getText?.()}`);
-      // throw new Error('Unexpected chunk type');
     }
   }
 
-  return correctedChunks;
+  correctIndentation(programChunks, output);
+  return output;
 }
 
 export function indentNode(node: Node, code: any): HsSourceNode {

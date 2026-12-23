@@ -11,7 +11,7 @@ import type { LocalIdentifierBindingsAnalysis } from './LocalIdentifierBindings.
 import { FinalizedHsConfig } from '../HsConfig.js';
 import { PrivateMapIteration } from './PrivateMapIteration.js';
 import { SourceGenerator } from '../SourceGenerator.js';
-import { FunctionDeclaration, Node } from 'typescript';
+import { FunctionDeclaration, Node, Type } from 'typescript';
 
 export enum TranspilerOpCodes {
   NextItemNeedsSpread = '§H1',
@@ -70,6 +70,7 @@ export class TranspileState {
   }
   tsNode: Node;
   readonly privateMapIteration = new PrivateMapIteration();
+  readonly sceneGraphTypes = new WeakMap<Type, { declaration: Node; matches: boolean }>();
   currentClassProperty?: NodePath<ClassProperty>;
   logicalChains: LogicalChainMetadata[] = [];
   activeLogLevel: number = 4;

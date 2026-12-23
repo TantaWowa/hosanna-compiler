@@ -149,6 +149,34 @@ it('sanity: reuses structural interface reads until a getter or its type changes
   expect(read('output/source/source-0.brs')).not.toContain('hs_read_interface_field(size, "width")');
 }, 30000);
 
+it('sanity: distinguishes inherited, missing and incompatible fields when matching structural getters', () => {
+  project();
+  write('other.ts', `export interface Bounds { origin?: [number, number]; width: number }
+    export interface Labeled extends Bounds { label: string }
+    export interface Named extends Bounds { name: string }
+    export class Base { name = 'box'; }
+    export class Panel extends Base {
+      get width(): number { return 5; }
+    }
+    export class Label {
+      label = 'label';
+      origin: number[] = [1, 2];
+      get width(): number { return 4; }
+    }`);
+  write('main.ts', `import { Labeled, Named } from './other';
+    export function measure(a: Labeled, b: Named): number { return a.width + b.width; }`);
+  const initial = run();
+  expect(initial.status, initial.output).toBe(0);
+  const code = () => read('output/source/source-0.brs');
+  expect(code()).not.toContain('hs_read_interface_field(a, "width")');
+  expect(code()).toContain('hs_read_interface_field(b, "width")');
+  write('other.ts', read('other.ts').replace('origin: number[]', 'origin: [number, number]'));
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(code()).toContain('hs_read_interface_field(a, "width")');
+  expect(code()).toContain('hs_read_interface_field(b, "width")');
+}, 30000);
+
 it('sanity: preserves shared Map escape information when one of two consumers stops exposing an instance', () => {
   project();
   write('tsconfig.json', JSON.stringify({ compilerOptions: { target: 'ES2020', noEmit: true, skipLibCheck: true, types: [] }, include: ['*.ts'] }));

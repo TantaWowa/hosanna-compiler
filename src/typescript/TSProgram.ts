@@ -21,7 +21,12 @@ import {
 } from '@tantawowa/hosanna-supported-apis';
 // import { isClosureTypeFunction } from '../babel/BabelUtils.js';
 
-export type NodeByKindMap = Map<string, ts.Node>;
+export type NodeByKindMap = Map<number | string, ts.Node>;
+
+export function nodeRangeKey(file: ts.SourceFile, start: number, end: number): number | string {
+  const key = start * (file.text.length + 1) + end;
+  return Number.isSafeInteger(key) ? key : `${start}.${end}`;
+}
 
 export class TypeScriptValidationError extends Error {
   constructor(public readonly diagnosticCount: number) {
@@ -482,8 +487,10 @@ export class TSProgram {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const tsProgramInstance = this;
     const moduleManager = this.program.moduleManager;
-    const nodeMap = new Map<string, ts.Node>();
-    const nodeMapByEndLocation = new Map<string, ts.Node>();
+    const callsAndLiterals: (ts.CallExpression | ts.ObjectLiteralExpression)[] = [];
+    const functions: ts.FunctionLikeDeclaration[] = [];
+    const nodeMap: NodeByKindMap = new Map();
+    const nodeMapByEndLocation: NodeByKindMap = new Map();
     const currentModuleName = moduleManager.getModuleName(file.srcPath);
     const config = this.program.config;
     //add comments
@@ -696,37 +703,26 @@ export class TSProgram {
         state.tsInfo.types[node.name.text] = node;
       }
 
-      const key = `${position}.${node.end}`;
+      if (ts.isCallExpression(node) || ts.isObjectLiteralExpression(node)) callsAndLiterals.push(node);
+      const key = nodeRangeKey(sourceFile, position, node.end);
       if (!nodeMap.has(key)) {
-        // const nodesAtPositionByType = {} as NodeByKindMap;
-        // console.info(`NODE ${position} ${node.getText()}, ${key}`);
-        // console.info(`NODE ${position} KEY ${key} ${ts.SyntaxKind[node.kind]}`);
-        // nodesAtPositionByType['__only'] = node;
-        // nodesAtPositionByType[node.kind] = node;
         nodeMap.set(key, node);
-        nodeMapByEndLocation.set(`${node.end}`, node);
-
-      } else {
-        // console.warn(`DUPLICATE NODE  ${position} ${node.getFullStart()}, ${node.getText()} - duplicates ${nodeMap.get(key).getText()}`);
-        // console.info('fff');
-        // const nodesAtPositionByType = nodeMap.get(position);
-        // delete nodesAtPositionByType['__only'];
-        // nodesAtPositionByType[node.kind] = node;
-        // nodesAtPositionByType[node.kind] = node;
+        nodeMapByEndLocation.set(node.end, node);
       }
-
 
       // Recurse into children with the updated chain key
       const metadata = node['logicalChainMetadata'];
       const nextChainKey = metadata?.isLogicalChain ? metadata.chainKey : undefined;
       ts.forEachChild(node, (child) => visit(child, nextChainKey));
+      if (ts.isArrowFunction(node) || ts.isFunctionExpression(node) ||
+          ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) {
+        functions.push(node);
+      }
     }
 
     visit(sourceFile);
-
-
-
-    doPostProcessing(sourceFile, state.file.typeChecker, state);
+    doPostProcessing(callsAndLiterals, state.file.typeChecker, state);
+    computeClosureRequiredScopeVars(functions, state.file.typeChecker);
 
     return [nodeMap, nodeMapByEndLocation];
   }
@@ -767,7 +763,7 @@ function nodeContains(ancestor: ts.Node, node: ts.Node): boolean {
   return false;
 }
 
-function computeClosureRequiredScopeVars(sourceFile: ts.SourceFile, checker: ts.TypeChecker): void {
+function computeClosureRequiredScopeVars(functions: ts.FunctionLikeDeclaration[], checker: ts.TypeChecker): void {
   const requiredSymbolsByNode = new WeakMap<ts.Node, Map<ts.Symbol, string>>();
 
   function isModuleScopeDeclaration(decl: ts.Declaration): boolean {
@@ -811,88 +807,50 @@ function computeClosureRequiredScopeVars(sourceFile: ts.SourceFile, checker: ts.
     return false;
   }
 
-  function visit(node: ts.Node): void {
-    ts.forEachChild(node, visit);
-
-    if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node) &&
-      !ts.isFunctionDeclaration(node) && !ts.isMethodDeclaration(node)) {
-      return;
-    }
-
+  for (const node of functions) {
+    const body = node.body;
+    if (!body) continue;
     const requiredSymbols = new Map<ts.Symbol, string>();
-    const fnDecl = node as ts.FunctionLikeDeclaration;
-    const body = fnDecl.body;
-    if (!body) return;
 
-    // Collect nested required symbols that are ALSO declared outside `node`
-    // so local variables shadowed inside `node` do not pull outer bindings into `node`'s scope.
-    function collectNested(n: ts.Node): void {
+    const identifiers: ts.Identifier[] = [];
+    function collect(n: ts.Node): void {
       if (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n)) {
-        const nestedMap = requiredSymbolsByNode.get(n);
-        if (nestedMap) {
-          nestedMap.forEach((name, sym) => {
-            if (isDeclaredOutside(sym, node) && !requiredSymbols.has(sym)) {
-              requiredSymbols.set(sym, name);
-            }
-          });
-        }
-        return; // transitive requirements are already included in `nestedMap`
-      }
-      ts.forEachChild(n, collectNested);
-    }
-    collectNested(body);
-    for (const param of fnDecl.parameters) {
-      if (param.initializer) {
-        collectNested(param.initializer);
-      }
-    }
-
-    // Walk body and parameter defaults for direct captures - skip descending into nested functions
-    function walkBodyForIdentifiers(n: ts.Node, funcNode: ts.Node): void {
-      if (ts.isIdentifier(n)) {
-        const name = n.getText();
-        if (CLOSURE_SCOPE_GLOBALS.includes(name)) return;
-        if (ts.isTypeReferenceNode(n.parent) || ts.isTypeQueryNode(n.parent)) return;
-
-        // Property names are not lexical references. Their symbols can be
-        // declared outside this callback and collide with an unrelated local
-        // captured by a sibling callback. Computed keys still visit their value
-        // expressions, and shorthand properties resolve to their local value.
-        const parent = n.parent;
-        if ((ts.isPropertyAccessExpression(parent) && parent.name === n)
-          || (ts.isPropertyAssignment(parent) && parent.name === n)
-          || (ts.isBindingElement(parent) && parent.propertyName === n)) return;
-
-        const symbol = resolveValueSymbolForNode(n, checker);
-        if (!symbol) return;
-
-        if (isDeclaredOutside(symbol, funcNode) && !requiredSymbols.has(symbol)) {
-          requiredSymbols.set(symbol, name);
-        }
+        requiredSymbolsByNode.get(n)?.forEach((name, symbol) => {
+          if (!requiredSymbols.has(symbol) && isDeclaredOutside(symbol, node)) requiredSymbols.set(symbol, name);
+        });
         return;
       }
-      if (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n)) {
-        return; // skip - already in nestedRequired
+      if (ts.isIdentifier(n)) {
+        const parent = n.parent;
+        if (ts.isTypeReferenceNode(parent) || ts.isTypeQueryNode(parent)
+          || (ts.isPropertyAccessExpression(parent) && parent.name === n)
+          || (ts.isPropertyAssignment(parent) && parent.name === n)
+          || (ts.isBindingElement(parent) && parent.propertyName === n)) return;
+        identifiers.push(n);
+        return;
       }
-      ts.forEachChild(n, (child) => walkBodyForIdentifiers(child, funcNode));
+      ts.forEachChild(n, collect);
     }
-    walkBodyForIdentifiers(body, node);
-    for (const param of fnDecl.parameters) {
-      if (param.initializer) {
-        walkBodyForIdentifiers(param.initializer, node);
-      }
+
+    collect(body);
+    for (const param of node.parameters) {
+      if (param.initializer) collect(param.initializer);
+    }
+    for (const identifier of identifiers) {
+      const name = identifier.getText();
+      if (CLOSURE_SCOPE_GLOBALS.includes(name)) continue;
+      const symbol = resolveValueSymbolForNode(identifier, checker);
+      if (symbol && !requiredSymbols.has(symbol) && isDeclaredOutside(symbol, node)) requiredSymbols.set(symbol, name);
     }
 
     requiredSymbolsByNode.set(node, requiredSymbols);
     const combined = new Set<string>(requiredSymbols.values());
     (node as any)[ClosureInfoFlag.ClosureRequiredScopeVars] = combined;
   }
-
-  visit(sourceFile);
 }
 
-function doPostProcessing(sourceFile: ts.SourceFile, typeChecker: ts.TypeChecker, state: TranspileState) {
-  function visitAllNodes(node: ts.Node) {
+function doPostProcessing(nodes: (ts.CallExpression | ts.ObjectLiteralExpression)[], typeChecker: ts.TypeChecker, state: TranspileState) {
+  for (const node of nodes) {
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
 
@@ -1131,17 +1089,7 @@ function doPostProcessing(sourceFile: ts.SourceFile, typeChecker: ts.TypeChecker
         }
       }
     }
-
-    //TURN on for extra type debugging
-    // if (ts.isPropertyAccessExpression || ts.isElementAccessExpression) {
-    //   printDebugInfoForMemberExpressions(node);
-    // }
-
-    ts.forEachChild(node, visitAllNodes);
   }
-
-  visitAllNodes(sourceFile);
-  computeClosureRequiredScopeVars(sourceFile, typeChecker);
 }
 
 // Helper to get type info from a node
@@ -1720,9 +1668,7 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
       // stay raw (mirrors the HS-1135 contract).
       isFunctionPropertyValueInObjectLiteral(valueNode, typeChecker);
 
-    // Debug logging to verify
-    if (isRealFunction(node, typeChecker)) {
-      // console.info(`Identifier: ${node.getText()}, isInvokedOrDeclared: ${isInvokedOrDeclared}, isAssignedOrPassed: ${isAssignedOrPassed}`);
+    if (!isInvokedOrDeclared && isAssignedOrPassed && isRealFunction(node, typeChecker)) {
       // Generated struct exports are constructor/factory entry points. Their
       // consumers deliberately retain the raw BrightScript function and call
       // it directly (for example, screen/view constructor registries). Turning
@@ -1730,7 +1676,7 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
       //
       // Keep the general BUG-4 wrapping rule for ordinary module callbacks;
       // only the canonical generated-struct factory source is exempt.
-      if (!isInvokedOrDeclared && isAssignedOrPassed && !isGeneratedStructFactoryReference(node, typeChecker)) {
+      if (!isGeneratedStructFactoryReference(node, typeChecker)) {
         assignClosureFlagToNode(node, ClosureInfoFlag.IsTranspiledAsClosure, true);
         if (valueNode !== node) {
           assignClosureFlagToNode(valueNode, ClosureInfoFlag.IsTranspiledAsClosure, true);
@@ -1982,12 +1928,7 @@ function isFunctionReference(node: ts.Node, typeChecker: ts.TypeChecker): boolea
   if (ts.isMethodDeclaration(parent) && (ts.isIdentifier(node) && parent.name === node)) return false;
   if (ts.isTypeReferenceNode(parent) || ts.isTypeNode(parent)) return false;
 
-  // Check if the node is a parameter in any ancestor
-  let ancestor = parent;
-  while (ancestor) {
-    if (ts.isParameter(ancestor) && (ts.isIdentifier(node) && ancestor.name === node)) return false;
-    ancestor = ancestor.parent;
-  }
+  if (ts.isParameter(node.parent) && node.parent.name === node) return false;
 
   // Define contexts where this might be a function reference
   const isInvocation = ts.isCallExpression(parent) && parent.expression === reference;
@@ -2644,21 +2585,23 @@ function createDirectiveMap(file: HsFile) {
 
   // Parse block comments /* hs:disable .... */ or /* eslint-disable .... */
   let pos = 0;
+  let blockLine = 1;
+  let nextBreak = sourceText.indexOf('\n');
   while (pos < sourceText.length) {
     const blockStart = sourceText.indexOf('/*', pos);
     if (blockStart === -1) break;
     const blockEnd = sourceText.indexOf('*/', blockStart + 2);
     if (blockEnd === -1) break;
     const content = sourceText.substring(blockStart + 2, blockEnd);
-    const lineNumber = sourceText.substring(0, blockStart).split(/\r?\n/).length;
     const directiveMatch = content.match(/(hs|eslint):\s*(disable|enable)(?:\s+([\s\S]*))?/);
     if (directiveMatch) {
+      while (nextBreak >= 0 && nextBreak < blockStart) {
+        blockLine++;
+        nextBreak = sourceText.indexOf('\n', nextBreak + 1);
+      }
       const codesPart = directiveMatch[3] ? directiveMatch[3].trim().replace(/\s+/g, ' ') : '';
       const directiveText = directiveMatch[1] + ':' + directiveMatch[2] + (codesPart ? ' ' + codesPart : '');
-      if (!lineMap[lineNumber]) {
-        lineMap[lineNumber] = [];
-      }
-      lineMap[lineNumber].push(directiveText);
+      (lineMap[blockLine] ??= []).push(directiveText);
     }
     pos = blockEnd + 2;
   }
@@ -2666,5 +2609,5 @@ function createDirectiveMap(file: HsFile) {
   file.directiveMap = lineMap;
 
   // Build suppression map immediately after parsing directives
-  file.buildSuppressionMap();
+  file.buildSuppressionMap(lines.length);
 }

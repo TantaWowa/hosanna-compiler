@@ -104,23 +104,20 @@ function isSceneGraphType(checker: ts.TypeChecker, state: TranspileState, type: 
     return type.types.some(part => isSceneGraphType(checker, state, checker.getNonNullableType(part)));
   }
 
-  const symName = type.getSymbol()?.name ?? '';
-  const typeStr = checker.typeToString(type);
-  if (isSceneGraphNodeTypeLabel(symName) || isSceneGraphNodeTypeLabel(typeStr)) {
-    return true;
-  }
+  const declaration = state.tsInfo.interfaces.ISGROSGNode;
+  const cached = state.sceneGraphTypes.get(type);
+  if (cached && cached.declaration === declaration) return cached.matches;
 
-  const interfaceNode = state.tsInfo.interfaces['ISGROSGNode'];
-  if (!interfaceNode) {
-    return false;
+  let matches = isSceneGraphNodeTypeLabel(type.getSymbol()?.name ?? '') || isSceneGraphNodeTypeLabel(checker.typeToString(type));
+  if (!matches && declaration) {
+    try {
+      matches = checker.isTypeAssignableTo(type, getCachedType(checker, declaration));
+    } catch {
+      return false;
+    }
   }
-
-  try {
-    const interfaceType = getCachedType(checker, interfaceNode);
-    return checker.isTypeAssignableTo(type, interfaceType);
-  } catch {
-    return false;
-  }
+  state.sceneGraphTypes.set(type, { declaration, matches });
+  return matches;
 }
 
 function classifyForInRhsType(checker: ts.TypeChecker, type: ts.Type): ForInRhsClass {

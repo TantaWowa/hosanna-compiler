@@ -70,6 +70,33 @@ function isRuntimeReadableField(kind: FieldType | undefined): boolean {
   return kind === FieldType.Getter || kind === FieldType.GetterSetter || kind === FieldType.LazyInject || isStateBackedField(kind);
 }
 
+function readerCandidateCheck(target: ts.Type, checker: ts.TypeChecker) {
+  const required: string[] = [];
+  const tuples = new Map<string, ts.Type>();
+  for (const property of target.getProperties()) {
+    const member = property.valueDeclaration;
+    if (!member || !(ts.isPropertySignature(member) || ts.isMethodSignature(member)) || !ts.isIdentifier(member.name)) continue;
+    if (!(property.flags & ts.SymbolFlags.Optional)) required.push(property.name);
+    if (ts.isPropertySignature(member) && member.type && ts.isTupleTypeNode(member.type)) {
+      const type = checker.getTypeOfSymbol(property);
+      if (checker.isTupleType(checker.getNonNullableType(type))) tuples.set(property.name, type);
+    }
+  }
+  return (source: ts.Type) => {
+    if (!source.isClass() || !target.isClassOrInterface()) return true;
+    for (const name of required) {
+      if (!checker.getPropertyOfType(source, name)) return false;
+    }
+    for (const [name, tuple] of tuples) {
+      const field = checker.getPropertyOfType(source, name);
+      if (!field) continue;
+      const type = checker.getTypeOfSymbol(field);
+      if (checker.isArrayType(type) && !checker.isTypeAssignableTo(type, tuple)) return false;
+    }
+    return true;
+  };
+}
+
 function isTsInjectDecoratorEager(decorator: ts.Decorator): boolean {
   const expr = decorator.expression;
   if (!ts.isCallExpression(expr) || expr.arguments.length === 0) {
@@ -887,12 +914,14 @@ export class ClassManager {
     const tsNode = (declaration as any).tsNode as ts.InterfaceDeclaration;
     if (tsNode) {
       let interfaceType: ts.Type;
+      let isCandidate: (source: ts.Type) => boolean;
       const readerAssignability = new Map<ts.Type, boolean>();
       const isAssignableReader = (type: ts.Type) => {
         const cached = readerAssignability.get(type);
         if (cached !== undefined) return cached;
         interfaceType ??= checker.getTypeAtLocation(tsNode.name);
-        const assignable = checker.isTypeAssignableTo(type, interfaceType);
+        isCandidate ??= readerCandidateCheck(interfaceType, checker);
+        const assignable = isCandidate(type) && checker.isTypeAssignableTo(type, interfaceType);
         readerAssignability.set(type, assignable);
         return assignable;
       };

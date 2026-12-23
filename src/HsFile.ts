@@ -11,8 +11,8 @@ import type { Scope } from '@babel/traverse';
 import { ClassDeclaration, Node } from '@babel/types';
 import { RawSourceMap, SourceMapGenerator, SourceNode } from 'source-map';
 import { chunks } from './babel/BabelUtils.js';
-import { resetIndentation, applyIndentation } from './lib/SourceIndentationUtil.js';
-import { TranspileOptions } from './HsConfig.js';
+import { applyIndentation } from './lib/SourceIndentationUtil.js';
+import { SourceGenerationOptions, TranspileOptions } from './HsConfig.js';
 import { DiagnosticMessages } from './DiagnosticMessages.js';
 import { NodeByKindMap, TSProgram } from './typescript/TSProgram.js';
 import { TranspileState } from './babel/TranspileState.js';
@@ -48,13 +48,15 @@ export class HsFile implements ICodeModule {
   isErrorDetected: boolean;
   debugId: string;
 
-  buildSuppressionMap() {
+  buildSuppressionMap(lineCount?: number) {
     this.suppressedDiagnostics = {};
-    const maxLine = this.fileContents.split(/\r?\n/).length;
+    if (!Object.keys(this.directiveMap).length) return;
+    const maxLine = lineCount ?? this.fileContents.split(/\r?\n/).length;
     const currentDisabledHsCodes = new Set<string>();
 
     // Process each line (1-based)
     for (let line = 1; line <= maxLine; line++) {
+      if (!currentDisabledHsCodes.size && !this.directiveMap[line]) continue;
       const comments = this.directiveMap[line] || []; // directiveMap is 1-based
       const suppressedForThisLine = new Set<string>();
 
@@ -547,11 +549,12 @@ export class HsFile implements ICodeModule {
     }
   }
 
-  transpile(options: TranspileOptions, generateSource: boolean) {
-    // console.debug(`Transpiling Individual File ${this.srcPath}`);
-    this.sourceNode = this.cachedSourceNode ?? new SourceNode(null, null, this.resolvedSourcePath, this.getIndentedChunks(options));
-    if (generateSource && this.cachedSourceNode) {
-      this.transpiledCode = this.cachedSourceNode.toString();
+  transpile(options: TranspileOptions, generateSource: boolean, mode: SourceGenerationOptions['sourceMode'] = 'individual') {
+    this.sourceNode = this.cachedSourceNode ??
+      applyIndentation(chunks(this.ast.program), this.resolvedSourcePath, options.indent === false ? 0 : 2);
+    if (generateSource && (this.cachedSourceNode || mode === 'bundle')) {
+      this.transpiledCode = this.sourceNode.toString();
+      this.sourceMap = undefined;
       this.deferredMap = true;
     } else if (generateSource) {
       const result = this.sourceNode.toStringWithSourceMap({
@@ -560,12 +563,6 @@ export class HsFile implements ICodeModule {
       this.transpiledCode = result.code;
       this.sourceMap = result.map;
     }
-  }
-
-  private getIndentedChunks(options: TranspileOptions) {
-    const programChunks = chunks((this.ast as any).program);
-    resetIndentation();
-    return applyIndentation(programChunks, options.indent === false ? 0 : 2);
   }
 
   // Add cleanup method to prevent memory leaks
