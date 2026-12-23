@@ -1,0 +1,48 @@
+name: Compiler regression
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regression-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  shard:
+    name: Regression shard ${{ matrix.batch }}
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: [self-hosted, mac-studio, hosanna-member-ci]
+    strategy:
+      fail-fast: false
+      matrix:
+        batch: [1, 2, 3]
+    steps:
+      - name: Use job-scoped temporary storage
+        working-directory: ${{ runner.temp }}
+        run: |
+          : "${RUNNER_TEMP:?RUNNER_TEMP must be set}"
+          for key in TMPDIR TMP TEMP BRS_TEST_TMP_FOLDER; do
+            printf '%s=%s\n' "$key" "$RUNNER_TEMP"
+          done >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --no-audit --no-fund --prefer-offline
+      - run: npm run test:batch${{ matrix.batch }} -- --minWorkers=1 --maxWorkers=8
+
+  regression:
+    name: ${{ github.event.pull_request.draft && 'Draft regression' || 'Full regression' }}
+    needs: shard
+    if: always() && !github.event.pull_request.draft
+    runs-on: [self-hosted, mac-studio, hosanna-member-ci]
+    steps:
+      - name: Require every shard to pass
+        run: test "${{ needs.shard.result }}" = success

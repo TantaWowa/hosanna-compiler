@@ -305,9 +305,7 @@ describe('callable function values with assigned static members', () => {
       expect(tileIdx).toBeGreaterThan(-1);
       expect(brs.slice(tileIdx, tileIdx + 200)).toContain('hs_function_create(');
 
-      const structIdx = brs.indexOf('"SampleScreen":');
-      expect(structIdx).toBeGreaterThan(-1);
-      expect(brs.slice(structIdx, structIdx + 180).split('\n')[0]).not.toContain('hs_function_create(');
+      expect(brs).toMatch(/"SampleScreen"[:,]\s*__hs_m_\w+\(\)\.SampleScreen\s*[,)}]/);
 
       const invokeIdx = brs.indexOf('module.invokeDirect =');
       expect(invokeIdx).toBeGreaterThan(-1);
@@ -323,9 +321,10 @@ describe('callable function values with assigned static members', () => {
     await transpileAndRunBrs([
       new HsTestFile('source/main.ts', `// hs:no-module
         import { invokeDirect, METHOD_HOLDER, PROP_HOLDER, REGISTRY } from './neutral';
+        import type { SampleScreen } from './generated/SampleScreen-generated-struct';
 
         function _main() {
-          const ctor = REGISTRY['SampleScreen'];
+          const ctor: typeof SampleScreen = REGISTRY['SampleScreen'];
           const screen = ctor({ id: 'ok' });
           ht_return([
             ht_testResult(invokeDirect(), 42, 'asserted direct call and condition behave like unasserted code'),

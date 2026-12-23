@@ -59,7 +59,7 @@ export class WorldBuilder {
     return "#112233";
   }
 
-  build(skyClearColor: any): any {
+  build(skyClearColor: string | undefined): { clearColor: string } {
     return {
       clearColor: skyClearColor ?? this.resolveClearColor()
     };

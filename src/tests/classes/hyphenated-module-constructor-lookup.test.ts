@@ -174,11 +174,11 @@ describe('hyphenated module constructor lookup before first import', () => {
     const suite = await transpileAndRunBrs([
       ...moduleFiles,
       new HsTestFile('source/probe.ts', `
-        declare function hs_getModuleByName(name: string): any;
+        declare function hs_getModuleByName(name: string): { moduleTag: string } | undefined;
 
         export function launch() {
           const coldDate = new Date().getTime();
-          const UnderscoreCtor = hs_getClassByName('UnderscoreDate');
+          const UnderscoreCtor: () => { getTime(): number } = hs_getClassByName('UnderscoreDate');
           const coldUnderscore = UnderscoreCtor().getTime();
           const hyphenMod = hs_getModuleByName('hs-date');
           const underscoreMod = hs_getModuleByName('hs_date');

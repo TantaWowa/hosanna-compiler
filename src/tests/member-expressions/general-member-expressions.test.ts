@@ -214,7 +214,7 @@ describe('General member expression tests', async () => {
               }\`);
             }
 
-            export const someBeaconModule = getBeaconModule();
+            export const someBeaconModule: { firedBeacons: { add(name: string): void } } = getBeaconModule();
           `),
       ]);
     });
