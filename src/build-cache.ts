@@ -53,6 +53,7 @@ export function getBuildOptions(config: FinalizedHsConfig) {
     diagnosticExcludePaths: config.diagnosticExcludePaths,
     ignoreErrorCodes: config.ignoreErrorCodes,
     transpileOptions: config.transpileOptions,
+    disableConstInline: process.env.HS_DISABLE_CONST_INLINE,
     sourceGenerationOptions: config.sourceGenerationOptions,
     buildFlags: config.buildFlags,
     generateBuildData: config.generateBuildData,

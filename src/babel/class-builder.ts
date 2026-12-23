@@ -464,7 +464,7 @@ export function generateConstructorChunks(
   constructorMethod['paramNames'] = paramNameNodes;
 
   //2.c - if the super contructor is not ready - we need to flags this
-  if (constructorMethod['isGenerated'] && superConstructor && (superConstructor as any).bs === undefined) {
+  if (constructorMethod['isGenerated'] && superConstructor?.params.length && (superConstructor as any).bs === undefined) {
     constructorMethod['isWaitingForSuperConstructorParams'] = true;
   }
 

@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,6 +21,7 @@ function project() {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   if (cwd) rmSync(cwd, { recursive: true, force: true });
 });
 
@@ -347,4 +348,123 @@ it('sanity: reuses importers for stable inferred primitives and invalidates when
   expect(changed.status, changed.output).toBe(0);
   expect(changed.output).not.toContain('Reused 1 of 2 BrightScript modules');
   expect(read('output/source/source-0.brs')).not.toBe(before);
+}, 30000);
+
+it('sanity: restores declaration metadata across edits to an importer of constants, classes and callbacks', () => {
+  project();
+  write('other.ts', `export const width = 17;
+    export interface Sized { size(): number }
+    export class Dimensions implements Sized { size(): number { return width; } }
+    export function measure(item: Sized): number { return item.size(); }
+    export const callback = measure;`);
+  write('barrel.ts', "export * from './other';");
+  const main = (value: number) => `import { Dimensions, callback, width } from './barrel';
+    export function count(): number { return callback(new Dimensions()) + width + ${value}; }`;
+  write('main.ts', main(1));
+  const first = run();
+  expect(first.status, first.output).toBe(0);
+  write('main.ts', main(2));
+  const second = run();
+  expect(second.status, second.output).toBe(0);
+  write('main.ts', main(3));
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(second.output).toMatch(/Restored declaration metadata for [1-9]/);
+  expect(verified.output).toMatch(/Restored declaration metadata for [1-9]/);
+  expect(read('output/source/source-0.brs')).toContain(' + 17 + 3');
+}, 30000);
+
+it('sanity: prepares a restored class again when an earlier edit shifts its switch numbering', () => {
+  project();
+  write('other.ts', `export class Last {
+    value(n: number): number { switch (n) { case 1: return 13; } return 15; }
+  }`);
+  const first = run();
+  expect(first.status, first.output).toBe(0);
+  write('main.ts', 'export function count(): number { let n = 3; switch (n) { case 0: return 5; } return 1; }');
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(verified.output).toContain('Restored declaration metadata for 1 module');
+  expect(verified.output).toContain('Reused 0 of 2 BrightScript modules');
+  expect(verified.output).not.toContain('TS NODE already exists');
+  expect(read('output/source/source-0.brs')).toContain('return 13');
+}, 30000);
+
+it('sanity: preserves static dispatch when the class lives in a cached module', () => {
+  project();
+  write('other.ts', 'export class Helper { static scale(n: number): number { return 2 * n; } }');
+  const main = (value: number) => `import { Helper } from './other';
+    export function count(): number { return Helper.scale(${value}); }`;
+  write('main.ts', main(1));
+  const first = run();
+  expect(first.status, first.output).toBe(0);
+  write('main.ts', main(2));
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(verified.output).toContain('Restored declaration metadata for 1 module');
+  expect(read('output/source/source-0.brs')).toContain('__hs_getStaticMember("Helper", "scale")(2)');
+}, 30000);
+
+it('sanity: reuses the parent module when its inherited constructor needs no parameters', () => {
+  project();
+  write('other.ts', 'export class Parent { constructor() {} }');
+  const main = (value: number) => `import { Parent } from './other';
+    export class Child extends Parent { count(): number { return ${value}; } }`;
+  write('main.ts', main(1));
+  const first = run();
+  expect(first.status, first.output).toBe(0);
+  write('main.ts', main(2));
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(verified.output).toContain('Reused 1 of 2 BrightScript modules');
+  expect(read('output/source/source-0.brs')).not.toContain('REPLACE ME');
+}, 30000);
+
+it('sanity: restores enum values for an excluded platform declaration without emitting it', () => {
+  project();
+  write('platform.ts', '// hs:exclude-from-platform roku\nexport enum Mode { Fast = 7 }');
+  const main = (value: number) => `import { Mode } from './platform';
+    export function count(): number { return Mode.Fast + ${value}; }`;
+  write('main.ts', main(1));
+  const first = run();
+  expect(first.status, first.output).toBe(0);
+  write('main.ts', main(2));
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(verified.output).toContain('Restored declaration metadata for 2 modules');
+  expect(read('output/source/source-0.brs')).toContain('7 + 2');
+}, 30000);
+
+it('sanity: invalidates cached literals when the constant inlining override changes', () => {
+  project();
+  write('other.ts', 'export const width = 42;');
+  const main = (n: number) => `import { width } from './other';
+    export function count(): number { return width + ${n}; }`;
+  write('main.ts', main(1));
+  vi.stubEnv('HS_DISABLE_CONST_INLINE', '1');
+  const first = run();
+  expect(first.status, first.output).toBe(0);
+  expect(read('output/source/source-0.brs')).not.toContain('return 42 + 1');
+  vi.stubEnv('HS_DISABLE_CONST_INLINE', '0');
+  write('main.ts', main(2));
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(read('output/source/source-0.brs')).toContain('return 42 + 2');
+}, 30000);
+
+it('sanity: refreshes dependent inferred signatures before reusing them on the next edit', () => {
+  project();
+  write('middle.ts', "import { count } from './main'; export function display() { return count(); }");
+  write('other.ts', "import { display } from './middle'; export function label() { return 'item=' + display(); }");
+  write('main.ts', 'export function count() { return 1; }');
+  const first = run();
+  expect(first.status, first.output).toBe(0);
+  write('main.ts', "export function count() { return 'text'; }");
+  const changed = run();
+  expect(changed.status, changed.output).toBe(0);
+  expect(changed.output).toContain('Restored declaration metadata for 0 modules');
+  write('middle.ts', "import { count } from './main'; export function display() { return count() + '!'; }");
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(verified.output).toContain('Reused 2 of 3 BrightScript modules');
 }, 30000);

@@ -630,6 +630,13 @@ export class ClassManager {
 
     if (!this.knownInterfaces.size) return;
     const checker = state.file.typeChecker;
+    const readerTypes = cachedReads ? undefined : this.getReaderTypes(checker);
+    for (const [interfaceName, interfaceNode] of this.knownInterfaces.entries()) {
+      this.cacheInterfaceFieldInfos(interfaceName, interfaceNode, readerTypes, checker, cachedReads);
+    }
+  }
+
+  private getReaderTypes(checker: ts.TypeChecker) {
     const readerTypes = new Map<string, ts.Type[]>();
     for (const [name, fields] of this.fieldInfos) {
       const declaration = this.knownClasses.get(name)?.['tsNode'] as ts.ClassDeclaration;
@@ -642,10 +649,7 @@ export class ClassManager {
         readerTypes.get(key)!.push(type);
       }
     }
-
-    for (const [interfaceName, interfaceNode] of this.knownInterfaces.entries()) {
-      this.cacheInterfaceFieldInfos(interfaceName, interfaceNode, readerTypes, checker, cachedReads);
-    }
+    return readerTypes;
   }
 
   private isErrorTsType(type: ts.Type | undefined): boolean {
@@ -882,11 +886,12 @@ export class ClassManager {
     // Process TypeScript interface members for property signatures
     const tsNode = (declaration as any).tsNode as ts.InterfaceDeclaration;
     if (tsNode) {
-      const interfaceType = checker.getTypeAtLocation(tsNode.name);
+      let interfaceType: ts.Type;
       const readerAssignability = new Map<ts.Type, boolean>();
       const isAssignableReader = (type: ts.Type) => {
         const cached = readerAssignability.get(type);
         if (cached !== undefined) return cached;
+        interfaceType ??= checker.getTypeAtLocation(tsNode.name);
         const assignable = checker.isTypeAssignableTo(type, interfaceType);
         readerAssignability.set(type, assignable);
         return assignable;
