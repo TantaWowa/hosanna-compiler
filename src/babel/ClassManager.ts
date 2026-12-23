@@ -109,33 +109,11 @@ export class ClassManager {
 
   cachedClasses: Set<string> = new Set();
   knownInterfaces: Map<string, InterfaceDeclaration> = new Map();
-  private interfaceParents: Map<string, string[]> = new Map();
   program: IProgram;
 
   constructor(program: IProgram) {
     this.program = program;
   }
-
-  private initializeInterfaceParents() {
-    this.interfaceParents.clear();
-
-    for (const [interfaceName, declaration] of this.knownInterfaces) {
-      const tsNode = (declaration as any).tsNode as ts.InterfaceDeclaration;
-      const parents: string[] = [];
-
-      // Collect parent interface names from heritageClauses
-      const heritage = tsNode?.heritageClauses?.filter(c => c.token === ts.SyntaxKind.ExtendsKeyword) || [];
-      for (const clause of heritage) {
-        for (const t of clause.types) {
-          const parentName = t.expression.getText();
-          parents.push(parentName);
-        }
-      }
-
-      this.interfaceParents.set(interfaceName, parents);
-    }
-  }
-
 
   getFunctionInParentChain(className: string, functionName: string, accessorKind?: 'get' | 'set'): [ClassMethod | undefined, number] {
     const hierarchy = this.getClassHierarchy(className).reverse(); // Get full hierarchy
@@ -644,7 +622,6 @@ export class ClassManager {
   validateAndFinishProcessingClassesAndInterfaces(state: TranspileState) {
     for (const [className, classNode] of this.knownClasses.entries()) {
       this.verifyInterfaceMatch(classNode, state);
-      this.initializeInterfaceParents();
       this.cacheFieldInfos(className, classNode);
     }
 
@@ -905,6 +882,14 @@ export class ClassManager {
     const tsNode = (declaration as any).tsNode as ts.InterfaceDeclaration;
     if (tsNode) {
       const interfaceType = checker.getTypeAtLocation(tsNode.name);
+      const readerAssignability = new Map<ts.Type, boolean>();
+      const isAssignableReader = (type: ts.Type) => {
+        const cached = readerAssignability.get(type);
+        if (cached !== undefined) return cached;
+        const assignable = checker.isTypeAssignableTo(type, interfaceType);
+        readerAssignability.set(type, assignable);
+        return assignable;
+      };
       const allMembers: ts.TypeElement[] = [...tsNode.members];
       const visitedParents = new Set<string>([interfaceName]);
       const collectParentMembers = (currentTsNode: ts.InterfaceDeclaration) => {
@@ -967,7 +952,7 @@ export class ClassManager {
                 vagueClassName
               });
               hasVagueFields = true; // Mark that we have at least one vague field
-            } else if (readerTypes.get(fieldName)?.some(type => checker.isTypeAssignableTo(type, interfaceType))) {
+            } else if (readerTypes.get(fieldName)?.some(isAssignableReader)) {
               // A structural implementation can supply a getter or a decorated field.
               this.interfaceReaderNames.add(fieldName);
               fieldMap.set(fieldName, {
@@ -1439,7 +1424,6 @@ export class ClassManager {
     this.interfaceReaderNames.clear();
     this.cachedClasses.clear();
     this.knownInterfaces.clear();
-    this.interfaceParents.clear();
   }
 
 
