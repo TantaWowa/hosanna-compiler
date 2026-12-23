@@ -1,5 +1,5 @@
-import { Binding, NodePath, Scope } from '@babel/traverse';
-import { Identifier, Node, Program } from '@babel/types';
+import { Binding, NodePath } from '@babel/traverse';
+import { ClassMethod, Identifier, Node } from '@babel/types';
 import { isAsyncAwaitEnabled } from './AsyncFunction-utils.js';
 import { isIdentifierInTypePosition } from './BabelUtils.js';
 import { isBrightScriptReservedWord } from './brs-utils.js';
@@ -33,21 +33,17 @@ export function isNestedSynchronousFunctionDeclaration(
   return true;
 }
 
-function registerConstructorParamPropertyBindings(programPath: NodePath<Program>): void {
-  programPath.traverse({
-    ClassMethod(methodPath) {
-      methodPath.node.params.forEach((param: any, i: number) => {
-        if (param.type === 'TSParameterProperty') {
-          let inner: any = methodPath.get(`params.${i}.parameter`);
-          if (inner.node.type === 'AssignmentPattern') {
-            inner = inner.get('left');
-          }
-          if (inner.node.type === 'Identifier' && !methodPath.scope.hasOwnBinding(inner.node.name)) {
-            methodPath.scope.registerBinding('param', inner);
-          }
-        }
-      });
-    },
+function registerConstructorParamPropertyBindings(methodPath: NodePath<ClassMethod>) {
+  methodPath.node.params.forEach((param: any, i: number) => {
+    if (param.type === 'TSParameterProperty') {
+      let inner: any = methodPath.get(`params.${i}.parameter`);
+      if (inner.node.type === 'AssignmentPattern') {
+        inner = inner.get('left');
+      }
+      if (inner.node.type === 'Identifier' && !methodPath.scope.hasOwnBinding(inner.node.name)) {
+        methodPath.scope.registerBinding('param', inner);
+      }
+    }
   });
 }
 
@@ -88,28 +84,19 @@ function allocateSafeLocalName(
   }
 }
 
-export function analyzeLocalIdentifierBindings(
-  programPath: NodePath<Program>,
-  state: TranspileState
-): LocalIdentifierBindingsAnalysis {
-  registerConstructorParamPropertyBindings(programPath);
-
+export function analyzeLocalIdentifierBindings(state: TranspileState): LocalIdentifierBindingsAnalysis {
   const analysis: LocalIdentifierBindingsAnalysis = {
     byBinding: new WeakMap(),
     byIdentifierNode: new WeakMap(),
   };
 
   const asyncEnabled = isAsyncAwaitEnabled(state);
-  const visitedScopes = new Set<Scope>();
   const bindingsByOwner = new Map<NodePath, Binding[]>();
-  const ownerOrder: NodePath[] = [];
 
-  const collectScope = (scope: Scope) => {
-    if (!scope || visitedScopes.has(scope)) {
-      return;
+  for (const scope of state.file.bindingScopes) {
+    if (scope.path.isClassMethod()) {
+      registerConstructorParamPropertyBindings(scope.path);
     }
-    visitedScopes.add(scope);
-
     for (const binding of Object.values(scope.bindings)) {
       if (binding.kind === 'module') {
         continue;
@@ -129,26 +116,10 @@ export function analyzeLocalIdentifierBindings(
       if (!list) {
         list = [];
         bindingsByOwner.set(ownerFnPath, list);
-        ownerOrder.push(ownerFnPath);
       }
       list.push(binding);
     }
-  };
-
-  collectScope(programPath.scope);
-  programPath.traverse({
-    Scopable(path) {
-      collectScope(path.scope);
-    },
-    CallExpression(path) {
-      // Inline BrightScript can add locals that Babel cannot see. Include
-      // enclosing functions in case a callback is emitted in its caller.
-      if (path.node.callee.type !== 'Identifier' || path.node.callee.name !== 'hs_native_roku') return;
-      for (let owner = path.getFunctionParent(); owner; owner = owner.getFunctionParent()) {
-        owner.setData('unsafeTruthyCall', true);
-      }
-    },
-  });
+  }
 
   // Track claimed lowercase -> original spelling and allocated rename names per
   // function so outer functions propagate into nested functions (preventing
@@ -156,9 +127,7 @@ export function analyzeLocalIdentifierBindings(
   const claimedLowerByOwner = new Map<NodePath, Map<string, string>>();
   const allocatedLowerByOwner = new Map<NodePath, Set<string>>();
 
-  for (const ownerFnPath of ownerOrder) {
-    const bindings = bindingsByOwner.get(ownerFnPath)!;
-
+  for (const [ownerFnPath, bindings] of bindingsByOwner) {
     // Seed claimedLowerToOrig and usedLowerNames from enclosing functions so a
     // nested closure defining `Item` when an enclosing function defines `item`
     // gets a distinct BrightScript name and __hsScope.vars key.

@@ -5,7 +5,6 @@ import {
   isBlockStatement,
   isIdentifier,
   Node,
-  Program,
 } from '@babel/types';
 import { isAsyncAwaitEnabled, willLowerAsyncFunction } from './AsyncFunction-utils.js';
 import { isIdentifierInTypePosition } from './BabelUtils.js';
@@ -235,24 +234,15 @@ function hasLocalValuePositionUpdate(binding: Binding, ownerFnPath: NodePath): b
   return false;
 }
 
-export function analyzeLiveClosureBindings(
-  programPath: NodePath<Program>,
-  state: TranspileState
-): LiveClosureBindingsAnalysis {
+export function analyzeLiveClosureBindings(state: TranspileState): LiveClosureBindingsAnalysis {
   const analysis: LiveClosureBindingsAnalysis = {
     bindings: new WeakMap(),
     preInitByBlock: new WeakMap(),
     boxedParamsByFunction: new WeakMap(),
   };
   const asyncEnabled = isAsyncAwaitEnabled(state);
-  const visitedScopes = new Set<Scope>();
 
-  const inspectScope = (scope: Scope) => {
-    if (!scope || visitedScopes.has(scope)) {
-      return;
-    }
-    visitedScopes.add(scope);
-
+  for (const scope of state.file.bindingScopes) {
     for (const binding of Object.values(scope.bindings)) {
       if (binding.kind === 'module') {
         continue;
@@ -406,14 +396,7 @@ export function analyzeLiveClosureBindings(
         params.push(liveInfo);
       }
     }
-  };
-
-  inspectScope(programPath.scope);
-  programPath.traverse({
-    Scopable(path) {
-      inspectScope(path.scope);
-    },
-  });
+  }
 
   state.liveClosureBindings = analysis;
   return analysis;
