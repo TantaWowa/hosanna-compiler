@@ -1,7 +1,6 @@
 import fastGlob from 'fast-glob';
 
 import * as path from 'path';
-import { rokuDeploy, standardizePath as rokuDeployStandardizePath } from 'roku-deploy';
 import type { Diagnostic, Position, Range, Location, DiagnosticRelatedInformation } from 'vscode-languageserver';
 import { HsDiagnostic } from './interfaces.js';
 import { FinalizedHsConfig, HsConfig } from './HsConfig.js';
@@ -267,11 +266,14 @@ export function getRootDir(options: HsConfig) {
 
   return rootDir;
 }
-export async function getFilePaths(options: FinalizedHsConfig) {
-  const rootDir = getRootDir(options);
 
-  const files = await rokuDeploy.getFilePaths(options.files as any, rootDir);
-  return files;
+function loadRokuDeploy(): typeof import('roku-deploy') {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('roku-deploy');
+}
+
+export async function getFilePaths(options: FinalizedHsConfig) {
+  return loadRokuDeploy().rokuDeploy.getFilePaths(options.files as any, getRootDir(options));
 }
 
 
@@ -336,11 +338,7 @@ export function standardizePath(stringParts: TemplateStringsArray, ...expression
   for (let i = 0; i < stringParts.length; i++) {
     result.push(stringParts[i], expressions[i]);
   }
-  return driveLetterToLower(
-    rokuDeployStandardizePath(
-      result.join('')
-    )
-  );
+  return driveLetterToLower(loadRokuDeploy().standardizePath(result.join('')));
 }
 
 

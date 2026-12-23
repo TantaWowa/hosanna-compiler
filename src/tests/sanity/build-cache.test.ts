@@ -16,6 +16,132 @@ function runCli(cwd: string, ...args: string[]) {
 
 describe('Sanity: Build Cache', async () => {
 
+  it('sanity: rechecks fewer TypeScript files after a local edit across CLI processes', () => {
+    const cwd = fs.mkdtempSync(path.join(tmpdir(), 'hsc-incremental-'));
+    const write = (name: string, contents: string) => fs.writeFileSync(path.join(cwd, name), contents);
+    const measure = (...args: string[]) => {
+      const result = spawnSync(process.execPath, ['--require', './measure.cjs', path.resolve('dist/cli.js'), ...args], {
+        cwd, encoding: 'utf8',
+      });
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+      return Number(fs.readFileSync(path.join(cwd, 'checks'), 'utf8'));
+    };
+
+    try {
+      write('measure.cjs', `
+        const ts = require('node:module').createRequire(process.argv[1])('typescript');
+        ts.performance.enable();
+        process.on('exit', () => require('node:fs').writeFileSync('checks', String(ts.performance.getCount('beforeCheck'))));
+      `);
+      write('hsconfig.json', JSON.stringify({
+        cwd: '.', rootDir: '.', outDir: 'out', files: ['*.ts'], tsConfig: './tsconfig.json',
+        sourceGenerationOptions: { sourceMode: 'individual', xmlScriptTemplates: [] },
+      }));
+      write('tsconfig.json', JSON.stringify({ compilerOptions: { noEmit: true, skipLibCheck: true, types: [] }, include: ['*.ts'] }));
+      const main = (value: number, width = 320) =>
+        `export const WIDTH: number = ${width}; export function count(): number { return ${value}; }`;
+      const importer = () => fs.readFileSync(path.join(cwd, 'out/other.brs'), 'utf8');
+      write('other.ts', "import { WIDTH } from './main'; export function other() { return WIDTH; }");
+      write('main.ts', main(1));
+      const clean = measure();
+      expect(clean).toBeGreaterThan(1);
+      expect(measure()).toBe(0);
+      write('main.ts', main(20));
+      expect(measure()).toBe(1);
+      expect(importer()).toContain('return 320');
+      write('main.ts', main(20, 640));
+      expect(measure()).toBe(1);
+      const updated = importer();
+      expect(updated).toContain('return 640');
+      expect(measure('--forceRebuild')).toBe(clean);
+      expect(importer()).toEqual(updated);
+      expect(measure('--clearCache')).toBe(clean);
+
+      const cachePath = path.join(cwd, 'out/.hosanna-build-cache');
+      const cache = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+      expect(cache.typeScript.data).toBeTruthy();
+      cache.typeScript.data = '{"fileNames":[17]}';
+      fs.writeFileSync(cachePath, JSON.stringify(cache));
+      write('main.ts', main(300));
+      expect(measure()).toBe(clean);
+      delete cache.typeScript;
+      fs.writeFileSync(cachePath, JSON.stringify(cache));
+      write('main.ts', main(4000));
+      expect(measure()).toBe(clean);
+      fs.writeFileSync(cachePath, '{');
+      expect(measure()).toBe(clean);
+      fs.unlinkSync(cachePath);
+      expect(measure()).toBe(clean);
+
+      write('tsconfig.json', JSON.stringify({
+        compilerOptions: { skipLibCheck: true, types: [], incremental: true, tsBuildInfoFile: './project.tsbuildinfo' },
+      }));
+      write('project.tsbuildinfo', 'project-owned');
+      expect(measure()).toBe(clean);
+      expect(fs.readFileSync(path.join(cwd, 'project.tsbuildinfo'), 'utf8')).toBe('project-owned');
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  it.each([['*.ts'], ['main.ts']])('sanity: validates transitive type changes with tsconfig include %s', (include) => {
+    const cwd = fs.mkdtempSync(path.join(tmpdir(), 'hsc-type-inputs-'));
+    const write = (name: string, contents: string) => fs.writeFileSync(path.join(cwd, name), contents);
+    try {
+      write('hsconfig.json', JSON.stringify({
+        cwd: '.', rootDir: '.', outDir: 'out', files: ['main.ts'], tsConfig: './tsconfig.json',
+      }));
+      write('tsconfig.json', JSON.stringify({
+        compilerOptions: { skipLibCheck: true, types: [], assumeChangesOnlyAffectDirectDependencies: true },
+        include: [include],
+      }));
+      write('shared.ts', 'export type Value = number;');
+      write('middle.ts', "import { Value } from './shared'; export type Item = Value;");
+      write('main.ts', "import { Item } from './middle'; export function label(value: Item) { return 'v=' + value; }");
+      expect(runCli(cwd).status).toBe(0);
+      expect(runCli(cwd).output).toContain('Build cache hit');
+      write('edit.cjs', `
+        const fs = require('node:fs');
+        const write = fs.writeFileSync;
+        fs.writeFileSync = (file, ...args) => {
+          if (file.endsWith('.brs')) {
+            fs.writeFileSync = write;
+            write('shared.ts', 'export type Value = symbol;');
+          }
+          return write(file, ...args);
+        };
+      `);
+      const writing = spawnSync(process.execPath, ['--require', './edit.cjs', path.resolve('dist/cli.js'), '--forceRebuild'], {
+        cwd, encoding: 'utf8',
+      });
+      expect(writing.status, writing.stdout + writing.stderr).toBe(0);
+      const changed = runCli(cwd);
+      expect(changed.status, changed.output).toBe(1);
+      expect(changed.output).toMatch(/main\.ts.*error TS2469/);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  }, 15000);
+
+  it('sanity: reports cached TypeScript errors when the project stops ignoring them', () => {
+    const cwd = fs.mkdtempSync(path.join(tmpdir(), 'hsc-ignored-'));
+    const config = { cwd: '.', rootDir: '.', outDir: 'out', files: ['main.ts'], tsConfig: './tsconfig.json' };
+    try {
+      fs.writeFileSync(path.join(cwd, 'main.ts'), 'export const count: number = "wrong";');
+      fs.writeFileSync(path.join(cwd, 'tsconfig.json'), JSON.stringify({ compilerOptions: { skipLibCheck: true, types: [] } }));
+      fs.writeFileSync(path.join(cwd, 'hsconfig.json'), JSON.stringify({ ...config, ignoreErrorCodes: [2322] }));
+      const ignored = runCli(cwd);
+      expect(ignored.status, ignored.output).toBe(0);
+      fs.writeFileSync(path.join(cwd, 'hsconfig.json'), JSON.stringify(config));
+      const restored = runCli(cwd);
+      expect(restored.status, restored.output).toBe(1);
+      expect(restored.output).toContain('error TS2322');
+      expect(fs.readdirSync(path.join(cwd, 'out'))).toEqual([]);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  }, 15000);
+
   it.each(['tsconfig.json', 'base.json'])('sanity: invalidates the CLI cache when strictNullChecks changes in %s', (configFile) => {
     const cwd = fs.mkdtempSync(path.join(tmpdir(), 'hsc-cache-'));
     const build = (...args: string[]) => runCli(cwd, ...args);
@@ -108,7 +234,15 @@ export function count() {
       expect(edited.files['main.brs']).toContain('hs_toString(value)');
 
       write('shared.ts', 'export type Value = string;');
-      expect(compareWithForced().files['main.brs']).toContain('return "v=" + value');
+      const changedType = compareWithForced();
+      expect(changedType.files['main.brs']).toContain('return "v=" + value');
+
+      write('shared.ts', 'export type Value = symbol;');
+      const importerError = compareWithForced(1);
+      expect(importerError.diagnostics.join('\n')).toMatch(/main\.ts.*error TS2469/);
+      expect(importerError.files).toEqual({});
+      write('shared.ts', 'export type Value = string;');
+      expect(compareWithForced()).toEqual(changedType);
 
       fs.unlinkSync(path.join(cwd, 'spare.ts'));
       const deleted = compareWithForced();
@@ -122,10 +256,12 @@ export function count() {
       const failed = compareWithForced(1);
       expect(failed.diagnostics.join('\n')).toContain('error TS2322');
       expect(failed.files).toEqual({});
+      write('main.ts', source);
+      expect(compareWithForced().files['main.brs']).toContain(' + (2)');
     } finally {
       fs.rmSync(cwd, { recursive: true, force: true });
     }
-  }, 30000);
+  }, 60000);
 
   it('sanity: build cache includes static files in hash calculation', async () => {
     // Create a temporary test directory

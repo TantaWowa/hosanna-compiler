@@ -13,6 +13,13 @@ interface BuildCache {
   timestamp: number;
   version: string;
   buildDate: string;
+  dependencies?: Record<string, string>;
+  typeScript?: TypeScriptBuildInfo;
+}
+
+export interface TypeScriptBuildInfo {
+  data: string;
+  checksum: string;
 }
 
 export interface TranspilerBuildIdentity {
@@ -40,32 +47,37 @@ export function getTranspilerBuildIdentity(): TranspilerBuildIdentity {
  */
 export function computeBuildHash(config: FinalizedHsConfig, transpilerIdentity?: TranspilerBuildIdentity): string {
   const hasher = crypto.createHash('sha256');
-  hasher.update('build-hash-v2');
+  hasher.update('build-hash-v3');
 
   // Hash config options that affect output
+  const tsConfig = getTsConfigInputs(config);
   const configHash = JSON.stringify({
     // A successful build under an override must not bypass a restored error.
     diagnosticSeverityOverrides: config.diagnosticSeverityOverrides,
     diagnosticFilters: config.diagnosticFilters,
     diagnosticExcludePaths: config.diagnosticExcludePaths,
+    ignoreErrorCodes: config.ignoreErrorCodes,
     transpileOptions: config.transpileOptions,
     sourceGenerationOptions: config.sourceGenerationOptions,
     buildFlags: config.buildFlags,
     generateBuildData: config.generateBuildData,
     rootDir: config.rootDir,
     outDir: config.outDir,
+    files: config.files,
+    transpileFiles: config.transpileFiles,
+    sourceMap: config.sourceMap,
     excludedFiles: config.excludedFiles,
     staticFiles: config.staticFiles,
     textFileExtensions: config.textFileExtensions,
     tsConfig: config.tsConfig,
-    tsConfigInputs: getTsConfigInputs(config),
+    tsConfigInputs: tsConfig?.inputs,
     tsCompilerOptions: config.tsCompilerOptions,
   });
   hasher.update(configHash);
 
   // Hash all source files
-  const filePaths = getFilePathsFromConfig(config);
-  for (const filePath of filePaths.sort()) {
+  const filePaths = new Set([...getFilePathsFromConfig(config), ...(tsConfig?.fileNames ?? [])]);
+  for (const filePath of [...filePaths].sort()) {
     updateHashForFile(hasher, filePath, config);
   }
 
@@ -116,10 +128,11 @@ function getTsConfigInputs(config: FinalizedHsConfig) {
   }
 
   const { config: tsConfig } = ts.readConfigFile(root, readFile);
-  if (tsConfig?.extends) {
-    ts.parseJsonConfigFileContent(tsConfig, { ...ts.sys, readFile, readDirectory: () => [] }, config.cwd);
-  }
-  return inputs;
+  const { fileNames } = ts.parseJsonConfigFileContent({
+    ...tsConfig,
+    compilerOptions: { ...tsConfig?.compilerOptions, ...config.tsCompilerOptions },
+  }, { ...ts.sys, readFile }, config.cwd);
+  return { inputs, fileNames };
 }
 
 function updateHashForFile(hasher: crypto.Hash, filePath: string, config: FinalizedHsConfig): void {
@@ -182,7 +195,22 @@ function getFilePathsFromConfig(config: FinalizedHsConfig): string[] {
   );
 }
 
-export function getCachedBuildHash(outDir: string): string | null {
+function sourceHash(text: string) {
+  return crypto.createHash('sha256').update(text).digest('hex');
+}
+
+export function getCachedBuildHash(outDir: string, cache = readBuildCache(outDir)): string | null {
+  if (!cache) return null;
+  for (const [name, hash] of Object.entries(cache.dependencies ?? {})) {
+    const fileName = path.resolve(outDir, name);
+    if (!ts.sys.fileExists(fileName)) return null;
+    const text = ts.sys.readFile(fileName);
+    if (text === undefined || sourceHash(text) !== hash) return null;
+  }
+  return cache.hash;
+}
+
+export function readBuildCache(outDir: string): BuildCache | null {
   const cachePath = path.join(outDir, '.hosanna-build-cache');
   if (!existsSync(cachePath)) {
     return null;
@@ -190,13 +218,14 @@ export function getCachedBuildHash(outDir: string): string | null {
 
   try {
     const cache: BuildCache = JSON.parse(readFileSync(cachePath, 'utf8'));
-    return cache.hash;
+    const { version, buildDate } = getTranspilerBuildIdentity();
+    return typeof cache?.hash === 'string' && cache.version === version && cache.buildDate === buildDate ? cache : null;
   } catch {
     return null;
   }
 }
 
-export function saveBuildHash(outDir: string, hash: string): void {
+export function saveBuildHash(outDir: string, hash: string, typeScript?: TypeScriptBuildInfo, dependencies: readonly ts.SourceFile[] = []): void {
   const cachePath = path.join(outDir, '.hosanna-build-cache');
   const identity = getTranspilerBuildIdentity();
   const cache: BuildCache = {
@@ -204,6 +233,8 @@ export function saveBuildHash(outDir: string, hash: string): void {
     timestamp: Date.now(),
     version: identity.version,
     buildDate: identity.buildDate,
+    typeScript,
+    dependencies: Object.fromEntries(dependencies.map(file => [path.relative(outDir, file.fileName), sourceHash(file.text)])),
   };
 
   fsExtra.ensureDirSync(outDir);

@@ -1,4 +1,6 @@
-import * as ts from 'typescript';
+import ts from 'typescript';
+import { createHash } from 'crypto';
+import type { TypeScriptBuildInfo } from '../build-cache.js';
 import { FinalizedHsConfig } from '../HsConfig.js';
 import { ExtendedNode, HsDiagnostic, IProgram } from '../interfaces.js';
 import { getCompilerHost, getVirtualFileNames, getVirtualTsConfig } from './im-memory-compiler-host.js';
@@ -155,6 +157,7 @@ const SUPPORTED_NATIVE_STATIC_METHODS: Record<string, Set<string>> = {
 };
 
 function getNativeStaticFunctionReference(node: ts.PropertyAccessExpression, sourceFile: ts.SourceFile): string | undefined {
+  if (!isNativeStaticFunctionValueContext(node)) return;
   const objectName = node.expression.getText(sourceFile);
   const methodName = node.name.getText(sourceFile);
   if (!SUPPORTED_NATIVE_STATIC_METHODS[objectName]?.has(methodName)) {
@@ -204,6 +207,7 @@ export class TSProgram {
 
   checker: ts.TypeChecker;
   tsProgram: ts.Program;
+  buildInfo?: TypeScriptBuildInfo;
   includedFiles: Record<string, boolean>;
   allFilenamesInProgram: string[];
 
@@ -211,12 +215,11 @@ export class TSProgram {
   constructor(private config: FinalizedHsConfig, private program: IProgram) { }
 
   async load() {
-
+    let builder: ts.EmitAndSemanticDiagnosticsBuilderProgram | undefined;
     if (this.config.isVirtualBuild) {
       this.createProgramForVirtualBuild();
-
     } else {
-      this.createProgramForRealBuild();
+      builder = this.createProgramForRealBuild();
     }
 
 
@@ -231,7 +234,9 @@ export class TSProgram {
       ignoreSet.add('2591'); // Cannot find name 'X' (variant in some TS versions)
       console.info(`Virtual build: ignoring error codes 2304, and 2591 (cannot find name 'X')`);
     }
-    const diagnostics = ts.getPreEmitDiagnostics(this.tsProgram)
+    const diagnostics = ts.getPreEmitDiagnostics(builder
+      ? { ...this.tsProgram, getSemanticDiagnostics: builder.getSemanticDiagnostics }
+      : this.tsProgram)
       .filter(diagnostic => {
         const codeStr = diagnostic.code?.toString?.() ?? '';
         return diagnostic.code !== 2578
@@ -244,7 +249,14 @@ export class TSProgram {
         throw new TypeScriptValidationError(reportedDiagnosticCount);
       }
     }
-
+    if (builder) {
+      const options = builder.getCompilerOptions();
+      builder.emit(undefined, (fileName, data) => {
+        if (fileName === options.tsBuildInfoFile) {
+          this.buildInfo = { data, checksum: buildInfoChecksum(options, data) };
+        }
+      }, undefined, true);
+    }
   }
 
   createProgramForRealBuild() {
@@ -264,13 +276,37 @@ export class TSProgram {
       this.includedFiles[fileName] = true;
     });
 
-    this.tsProgram = ts.createProgram({
-      rootNames: parsedConfig.fileNames,
-      // rootNames: ['**/*App.ts'],
-      options: parsedConfig.options,
-    });
-
     this.program.moduleManager.discoverAliasedFiles(parsedConfig);
+    const { fileNames, options } = parsedConfig;
+    if (options.incremental !== undefined || options.composite || options.tsBuildInfoFile) {
+      this.tsProgram = ts.createProgram(fileNames, options);
+      this.buildInfo = undefined;
+      return;
+    }
+    const compilerOptions = {
+      ...options,
+      incremental: true,
+      assumeChangesOnlyAffectDirectDependencies: false,
+      tsBuildInfoFile: path.join(this.config.outDir, '.hosanna.tsbuildinfo'),
+    };
+    const host = ts.createIncrementalCompilerHost(compilerOptions);
+    const cached = this.buildInfo;
+    this.buildInfo = undefined;
+    let previous: ts.EmitAndSemanticDiagnosticsBuilderProgram | undefined;
+    if (typeof cached?.data === 'string' && cached.checksum === buildInfoChecksum(compilerOptions, cached.data)) {
+      previous = ts.readBuilderProgram(compilerOptions, { ...host, readFile: () => cached.data });
+      if (previous) this.buildInfo = cached;
+    }
+    // Without an old program TypeScript uses file versions as initial signatures, invalidating importers on the first body edit.
+    previous ??= ts.createEmitAndSemanticDiagnosticsBuilderProgram([], compilerOptions, host);
+    const builder = ts.createEmitAndSemanticDiagnosticsBuilderProgram(fileNames, compilerOptions, host, previous);
+    this.tsProgram = builder.getProgram();
+    return builder;
+  }
+
+  getImplicitInputs() {
+    return this.tsProgram.getSourceFiles()
+      .filter(file => !this.includedFiles[file.fileName] && !this.tsProgram.isSourceFileDefaultLibrary(file));
   }
 
   getTsConfig() {
@@ -530,7 +566,7 @@ export class TSProgram {
       // Early diagnostics for disallowed globals so tests don't depend on Babel pass
       try {
         if (ts.isIdentifier(node)) {
-          const name = node.getText(sourceFile);
+          const name = sourceFile.text.slice(position, node.end);
           if (name === 'Buffer') {
             addTranspileDiagnostic(DiagnosticMessages.bufferApiNotSupported(), state, false, node);
           } else if (name === 'crypto' || name === 'Crypto') {
@@ -551,7 +587,7 @@ export class TSProgram {
           }
 
           const nativeStaticReference = getNativeStaticFunctionReference(node, sourceFile);
-          if (nativeStaticReference && isNativeStaticFunctionValueContext(node)) {
+          if (nativeStaticReference) {
             addTranspileDiagnostic(
               DiagnosticMessages.nativeStaticFunctionReferenceNotSupported(nativeStaticReference),
               state,
@@ -692,8 +728,6 @@ export class TSProgram {
 
     doPostProcessing(sourceFile, state.file.typeChecker, state);
 
-    //TURN ON FOR EXTRA DEBUGGING
-    // reportFlaggedNodes(sourceFile);
     return [nodeMap, nodeMapByEndLocation];
   }
 
@@ -716,6 +750,10 @@ export class TSProgram {
     // Add specific cleanup logic here if needed
   }
 
+}
+
+function buildInfoChecksum(options: ts.CompilerOptions, data: string): string {
+  return createHash('sha256').update(JSON.stringify(options)).update(data).digest('hex');
 }
 
 const CLOSURE_SCOPE_GLOBALS = ['Math', 'Object', 'Array', 'String', 'Number', 'Boolean', 'console'];
@@ -1174,40 +1212,8 @@ function isExternalDiagnostic(diagnostic: ts.Diagnostic, includedFiles: Record<s
   return false;
 }
 
-// Global list to track modified nodes
-const modifiedNodes: { node: ts.Node, flags: Partial<Record<ClosureInfoFlag, boolean>> }[] = [];
-
 function assignClosureFlagToNode(node: ts.Node, flag: ClosureInfoFlag, value: boolean) {
-  // Assign the flag
   node[flag] = value;
-  // Log the assignment
-  // console.info(`Assigned ${flag} = ${value} to node: ${ts.SyntaxKind[node.kind]} - "${node.getText()}"`);
-  // Add to modifiedNodes if not already present, or update flags
-  const existing = modifiedNodes.find(entry => entry.node === node);
-  if (existing) {
-    existing.flags[flag] = value;
-  } else {
-    modifiedNodes.push({ node, flags: { [flag]: value } });
-  }
-}
-
-// eslint-disable-next-line @typescript-eslint/no-unused-vars, unused-imports/no-unused-vars
-function reportFlaggedNodes(sourceFile: ts.SourceFile) {
-  console.info(`\n=== Flagged Nodes Report ${sourceFile.fileName}===`);
-  if (modifiedNodes.length === 0) {
-    console.info("No nodes were flagged.");
-    return;
-  }
-  modifiedNodes.forEach(({ node, flags }, index) => {
-    console.info(`Node ${index + 1}: ${ts.SyntaxKind[node.kind]} - "${node.getText()}" from "${node.parent?.getText()}"`);
-    console.info("  Flags:");
-    for (const flag in flags) {
-      if (flags[flag as ClosureInfoFlag] !== undefined) {
-        console.info(`    ${flag}: ${flags[flag as ClosureInfoFlag]}`);
-      }
-    }
-  });
-  console.info("===========================\n");
 }
 
 /**
@@ -1216,30 +1222,19 @@ function reportFlaggedNodes(sourceFile: ts.SourceFile) {
  * We need to preserve `invalid` so BrightScript can apply the default value.
  */
 function flagArgumentsForTruthyDefaultHandling(callNode: ts.CallExpression, typeChecker: ts.TypeChecker) {
+  if (!callNode.arguments.length) return;
   const signature = typeChecker.getResolvedSignature(callNode);
   if (!signature) return;
 
-  for (let i = 0; i < callNode.arguments.length; i++) {
-    const arg = callNode.arguments[i];
-    if (i >= signature.parameters.length) continue;
-
+  for (let i = 0; i < callNode.arguments.length && i < signature.parameters.length; i++) {
     const param = signature.parameters[i];
+    const declaration = param.valueDeclaration;
+    if (!declaration || !ts.isParameter(declaration) || !declaration.initializer) continue;
     const paramType = getCachedTypeOfSymbolAtLocation(typeChecker, param, callNode);
+    if (!isStrictBooleanType(paramType)) continue;
+    const arg = callNode.arguments[i];
     const argType = getCachedType(typeChecker, arg);
-
-    // Skip if argument is already strictly boolean
-    if (isStrictBooleanType(argType)) continue;
-
-    // Check: param is boolean, arg is nullable, and param has default value
-    const paramIsBool = isStrictBooleanType(paramType);
-    const argIsNullable = isNullableType(argType, typeChecker);
-
-    const paramDecl = param.valueDeclaration;
-    const paramHasDefault = paramDecl &&
-                            ts.isParameter(paramDecl) &&
-                            paramDecl.initializer !== undefined;
-
-    if (paramIsBool && argIsNullable && paramHasDefault) {
+    if (!isStrictBooleanType(argType) && isNullableType(argType, typeChecker)) {
       (arg as any)['_needsTruthyPreserveInvalid'] = true;
     }
   }
