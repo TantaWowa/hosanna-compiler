@@ -1,4 +1,6 @@
-import * as ts from 'typescript';
+import ts from 'typescript';
+import { createHash } from 'crypto';
+import type { TypeScriptBuildInfo } from '../build-cache.js';
 import { FinalizedHsConfig } from '../HsConfig.js';
 import { ExtendedNode, HsDiagnostic, IProgram } from '../interfaces.js';
 import { getCompilerHost, getVirtualFileNames, getVirtualTsConfig } from './im-memory-compiler-host.js';
@@ -204,6 +206,7 @@ export class TSProgram {
 
   checker: ts.TypeChecker;
   tsProgram: ts.Program;
+  buildInfo?: TypeScriptBuildInfo;
   includedFiles: Record<string, boolean>;
   allFilenamesInProgram: string[];
 
@@ -211,12 +214,11 @@ export class TSProgram {
   constructor(private config: FinalizedHsConfig, private program: IProgram) { }
 
   async load() {
-
+    let builder: ts.EmitAndSemanticDiagnosticsBuilderProgram | undefined;
     if (this.config.isVirtualBuild) {
       this.createProgramForVirtualBuild();
-
     } else {
-      this.createProgramForRealBuild();
+      builder = this.createProgramForRealBuild();
     }
 
 
@@ -231,7 +233,9 @@ export class TSProgram {
       ignoreSet.add('2591'); // Cannot find name 'X' (variant in some TS versions)
       console.info(`Virtual build: ignoring error codes 2304, and 2591 (cannot find name 'X')`);
     }
-    const diagnostics = ts.getPreEmitDiagnostics(this.tsProgram)
+    const diagnostics = ts.getPreEmitDiagnostics(builder
+      ? { ...this.tsProgram, getSemanticDiagnostics: builder.getSemanticDiagnostics }
+      : this.tsProgram)
       .filter(diagnostic => {
         const codeStr = diagnostic.code?.toString?.() ?? '';
         return diagnostic.code !== 2578
@@ -244,7 +248,14 @@ export class TSProgram {
         throw new TypeScriptValidationError(reportedDiagnosticCount);
       }
     }
-
+    if (builder) {
+      const options = builder.getCompilerOptions();
+      builder.emit(undefined, (fileName, data) => {
+        if (fileName === options.tsBuildInfoFile) {
+          this.buildInfo = { data, checksum: buildInfoChecksum(options, data) };
+        }
+      }, undefined, true);
+    }
   }
 
   createProgramForRealBuild() {
@@ -264,13 +275,37 @@ export class TSProgram {
       this.includedFiles[fileName] = true;
     });
 
-    this.tsProgram = ts.createProgram({
-      rootNames: parsedConfig.fileNames,
-      // rootNames: ['**/*App.ts'],
-      options: parsedConfig.options,
-    });
-
     this.program.moduleManager.discoverAliasedFiles(parsedConfig);
+    const { fileNames, options } = parsedConfig;
+    if (options.incremental !== undefined || options.composite || options.tsBuildInfoFile) {
+      this.tsProgram = ts.createProgram(fileNames, options);
+      this.buildInfo = undefined;
+      return;
+    }
+    const compilerOptions = {
+      ...options,
+      incremental: true,
+      assumeChangesOnlyAffectDirectDependencies: false,
+      tsBuildInfoFile: path.join(this.config.outDir, '.hosanna.tsbuildinfo'),
+    };
+    const host = ts.createIncrementalCompilerHost(compilerOptions);
+    const cached = this.buildInfo;
+    this.buildInfo = undefined;
+    let previous: ts.EmitAndSemanticDiagnosticsBuilderProgram | undefined;
+    if (typeof cached?.data === 'string' && cached.checksum === buildInfoChecksum(compilerOptions, cached.data)) {
+      previous = ts.readBuilderProgram(compilerOptions, { ...host, readFile: () => cached.data });
+      if (previous) this.buildInfo = cached;
+    }
+    // Without an old program TypeScript uses file versions as initial signatures, invalidating importers on the first body edit.
+    previous ??= ts.createEmitAndSemanticDiagnosticsBuilderProgram([], compilerOptions, host);
+    const builder = ts.createEmitAndSemanticDiagnosticsBuilderProgram(fileNames, compilerOptions, host, previous);
+    this.tsProgram = builder.getProgram();
+    return builder;
+  }
+
+  getImplicitInputs() {
+    return this.tsProgram.getSourceFiles()
+      .filter(file => !this.includedFiles[file.fileName] && !this.tsProgram.isSourceFileDefaultLibrary(file));
   }
 
   getTsConfig() {
@@ -692,8 +727,6 @@ export class TSProgram {
 
     doPostProcessing(sourceFile, state.file.typeChecker, state);
 
-    //TURN ON FOR EXTRA DEBUGGING
-    // reportFlaggedNodes(sourceFile);
     return [nodeMap, nodeMapByEndLocation];
   }
 
@@ -716,6 +749,10 @@ export class TSProgram {
     // Add specific cleanup logic here if needed
   }
 
+}
+
+function buildInfoChecksum(options: ts.CompilerOptions, data: string): string {
+  return createHash('sha256').update(JSON.stringify(options)).update(data).digest('hex');
 }
 
 const CLOSURE_SCOPE_GLOBALS = ['Math', 'Object', 'Array', 'String', 'Number', 'Boolean', 'console'];

@@ -28,7 +28,7 @@ import { generateEmbeddedBrsFileForTests } from './test-utils.js';
 import { clearEnumMap } from './babel/enumMap.js';
 import { clearTypeCaches } from './TypeUtils.js';
 import { clearVirtualFiles } from './typescript/im-memory-compiler-host.js';
-import { computeBuildHash, getCachedBuildHash, getTranspilerBuildIdentity, saveBuildHash } from './build-cache.js';
+import { computeBuildHash, getCachedBuildHash, readBuildCache, getTranspilerBuildIdentity, saveBuildHash } from './build-cache.js';
 import { generateNodeLibraryWrappers } from './node-library/NodeLibraryGenerator.js';
 import { validateCoreRuntimeClasses } from './CoreCompletenessCheck.js';
 import { copyConfiguredStaticFiles } from './static-file-utils.js';
@@ -155,18 +155,14 @@ export class Program implements IProgram {
         }
       }
 
-      // Build cache check - skip for virtual builds and when forceRebuild is enabled
-      if (!this.config.isVirtualBuild && !this.config.forceRebuild) {
-        const currentHash = computeBuildHash(this.config);
-        const cachedHash = getCachedBuildHash(this.config.outDir);
-
-        if (cachedHash === currentHash && existsSync(this.config.outDir)) {
+      if (!this.config.isVirtualBuild) {
+        this.pendingBuildHash = computeBuildHash(this.config);
+        const cache = this.config.forceRebuild ? null : readBuildCache(this.config.outDir);
+        if (getCachedBuildHash(this.config.outDir, cache) === this.pendingBuildHash) {
           console.info('✅ Build cache hit - no changes detected, skipping build');
           return; // Early exit - build is still good!
         }
-        // Save this hash after a successful build: it describes the sources as
-        // they were when the build started, and avoids a second full hash pass.
-        this.pendingBuildHash = currentHash;
+        this.tsProgram.buildInfo = cache?.typeScript;
       }
 
       if (this.config.logLevel && this.getLogLevelNumber(this.config.logLevel as any) >= 4) {
@@ -326,7 +322,7 @@ export class Program implements IProgram {
       // Save build hash after successful build (skip for virtual builds)
       if (!this.config.isVirtualBuild) {
         const finalHash = this.pendingBuildHash ?? computeBuildHash(this.config);
-        saveBuildHash(this.config.outDir, finalHash);
+        saveBuildHash(this.config.outDir, finalHash, this.tsProgram.buildInfo, this.tsProgram.getImplicitInputs());
       }
 
       console.info();
