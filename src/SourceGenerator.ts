@@ -1,4 +1,5 @@
 import * as path from 'path';
+import type { EmissionCache } from './emission-cache.js';
 import { HsFile } from './HsFile.js';
 import { FinalizedHsConfig, SourceGenerationOptions, TranspileOptions } from './HsConfig.js';
 import { HsPlatform } from './interfaces.js';
@@ -9,6 +10,7 @@ import { replaceExtension } from './utils.js';
 export class SourceGenerator {
   transpileOptions: TranspileOptions;
   generationOptions: SourceGenerationOptions;
+  emissionCache?: EmissionCache;
 
   outputFilesByPath = {} as Record<string, HsFile>;
   nonTranspiledFilesByPath = {} as Record<string, HsFile>;
@@ -35,6 +37,7 @@ export class SourceGenerator {
 
   start() {
     console.info('Starting Source Generation');
+    this.emissionCache = undefined;
     this.outputFilesByPath = {};
     this.nonTranspiledFilesByPath = {};
     clearSourceMaps();
@@ -144,10 +147,14 @@ export class SourceGenerator {
         this.resetBundleFile();
         return;
       }
-      const result = this.currentBundleFile.sourceNode.toStringWithSourceMap();
-      this.currentBundleFile.transpiledCode = result.code;
-      this.currentBundleFile.sourceMap = result.map;
-      addSourceMap(this.currentBundlePath, result.map);
+      const bundle = this.currentBundleFile;
+      if (!this.emissionCache?.restoreBundle(bundle)) {
+        const result = bundle.sourceNode.toStringWithSourceMap();
+        bundle.transpiledCode = result.code;
+        bundle.sourceMap = result.map;
+        bundle.bundleMap = result.map.toJSON();
+      }
+      addSourceMap(this.currentBundlePath, bundle.bundleMap);
 
       this.resetBundleFile();
     }

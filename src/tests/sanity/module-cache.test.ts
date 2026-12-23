@@ -468,3 +468,64 @@ it('sanity: refreshes dependent inferred signatures before reusing them on the n
   expect(verified.status, verified.output).toBe(0);
   expect(verified.output).toContain('Reused 2 of 3 BrightScript modules');
 }, 30000);
+
+it('sanity: reuses the maps of unchanged bundles and regenerates deleted outputs', () => {
+  project();
+  const config = JSON.parse(read('hsconfig.json'));
+  config.sourceGenerationOptions.maxLines = 2;
+  config.transpileOptions = { generateIndividualSourceWhenBundling: true };
+  write('hsconfig.json', JSON.stringify(config));
+  write('third.ts', 'export function label(): string { return "value"; }');
+  const clean = run();
+  expect(clean.status, clean.output).toBe(0);
+  const bundle = read('output/source/source-1.brs');
+  const map = read('output/source/source-1.brs.map');
+  rmSync(path.join(cwd, 'output/source'), { recursive: true });
+  write('main.ts', 'export function count(): number { return 112; }');
+  const edit = run('scripts/verify-incremental.mjs');
+  expect(edit.status, edit.output).toBe(0);
+  expect(edit.output).toContain('Reused 2 bundle maps');
+  expect(read('output/source/source-1.brs')).toEqual(bundle);
+  expect(read('output/source/source-1.brs.map')).toEqual(map);
+}, 30000);
+
+it('sanity: restores local interfaces and type aliases in an unchanged module before emitting a dependent', () => {
+  project();
+  write('main.ts', `export interface Sized { width: number }
+    export class Size { get width(): number { return 42; } }
+    export function area(n: number): number {
+      type Unit = number;
+      interface Dimensions { width: Unit }
+      const box: Dimensions = { width: n };
+      return box.width * n;
+    }`);
+  const use = (n: number) => `import { area, Sized } from './main';
+    export function other(item: Sized): number { return item.width + area(${n}); }`;
+  write('other.ts', use(2));
+  const initial = run();
+  expect(initial.status, initial.output).toBe(0);
+  write('other.ts', use(3));
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(verified.output).toContain('Restored declaration metadata for 1 module');
+  expect(read('output/source/source-0.brs')).toContain('hs_read_interface_field(item, "width")');
+}, 30000);
+
+it('sanity: rebuilds bundle maps when an early change moves unedited modules to different bundles', () => {
+  project();
+  const config = JSON.parse(read('hsconfig.json'));
+  config.sourceGenerationOptions.maxLines = 3;
+  config.transpileOptions = { generateIndividualSourceWhenBundling: false };
+  write('hsconfig.json', JSON.stringify(config));
+  write('third.ts', 'export function label(): string { return "π"; }');
+  write('zlast.ts', 'export function width(): number { return 64; }');
+  const clean = run();
+  expect(clean.status, clean.output).toBe(0);
+  expect(JSON.parse(read('output/source/source-1.brs.map')).sources).toEqual(['third.ts', 'zlast.ts']);
+  write('main.ts', 'export function count(): number {\nreturn 112; }');
+  const edit = run('scripts/verify-incremental.mjs');
+  expect(edit.status, edit.output).toBe(0);
+  expect(edit.output).toContain('Reused 3 of 4 BrightScript modules');
+  expect(JSON.parse(read('output/source/source-1.brs.map')).sources).toEqual(['other.ts', 'third.ts']);
+  expect(JSON.parse(read('output/source/source-2.brs.map')).sourcesContent).toEqual([read('zlast.ts')]);
+}, 30000);
