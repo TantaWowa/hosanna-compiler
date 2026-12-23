@@ -45,8 +45,8 @@ export const eslintToHsMapping: Record<string, string | string[]> = {
   ...pkgMapping,
   // Published metadata through 2.0.0 maps only the disabled case.
   'no-await-expression': Array.isArray(pkgMapping['no-await-expression'])
-    ? pkgMapping['no-await-expression']
-    : ['HS-1032', 'HS-1150', 'HS-1151', 'HS-1152', 'HS-1153', 'HS-1154', 'HS-1155', 'HS-1156'],
+    ? pkgMapping['no-await-expression'].filter(code => code !== 'HS-1153')
+    : ['HS-1032', 'HS-1150', 'HS-1151', 'HS-1152', 'HS-1154', 'HS-1155', 'HS-1156'],
   'no-basic-type-binary-comparison': mergeNoBasicTypeBinaryHsCodes(
     pkgMapping['no-basic-type-binary-comparison'] ?? ESLINT_RULE_TO_HS_FALLBACK['no-basic-type-binary-comparison']
   ),

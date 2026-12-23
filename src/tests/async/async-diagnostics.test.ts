@@ -17,7 +17,7 @@ function getPromisesCode() {
 describe('async/await: diagnostics', async () => {
   it('resolves the ESLint rule for both disabled and unsupported async syntax', () => {
     expect(resolveToHsCodes('no-await-expression')).toEqual([
-      'hs-1032', 'hs-1150', 'hs-1151', 'hs-1152', 'hs-1153', 'hs-1154', 'hs-1155', 'hs-1156'
+      'hs-1032', 'hs-1150', 'hs-1151', 'hs-1152', 'hs-1154', 'hs-1155', 'hs-1156'
     ]);
   });
 
@@ -309,7 +309,7 @@ describe('async/await: diagnostics', async () => {
     ], /.*HS-1041|ArrayDestructuring.*/, false, ASYNC_ON);
   });
 
-  it('await inside finally block is rejected with HS-1153', async () => {
+  it('still rejects nested var in a suspending finally block', async () => {
     await transpileAndExpectBrsErrors([
       getPromisesCode(),
       new HsTestFile('source/main.ts', `
@@ -322,7 +322,8 @@ describe('async/await: diagnostics', async () => {
           } catch (e) {
             return -1;
           } finally {
-            await 2;
+            var value = 2;
+            await value;
           }
         }
         function _main() {
@@ -330,6 +331,6 @@ describe('async/await: diagnostics', async () => {
           ht_return([ht_testResult(1, 1)]);
         }
       `),
-    ], /.*AwaitInFinallyNotSupported.*/, false, ASYNC_ON);
+    ], /.*'var' declarations inside nested statements.*/, false, ASYNC_ON);
   });
 });

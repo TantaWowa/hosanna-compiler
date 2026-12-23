@@ -54,13 +54,15 @@ export const expression = async function () { return 'expression'; };`;
     const source = `export async function load() { return await 1; }
 export function register() { return async () => await 2; }
 export async function iterate() { for await (const value of [1]) { use(value); } }
+export async function finish() { try { return 1; } finally { await 3; } }
 function use(value: number) {}`;
     const { status, output } = compile(source, enabled);
     expect(status).toBe(1);
     expectError(output, source, 'await 1', 'HS-1032', 'transpileOptions.enableAsyncAwait');
     expectError(output, source, 'await 2', 'HS-1032', '.then(');
     expectError(output, source, 'await (const', 'HS-1032', '.then(');
-    expect(output).toContain('Errors: 3');
+    expectError(output, source, 'await 3', 'HS-1032', 'transpileOptions.enableAsyncAwait');
+    expect(output).toContain('Errors: 4');
     expect(output).not.toContain('HS-1154');
   });
 
@@ -69,7 +71,7 @@ function use(value: number) {}`;
   while (ready) { await items[0]; }
   for await (const item of items) { cleanup(); }
   switch (items.length) { case 1: await 11; break; }
-  try { cleanup(); } finally { await 12; }
+  try { cleanup(); } finally { const value = 1 + await 12; }
   const incremented = 1 + await 13;
   const selected = ready && await 14;
   let alternative = 0;
@@ -91,7 +93,7 @@ function cleanup() {}`;
     expectError(output, source, 'await items[0]', 'HS-1151', 'promise chain');
     expectError(output, source, 'await (const', 'HS-1151', 'promise chain');
     expectError(output, source, 'await 11', 'HS-1152', 'if/else');
-    expectError(output, source, 'await 12', 'HS-1153', '.finally(');
+    expectError(output, source, 'await 12', 'HS-1150', 'const value = await');
     expectError(output, source, 'await 13', 'HS-1150', 'const value = await');
     expectError(output, source, 'await 14', 'HS-1150', 'if/else');
     expectError(output, source, 'await 15', 'HS-1150', 'if/else');
@@ -150,7 +152,7 @@ function read() { return Promise.resolve(1); }`;
       function read() { return Promise.resolve(1); }
       function use(value: number) { return value; }
       function loadItem(value: number) { return Promise.resolve(value); }
-      function cleanup() {}
+      function cleanup() { return Promise.resolve(0); }
       function onMount(callback: () => void) { callback(); }
       async function load() { return await read(); }
       export async function example(ready: boolean, items: number[]) {
@@ -167,7 +169,7 @@ function read() { return Promise.resolve(1); }`;
         let chain = Promise.resolve(0);
         for (const item of items) { chain = chain.then(() => loadItem(item)); }
         await chain;
-        return load().finally(() => cleanup());
+        try { return await load(); } finally { await cleanup(); }
       }
     `, true);
     expect(status, output).toBe(0);

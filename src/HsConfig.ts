@@ -122,8 +122,8 @@ export interface TranspileOptions {
    * initializer (including conditional initializers), simple assignment, return
    * value, ordinary call argument or ordinary array element.
    * Branches, try/catch/finally, for-of and conditional initializers may suspend.
-   * Unsupported loops, switch, awaits in finally, other conditional expressions
-   * and other unsupported shapes receive HS-1150 through HS-1156.
+   * Unsupported loops, switch, other conditional expressions and unsupported
+   * shapes receive HS-1150 through HS-1152 or HS-1154 through HS-1156.
    * Every await queues and suspends, including plain values and already-settled or
    * rejected promises. Async-result `then`, `catch`, and `finally` reactions also
    * queue FIFO through a per-interpreter TimerService scheduler. Application-created

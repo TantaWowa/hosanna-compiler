@@ -538,23 +538,231 @@ describe('async/await: preserve synchronous finally around awaited operations', 
       `),
     ], /.*HS-1032|AwaitExpressionNotSupported.*/, false, ASYNC_OFF);
   });
+});
 
-  it('still rejects await inside finally with HS-1153', async () => {
-    await transpileAndExpectBrsErrors([
-      new HsTestFile('source/main.ts', `
-        // hs:no-module
-        async function load(n: number) {
+describe('async/await: await inside finally', () => {
+  it('waits once for pending cleanup on fallthrough, return, throw and rejection', async () => {
+    await compareTrace(`
+      async function processInput(mode: string, gate: Promise<string>, events: string[]) {
+        try {
+          if (mode === 'return') return 'value';
+          if (mode === 'throw') throw new Error('thrown');
+          if (mode === 'reject') return await Promise.reject(new Error('rejected'));
+        } finally {
+          events.push('start:' + mode);
+          const label = await gate;
+          await 0;
+          events.push(label + ':' + mode);
+        }
+        events.push('after');
+        return 'fallthrough';
+      }
+      function driveCase(events: string[]) {
+        let release!: (value: string) => void;
+        const gate = new Promise<string>(resolve => { release = resolve; });
+        for (const mode of ['fall', 'return', 'throw', 'reject']) {
+          processInput(mode, gate, events).then(
+            value => { events.push('ok:' + value); },
+            (error: Error) => { events.push('error:' + error.message); },
+          );
+        }
+        const settle = async () => {
+          await 0;
+          await 0;
+          events.push('release');
+          release('clean');
+          events.push('released');
+        };
+        settle();
+        events.push('caller');
+      }
+    `, [
+      'start:fall', 'start:return', 'start:throw', 'caller', 'start:reject',
+      'release', 'released', 'clean:fall', 'after', 'clean:return', 'clean:throw', 'clean:reject',
+      'ok:fallthrough', 'ok:value', 'error:thrown', 'error:rejected',
+    ]);
+  });
+
+  it('rejects with a pending cleanup failure after a return from try or catch', async () => {
+    await compareTrace(`
+      async function load(input: Promise<number>, gate: Promise<void>, events: string[]) {
+        try {
+          return await input;
+        } catch (e) {
+          events.push('recover');
+          return await 5;
+        } finally {
+          events.push('cleanup');
+          await gate;
+          events.push('unexpected resume');
+        }
+      }
+      function driveCase(events: string[]) {
+        let fail!: (reason: Error) => void;
+        const gate = new Promise<void>((_, reject) => { fail = reject; });
+        const onError = (error: Error) => { events.push(error.message); };
+        load(Promise.resolve(1), gate, events).catch(onError);
+        load(Promise.reject(new Error('input')), gate, events).catch(onError);
+        const release = async () => {
+          await 0;
+          await 0;
+          events.push('reject');
+          fail(new Error('cleanup failed'));
+          events.push('rejected');
+        };
+        release();
+      }
+    `, ['cleanup', 'recover', 'cleanup', 'reject', 'rejected', 'cleanup failed', 'cleanup failed']);
+  });
+
+  it('routes nested cleanup errors to outer catches and lets cleanup replace a pending result', async () => {
+    await compareTrace(`
+      class Runner {
+        label = 'method';
+        async run(input: Promise<number>, cleanup: Promise<number>, events: string[]) {
           try {
-            return n;
+            try {
+              return await input;
+            } finally {
+              events.push('inner');
+              const code = await cleanup;
+              events.push(this.label + ':' + code);
+              if (code === 1) throw new Error('cleanup');
+              if (code === 2) return await 42;
+            }
+          } catch (e) {
+            events.push('caught:' + (e as Error).message);
+            return await -1;
           } finally {
-            await 1;
+            await 0;
+            events.push('outer');
           }
         }
-        function _main() {
-          load(1);
-          ht_return([ht_testResult(1, 1)]);
+      }
+      function driveCase(events: string[]) {
+        const runner = new Runner();
+        const drive = async () => {
+          for (const code of [0, 1, 2, 3]) {
+            const input = code < 2 ? Promise.resolve(7) : Promise.reject(new Error('original'));
+            const cleanup = code < 3 ? Promise.resolve(code) : Promise.reject(new Error('replacement'));
+            const value = await runner.run(input, cleanup, events);
+            events.push('result:' + value);
+          }
+        };
+        drive();
+      }
+    `, [
+      'inner', 'method:0', 'outer', 'result:7',
+      'inner', 'method:1', 'caught:cleanup', 'outer', 'result:-1',
+      'inner', 'method:2', 'outer', 'result:42',
+      'inner', 'caught:replacement', 'outer', 'result:-1',
+    ]);
+  });
+
+  it('preserves the original rejection across caught errors and sibling finalizers in an arrow', async () => {
+    await compareTrace(`
+      function driveCase(events: string[]) {
+        const run = async () => {
+          try {
+            return await Promise.reject(undefined);
+          } finally {
+            try {
+              await Promise.reject('first');
+            } catch (e) {
+              events.push(e as string);
+            } finally {
+              await 0;
+              events.push('first cleanup');
+            }
+            try {
+              await Promise.reject('second');
+            } catch (e) {
+              events.push(e as string);
+            } finally {
+              await 0;
+              events.push('second cleanup');
+            }
+          }
+        };
+        run().then(
+          () => { events.push('unexpected'); },
+          reason => { events.push('rejected:' + (reason === undefined)); },
+        );
+      }
+    `, ['first', 'first cleanup', 'second', 'second cleanup', 'rejected:true']);
+  });
+
+  it('runs each crossed finalizer before continuing or breaking a loop', async () => {
+    await compareTrace(`
+      async function processItems(items: number[], events: string[]) {
+        for (const item of items) {
+          try {
+            try {
+              if (item === 1) continue;
+              if (item === 2) return 'discarded';
+              break;
+            } finally {
+              await 0;
+              events.push('inner:' + item);
+              if (item === 2) continue;
+            }
+          } finally {
+            await 0;
+            events.push('outer:' + item);
+            try {
+              if (item === 3) continue;
+            } finally {
+              events.push('last:' + item);
+            }
+            if (item === 4) {
+              try {
+                continue;
+              } catch (e) {
+                events.push('unexpected catch');
+              }
+            }
+          }
         }
-      `),
-    ], /.*AwaitInFinallyNotSupported.*/, false, ASYNC_ON);
+        return 'done';
+      }
+      function driveCase(events: string[]) {
+        processItems([1, 2, 3, 4, 5, 6], events).then(value => { events.push(value); });
+      }
+    `, [
+      'inner:1', 'outer:1', 'last:1', 'inner:2', 'outer:2', 'last:2',
+      'inner:3', 'outer:3', 'last:3', 'inner:4', 'outer:4', 'last:4',
+      'inner:5', 'outer:5', 'last:5', 'done',
+    ]);
+  });
+
+  it('awaits generator cleanup when a consumer closes the iterator early', async () => {
+    await compareTrace(`
+      async function* pages(events: string[]) {
+        try {
+          yield 1;
+          yield 2;
+          yield 3;
+        } finally {
+          events.push('closing');
+          await 0;
+          events.push('closed');
+        }
+      }
+      async function consume(events: string[]) {
+        for await (const page of pages(events)) {
+          try {
+            if (page === 1) continue;
+            break;
+          } finally {
+            await 0;
+            events.push('page:' + page);
+          }
+        }
+        events.push('done');
+      }
+      function driveCase(events: string[]) {
+        consume(events);
+      }
+    `, ['page:1', 'page:2', 'closing', 'closed', 'done']);
   });
 });
