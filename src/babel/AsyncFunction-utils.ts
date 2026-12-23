@@ -30,7 +30,7 @@
  *   await e;   const x = await e;   x = await e;   this.x = await e;   return await e;
  * plus ordinary call arguments, array elements, if/else tests, ternaries, logical guards and try/catch/finally.
  */
-import { ArrowFunctionExpression, ClassMethod, FunctionDeclaration, FunctionExpression, AwaitExpression, ForOfStatement, Identifier, YieldExpression, blockStatement, returnStatement, VISITOR_KEYS } from '@babel/types';
+import { ArrowFunctionExpression, ClassMethod, FunctionDeclaration, FunctionExpression, AwaitExpression, ForOfStatement, Identifier, NumericLiteral, StringLiteral, VariableDeclarator, YieldExpression, blockStatement, returnStatement, VISITOR_KEYS } from '@babel/types';
 import { Binding, NodePath, Scope } from '@babel/traverse';
 import ts from 'typescript';
 import { ClosureInfoFlag } from '../typescript/TSProgram.js';
@@ -70,13 +70,9 @@ const BRS_AA_INTRINSIC_METHODS = new Set([
   'setmodecasesensitive',
 ]);
 
-interface AsyncObjectParamBinding {
-  key: any;
-  keyName: string;
-  useBracketAccess: boolean;
-  useLookupAccess: boolean;
-  target: any;
-  stateKey: string;
+interface AsyncBinding {
+  key: Identifier | StringLiteral | NumericLiteral | number;
+  target: Identifier & { hsAsyncStateKey?: string };
   defaultRight?: any;
 }
 
@@ -86,7 +82,7 @@ interface AsyncParamInfo {
   stateKey?: string;
   node: any;
   defaultRight?: any;
-  bindings?: AsyncObjectParamBinding[];
+  bindings?: AsyncBinding[];
 }
 
 export interface AsyncInfo {
@@ -300,104 +296,75 @@ function toStatementList(stmtOrBlock: any): any[] {
   return stmtOrBlock.type === 'BlockStatement' ? stmtOrBlock.body : [stmtOrBlock];
 }
 
-function markSuppressedAsyncParamPatterns(node: any) {
+function markSuppressedAsyncPatterns(node: any) {
   if (!node || typeof node !== 'object') {
     return;
   }
   if (node.type === 'ObjectPattern') {
-    node._hsAsyncParamPattern = true;
+    node._hsAsyncPattern = true;
     for (const prop of node.properties ?? []) {
       if (prop?.type === 'ObjectProperty') {
-        markSuppressedAsyncParamPatterns(prop.value);
+        markSuppressedAsyncPatterns(prop.value);
       } else if (prop?.type === 'RestElement') {
-        markSuppressedAsyncParamPatterns(prop.argument);
+        markSuppressedAsyncPatterns(prop.argument);
       }
     }
   } else if (node.type === 'ArrayPattern') {
-    node._hsAsyncParamPattern = true;
+    node._hsAsyncPattern = true;
     for (const el of node.elements ?? []) {
-      markSuppressedAsyncParamPatterns(el);
+      markSuppressedAsyncPatterns(el);
     }
   } else if (node.type === 'AssignmentPattern') {
-    markSuppressedAsyncParamPatterns(node.left);
+    markSuppressedAsyncPatterns(node.left);
   } else if (node.type === 'RestElement') {
-    markSuppressedAsyncParamPatterns(node.argument);
+    markSuppressedAsyncPatterns(node.argument);
   }
 }
 
-function validateAsyncObjectPatternParam(pattern: any, info: AsyncInfo, state: TranspileState): AsyncObjectParamBinding[] | undefined {
-  markSuppressedAsyncParamPatterns(pattern);
-  const bindings: AsyncObjectParamBinding[] = [];
-  let valid = true;
-
-  for (const prop of pattern.properties ?? []) {
-    if (prop.type === 'RestElement') {
-      diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
-        'object rest properties in destructured parameters are not supported in async functions. Accept one object and read its properties instead.'), prop);
-      valid = false;
+function validateAsyncPattern(pattern: any, info: AsyncInfo, state: TranspileState, kind: 'parameters' | 'locals'): AsyncBinding[] {
+  markSuppressedAsyncPatterns(pattern);
+  const bindings: AsyncBinding[] = [];
+  const isArray = pattern.type === 'ArrayPattern';
+  const parts = isArray ? pattern.elements : pattern.properties;
+  const unsupported = (detail: string, at: any) => {
+    const advice = kind === 'parameters'
+      ? 'Accept one object and read its properties instead.'
+      : 'Await the result in a temporary and read its properties or elements instead.';
+    diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(`${detail} are not supported in async functions. ${advice}`), at);
+  };
+  for (const [index, part] of parts.entries()) {
+    if (!part) continue;
+    if (part.type === 'RestElement') {
+      unsupported(`${isArray ? 'array rest elements' : 'object rest properties'} in destructured ${kind}`, part);
       continue;
     }
-    if (prop.type !== 'ObjectProperty') {
-      diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
-        'only flat object destructured parameters are supported in async functions. Accept one object and read its properties instead.'), prop);
-      valid = false;
+    if (!isArray && part.computed) {
+      unsupported(`computed property keys in destructured ${kind}`, part);
       continue;
     }
-    if (prop.computed) {
-      diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
-        'computed property keys in destructured parameters are not supported in async functions. Accept one object and read its properties instead.'), prop);
-      valid = false;
+    if (!isArray && !['Identifier', 'StringLiteral', 'NumericLiteral'].includes(part.key?.type)) {
+      unsupported(`these property keys in destructured ${kind}`, part.key ?? part);
       continue;
     }
-    let keyName: string;
-    let useBracketAccess = false;
-    let useLookupAccess = false;
-    if (prop.key?.type === 'Identifier') {
-      keyName = prop.key.name;
-      useLookupAccess = BRS_AA_INTRINSIC_METHODS.has(keyName.toLowerCase());
-      useBracketAccess = isBrightScriptReservedWord(keyName);
-    } else if (prop.key?.type === 'StringLiteral') {
-      keyName = prop.key.value;
-      useLookupAccess = BRS_AA_INTRINSIC_METHODS.has(keyName.toLowerCase());
-      useBracketAccess = true;
-    } else if (prop.key?.type === 'NumericLiteral') {
-      keyName = String(prop.key.value);
-      useBracketAccess = true;
-    } else {
-      diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
-        'unsupported property key in destructured parameter of async function. Accept one object and read its properties instead.'), prop.key ?? prop);
-      valid = false;
+    const value = isArray ? part : part.value;
+    const target = value.type === 'AssignmentPattern' ? value.left : value;
+    if (target.type !== 'Identifier') {
+      unsupported(`nested destructured ${kind}`, target);
       continue;
     }
-
-    let bindingTarget = prop.value;
-    let propDefaultRight: any;
-    if (prop.value?.type === 'AssignmentPattern') {
-      bindingTarget = prop.value.left;
-      propDefaultRight = prop.value.right;
-    }
-    if (bindingTarget?.type !== 'Identifier') {
-      diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
-        'nested destructured parameters are not supported in async functions. Accept one object and read its properties instead.'), bindingTarget ?? prop);
-      valid = false;
+    const defaultRight = value.type === 'AssignmentPattern' ? value.right : undefined;
+    const suspension = findAwait(defaultRight);
+    if (suspension) {
+      diag(info, state, DiagnosticMessages.awaitInUnsupportedPosition(value.type), suspension);
       continue;
     }
-    if (isRoLongInteger(bindingTarget, state)) {
-      bindingTarget.extra = { ...(bindingTarget.extra ?? {}), isRoLongInteger: true };
+    if (isRoLongInteger(target, state)) {
+      target.extra = { ...(target.extra ?? {}), isRoLongInteger: true };
     }
-    markHoisted(bindingTarget, info, state);
-    bindings.push({
-      key: prop.key,
-      keyName,
-      useBracketAccess,
-      useLookupAccess,
-      target: bindingTarget,
-      stateKey: bindingTarget.hsAsyncStateKey ?? bindingTarget.name,
-      defaultRight: propDefaultRight,
-    });
+    markHoisted(target, info, state);
+    bindings.push({ key: isArray ? index : part.key, target, defaultRight });
   }
-
-  return valid ? bindings : undefined;
+  return bindings;
 }
 
 function validateFunction(node: AsyncFunctionNode, state: TranspileState): AsyncInfo {
@@ -433,19 +400,16 @@ function validateFunction(node: AsyncFunctionNode, state: TranspileState): Async
       continue;
     }
     if (target?.type === 'ObjectPattern') {
-      const bindings = validateAsyncObjectPatternParam(target, info, state);
-      if (bindings) {
-        info.params.push({
-          kind: 'object',
-          name: `__hsAsyncParam${index}`,
-          node: p,
-          defaultRight,
-          bindings,
-        });
-      }
+      info.params.push({
+        kind: 'object',
+        name: `__hsAsyncParam${index}`,
+        node: p,
+        defaultRight,
+        bindings: validateAsyncPattern(target, info, state, 'parameters'),
+      });
       continue;
     }
-    markSuppressedAsyncParamPatterns(target);
+    markSuppressedAsyncPatterns(target);
     diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
       'only flat object destructured parameters are supported in async functions. Accept one object or array and read its properties or elements instead.'), target);
   }
@@ -667,7 +631,7 @@ function markLoopBindings(declaration: any, info: AsyncInfo, state: TranspileSta
   for (const { id } of declaration.declarations) {
     if (id.type !== 'Identifier') {
       diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
-        'destructuring declarations are not supported in async function bodies. Assign to a const and read its properties instead.'), id);
+        'destructuring declarations are not supported in suspending loop headers. Use a single identifier and read its properties or elements in the loop body.'), id);
       return false;
     }
     markHoisted(id, info, state, true);
@@ -680,19 +644,28 @@ function validateStatement(stmt: any, info: AsyncInfo, state: TranspileState) {
   if (stmt.type === 'FunctionDeclaration' || stmt.type === 'ClassDeclaration') {
     return;
   }
+  const suspension = findAwait(stmt);
   // spine declarations hoist into the state AA regardless of await
   if (stmt.type === 'VariableDeclaration') {
+    if (stmt.declarations.length > 1 && suspension) {
+      for (const d of stmt.declarations) markSuppressedAsyncPatterns(d.id);
+      diag(info, state, DiagnosticMessages.awaitInUnsupportedPosition(stmt.type), suspension);
+      return;
+    }
     for (const d of stmt.declarations) {
-      if (d.id?.type !== 'Identifier') {
-        diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
-          'destructuring declarations are not supported in async function bodies. Assign to a const and read its properties instead.'), d.id);
-      } else {
+      if (d.id.type === 'Identifier') {
         markHoisted(d.id, info, state);
+      } else if ((stmt.kind === 'const' || stmt.kind === 'let') && unwrapExpression(d.init)?.type === 'AwaitExpression') {
+        d.hsAsyncBindings = validateAsyncPattern(d.id, info, state, 'locals');
+      } else {
+        markSuppressedAsyncPatterns(d.id);
+        diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
+          'destructured locals require a single const or let with an awaited initializer. Assign to a const and read its properties or elements instead.'), d.id);
       }
     }
   }
 
-  if (!findAwait(stmt)) {
+  if (!suspension) {
     // atomic: emitted verbatim into whatever block is current. `var` is
     // function-scoped, so one declared INSIDE an atomic region but read after a
     // suspension would silently die with the step invocation - reject it.
@@ -711,11 +684,6 @@ function validateStatement(stmt: any, info: AsyncInfo, state: TranspileState) {
     case 'ReturnStatement': {
       let expr = stmt.expression ?? stmt.argument;
       if (stmt.type === 'VariableDeclaration') {
-        if (stmt.declarations[0].id.type !== 'Identifier') break;
-        if (stmt.declarations.length !== 1) {
-          diag(info, state, DiagnosticMessages.awaitInUnsupportedPosition(stmt.type), findAwait(stmt));
-          break;
-        }
         expr = stmt.declarations[0].init;
       }
       const ops: AsyncOperation[] = [];
@@ -1924,14 +1892,42 @@ function renderWrapperParams(node: AsyncFunctionNode): any {
   return params;
 }
 
-function renderObjectParamPropertyAccess(paramVar: string, binding: AsyncObjectParamBinding): any[] {
-  if (!binding.useBracketAccess && !binding.useLookupAccess) {
-    return [`${paramVar}.${binding.keyName}`];
+function renderAsyncBindings(out: any[], source: string, bindings: AsyncBinding[]) {
+  for (const { key, target, defaultRight } of bindings) {
+    const slot = `${ASYNC_STATE}.${target.hsAsyncStateKey ?? target.name}`;
+    if (typeof key === 'number') {
+      out.push(indentNode(target, [`${slot} = ${source}[${key}]\n`]));
+    } else {
+      const name = key.type === 'Identifier' ? key.name : String(key.value);
+      const intrinsic = BRS_AA_INTRINSIC_METHODS.has(name.toLowerCase());
+      const access = key.type === 'Identifier' && !intrinsic && !isBrightScriptReservedWord(name)
+        ? [`${source}.${name}`]
+        : [source, '[', key.type === 'StringLiteral' ? chunks(key) : JSON.stringify(name), ']'];
+      if (intrinsic) {
+        out.push(indentNode(target, [`if ${source}.doesExist(${JSON.stringify(name)})\n`]), HsIndent);
+      }
+      out.push(indentNode(target, [`${slot} = `, ...access, '\n']));
+      if (intrinsic) {
+        out.push(HsOutdent, indentNode(target, ['else\n']), HsIndent,
+          indentNode(target, [`${slot} = invalid\n`]), HsOutdent, indentNode(target, ['end if\n']));
+      }
+    }
+    if (defaultRight) {
+      out.push(indentNode(target, [`if ${slot} = invalid\n`]), HsIndent,
+        indentNode(target, [`${slot} = `, chunks(defaultRight), '\n']), HsOutdent, indentNode(target, ['end if\n']));
+    }
   }
-  if (binding.key?.type === 'StringLiteral') {
-    return [paramVar, '[', chunks(binding.key) ?? JSON.stringify(binding.keyName), ']'];
-  }
-  return [`${paramVar}[${JSON.stringify(binding.keyName)}]`];
+}
+
+export function renderAsyncLocalBindings(node: VariableDeclarator & { hsAsyncBindings?: AsyncBinding[] }): HsSourceNode | undefined {
+  if (!node.hsAsyncBindings) return;
+  const source = `${ASYNC_STATE}.__hsResumeValue`;
+  const guard = node.id.type === 'ArrayPattern'
+    ? `if not hs_isArray(${source}) then throw "Expected an array to destructure"\n`
+    : `if ${source} = invalid then throw "Cannot destructure undefined result"\n`;
+  const out: any[] = [createSourceNode(node.id, guard)];
+  renderAsyncBindings(out, source, node.hsAsyncBindings);
+  return createSourceNode(node, out);
 }
 
 function renderWrapperBody(node: AsyncFunctionNode, info: AsyncInfo, asm: AsyncAssembler, stepRef: string, captureScope = false): any[] {
@@ -1972,28 +1968,7 @@ function renderWrapperBody(node: AsyncFunctionNode, info: AsyncInfo, asm: AsyncA
         out.push(indentNode(node, ['end if', '\n']));
       }
       out.push(indentNode(node, [`if ${p.name} = invalid then throw "Cannot destructure undefined parameter"`, '\n']));
-      for (const binding of p.bindings ?? []) {
-        if (binding.useLookupAccess) {
-          out.push(indentNode(binding.target, [`if ${p.name}.doesExist(${JSON.stringify(binding.keyName)})`, '\n']));
-          out.push(HsIndent);
-          out.push(indentNode(binding.target, [`${ASYNC_STATE}.${binding.stateKey} = `, ...renderObjectParamPropertyAccess(p.name, binding), '\n']));
-          out.push(HsOutdent);
-          out.push(indentNode(binding.target, ['else', '\n']));
-          out.push(HsIndent);
-          out.push(indentNode(binding.target, [`${ASYNC_STATE}.${binding.stateKey} = invalid`, '\n']));
-          out.push(HsOutdent);
-          out.push(indentNode(binding.target, ['end if', '\n']));
-        } else {
-          out.push(indentNode(binding.target, [`${ASYNC_STATE}.${binding.stateKey} = `, ...renderObjectParamPropertyAccess(p.name, binding), '\n']));
-        }
-        if (binding.defaultRight) {
-          out.push(indentNode(binding.target, [`if ${ASYNC_STATE}.${binding.stateKey} = invalid`, '\n']));
-          out.push(HsIndent);
-          out.push(indentNode(binding.target, [`${ASYNC_STATE}.${binding.stateKey} = `, chunks(binding.defaultRight) ?? 'invalid', '\n']));
-          out.push(HsOutdent);
-          out.push(indentNode(binding.target, ['end if', '\n']));
-        }
-      }
+      renderAsyncBindings(out, p.name, p.bindings ?? []);
     });
   };
   if (!hasParamInit || info.isGenerator) {

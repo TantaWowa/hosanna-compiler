@@ -50,6 +50,7 @@ Code within one continuation runs synchronously until it returns or reaches the 
 
 - Async arrows with block or expression bodies, lexical `this` and captured callbacks
 - Flat object destructured parameters on async functions, arrows and methods (including aliases and defaults)
+- Flat object and array bindings in a single `const` or `let` declaration initialized by `await`
 - Awaited arguments in ordinary calls and elements in ordinary array literals, including `combine(await first(), parse(await second()))` and `done([1, await load(), 3])` (excluding spread and iterators)
 - `await e;` · `const x = await e;` · `x = await e;` · `this.x = await e;` · `return await e;`
 - `if` and `else if` with awaits in the tests or branches, including early returns
@@ -59,6 +60,27 @@ Code within one continuation runs synchronously until it returns or reaches the 
 - Finite async page producers (`async function*` module functions and instance methods with `yield`, `await`, `if/else`, `try/catch/finally`, `for-of`, `while`, and `do-while`) and lazy `for await (const item of pages)` consumers over `AsyncIterable` / `AsyncGenerator` values, including early exit cleanup via `.return()` without requesting later pages
 - Async class methods (with `this`, field writes, inheritance, `super` chains A→B→C) and module functions (including same-named functions in different modules)
 - Async functions with no awaits return a promise; local mutation and supported closure capture survive scheduler boundaries
+
+**Destructuring an awaited result**
+
+```ts
+const { data: items, error = 'none' } = await fetchData();
+const [first, second] = await Promise.all([loadFirst(), loadSecond()]);
+await save(items);
+show(first, second, error);
+```
+
+Each source runs once. After the await resumes, HSC reads the fields or
+array elements in order. The bindings remain available across later awaits
+and in closures. A rejection skips the bindings and their defaults and
+reaches the enclosing `catch` or rejects the async result.
+
+Object keys can be identifiers, strings or numbers. Use `data: items` to
+rename a field and `[first, , third]` to skip an array element. Array
+bindings require arrays. A missing field or element is `undefined` in
+TypeScript and `invalid` in BrightScript. A synchronous default runs only
+for that value and may use an earlier binding. It preserves `0`, `false`
+and `''`.
 
 **Conditions and short-circuit guards**
 
@@ -145,10 +167,12 @@ starts as soon as `load()` returns its promise.
 | Synchronous `function*` generator or `async function*` with async disabled | HS-1141 | Use an `async function*` with `transpileOptions.enableAsyncAwait` enabled, or collect items explicitly |
 | `yield*` delegation in an async generator | HS-1155 | Yield each item explicitly with `yield` |
 | Await in an optional call argument | HS-1150 | `if (callback) { callback(await read()); }` |
-| Await inside arithmetic, comparisons, unary operators, a receiver, a spread call, an array spread or a declaration with multiple bindings | HS-1150 | Keep the await inside the selected branch and use a temporary, e.g. `const value = await read(); return value + 1;` |
+| Await inside arithmetic, comparisons, unary operators, a receiver, a spread call, an array spread or a statement with multiple declarators | HS-1150 | Keep the await inside the selected branch and use a temporary, e.g. `const value = await read(); return value + 1;` |
 | `async function () { … }` expression | HS-1154 | Use an async arrow or declare `async function load() { return await read(); }` at module scope and pass `onMount(load)` |
 | Reassigned local captured across an async arrow | HS-1155 | Keep the shared value on a `const` object and update its property |
-| Array, nested, rest or computed destructured parameters, destructured locals or catches, and rest parameters in a suspending function | HS-1155 | Use a flat object parameter (`{ value }`), or accept one object or array and read its properties |
+| Nested patterns, rest elements, computed keys or destructured locals without a direct `await` initializer in a suspending function | HS-1155 | Await the result in a temporary and read its properties or elements |
+| Await in a binding default | HS-1150 | Use `let { value } = await read();` followed by `if (value === undefined) value = await fallback();` |
+| Array, nested, rest or computed destructured parameters, destructured catches or loop headers, and rest parameters in a suspending function | HS-1155 | Use a flat object parameter (`{ value }`), or accept one object or array and read its properties |
 | Shadowing, nested `var`, `__hs*` names or `roLongInteger` in async state | HS-1155 | Rename locals, declare them at function scope or compute in a synchronous helper |
 | Static async methods or nested function declarations | HS-1155 / HS-1035 | Move the function to module scope |
 | More than 200 state-machine blocks | HS-1156 | Split the function |

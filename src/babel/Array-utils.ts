@@ -26,7 +26,7 @@ export function handleArrayExpression(node: ArrayExpression, state: TranspileSta
   if (contextualType) {
     // Handle array types (e.g., boolean[])
     const arrayType = getCachedType(typeChecker, arrayTsNode);
-    if (typeChecker.isArrayLikeType(arrayType)) {
+    if (typeChecker.isArrayType(arrayType)) {
       const elementType = getArrayElementType(arrayType, typeChecker);
       if (elementType && isStrictBooleanType(elementType)) {
         isBooleanArray = true;
