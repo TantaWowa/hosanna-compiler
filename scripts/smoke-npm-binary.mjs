@@ -28,25 +28,32 @@ function brightScriptFiles(path) {
   });
 }
 
-try {
-  assert.ok(run(['--version']).includes(version), 'Packaged executable must report its package version.');
-  assert.ok(run(['--help']).includes('--project'), 'Packaged executable must expose the compiler CLI.');
-  mkdirSync(join(directory, 'src'));
-  writeFileSync(join(directory, 'src/main.ts'), 'export function compilerSmoke(value: number): number { return value + 1; }\n');
+function verifyCompilation(outDir, tsConfig) {
   writeFileSync(join(directory, 'hsconfig.json'), JSON.stringify({
     rootDir: 'src',
     files: ['**/*.ts'],
-    outDir: 'out',
+    outDir,
+    tsConfig,
     sourceMap: false,
     generateBuildData: false,
     sourceGenerationOptions: { platform: 'roku', sourceMode: 'individual', xmlScriptTemplates: [] },
     transpileOptions: { emitConsoleFilePathPrintStatements: false, emitLogTimings: false },
   }));
   run(['--project', 'hsconfig.json']);
-  const output = brightScriptFiles(join(directory, 'out')).map(filename => readFileSync(filename, 'utf8')).join('\n');
+  const output = brightScriptFiles(join(directory, outDir)).map(filename => readFileSync(filename, 'utf8')).join('\n');
   assert.match(output, /compilerSmoke/i, 'Packaged executable must emit the synthetic function as BrightScript.');
   assert.match(output, /\+\s*1/, 'Packaged executable must retain the synthetic function behavior.');
-  console.info(`Verified hsc ${version}: help, version and TypeScript compilation without a license key.`);
+}
+
+try {
+  assert.ok(run(['--version']).includes(version), 'Packaged executable must report its package version.');
+  assert.ok(run(['--help']).includes('--project'), 'Packaged executable must expose the compiler CLI.');
+  mkdirSync(join(directory, 'src'));
+  writeFileSync(join(directory, 'src/main.ts'), 'export function compilerSmoke(value: number): number { return value + 1; }\n');
+  verifyCompilation('out');
+  writeFileSync(join(directory, 'tsconfig.json'), JSON.stringify({ compilerOptions: {} }));
+  verifyCompilation('out-default-libs', './tsconfig.json');
+  console.info(`Verified hsc ${version} help, version and compilation with HSC and TypeScript defaults without a license key.`);
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }

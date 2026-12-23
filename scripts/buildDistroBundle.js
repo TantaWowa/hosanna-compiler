@@ -45,7 +45,7 @@ console.log(`✅ Distro bundle written to ${outfile}`);
 function copyTypeScriptLibFiles() {
   const typeScriptLibDir = path.dirname(require.resolve('typescript'));
   const libFiles = fs.readdirSync(typeScriptLibDir)
-    .filter(fileName => /^lib\..*\.d\.ts$/.test(fileName));
+    .filter(fileName => fileName === 'lib.d.ts' || /^lib\..*\.d\.ts$/.test(fileName));
 
   for (const fileName of libFiles) {
     fs.copyFileSync(path.join(typeScriptLibDir, fileName), path.join(outputDir, fileName));
