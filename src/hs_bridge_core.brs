@@ -3393,6 +3393,13 @@ end function
 ' promise adopts its eventual state instead of leaking v's identity.
 function hs_async_resolved(v as dynamic) as dynamic
     p = hs_async_newPromise()
+    if not hs_async_isThenable(v)
+        p.__hsLocked = true
+        p.state = "fulfilled"
+        p.value = v
+        return p
+    end if
+
     adoptionState = {
         __hsPromise: p
         __hsResult: v
