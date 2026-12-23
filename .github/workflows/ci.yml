@@ -56,7 +56,9 @@ jobs:
         run: |
           # GitHub clears this runner-owned directory before and after each job.
           : "${RUNNER_TEMP:?RUNNER_TEMP must be set}"
-          printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\n' "$RUNNER_TEMP" "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          for key in TMPDIR TMP TEMP BRS_TEST_TMP_FOLDER; do
+            printf '%s=%s\n' "$key" "$RUNNER_TEMP"
+          done >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v4
         with:
