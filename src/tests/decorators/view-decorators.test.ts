@@ -2129,7 +2129,7 @@ export class SimpleObservable {
 
               ht_return([
                 ht_testResult(v._registeredKey, 'person', 'registeredKey'),
-                ht_testResult(v._registeredFields, ['name'], 'registeredFields'), ,
+                ht_testResult(v._registeredFields, ['name'], 'registeredFields'),
 
                 ht_testResult(v._updateKey, 'person', 'updateKey'),
                 ht_testResult(v._updateValue.constructorName, 'Person', 'updateValue'),
@@ -2279,7 +2279,7 @@ export class SimpleObservable {
           }
 
           export class View {
-            @platformAppGlobal global: any;
+            @platformAppGlobal global: { fakeGlobal: { isFakeGlobal: boolean } };
           }
           `)
       ]);
@@ -2683,7 +2683,7 @@ function getViewTestFile(): HsTestFile {
       _registeredKey!: string;
       _updateKey!: string;
       _registeredFields!: string[];
-      _updateValue!: any;
+      _updateValue!: { constructorName: string };
 
       doUpdates() {
         console.info('>>>> doing updates');

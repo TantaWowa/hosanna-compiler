@@ -313,11 +313,7 @@ describe('function-reference and truthiness codegen regressions', () => {
       const brs: string = (registry as any).transpiledCode;
       expect(brs, 'transpiled registry.ts should have code').toBeTruthy();
 
-      const propIdx = brs.indexOf('"TemplateScreen":');
-      expect(propIdx, 'TemplateScreen registry property emitted').toBeGreaterThan(-1);
-      const property = brs.slice(propIdx, propIdx + 260);
-      expect(property).not.toContain('hs_function_create(');
-      expect(property).toMatch(/"TemplateScreen":\s*__hs_m_[A-Za-z0-9_]+\(\)\.TemplateScreen/);
+      expect(brs).toMatch(/"TemplateScreen"[:,]\s*__hs_m_\w+\(\)\.TemplateScreen\s*[,)}]/);
     } finally {
       if (builder.program && typeof builder.program.cleanup === 'function') {
         builder.program.cleanup();

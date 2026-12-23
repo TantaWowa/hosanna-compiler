@@ -238,13 +238,14 @@ function _main() {
   const sharedArrWrap1 = [sharedArr];
   const sharedArrWrap2 = [sharedArr];
 
-  const cyclicObj1: any = { tag: 'client1' };
+  type CyclicRecord = { tag: string; self?: CyclicRecord; other?: CyclicRecord };
+  const cyclicObj1: CyclicRecord = { tag: 'client1' };
   cyclicObj1.self = cyclicObj1;
-  const cyclicObj2: any = { tag: 'client1' };
+  const cyclicObj2: CyclicRecord = { tag: 'client1' };
   cyclicObj2.self = cyclicObj2;
 
-  const mutual1: any = { tag: 'client1' };
-  const mutual2: any = { tag: 'client1' };
+  const mutual1: CyclicRecord = { tag: 'client1' };
+  const mutual2: CyclicRecord = { tag: 'client1' };
   mutual1.other = mutual2;
   mutual2.other = mutual1;
 

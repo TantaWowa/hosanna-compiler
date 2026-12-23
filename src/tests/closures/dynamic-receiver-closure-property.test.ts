@@ -1,11 +1,15 @@
 import fs from 'fs';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
+import { HsDiagnosticCode } from '../../DiagnosticMessages';
 import { HsConfig } from '../../HsConfig';
 import { HsTestFile } from '../../HsFile';
 import { transpileAndRunBrs } from '../../test-utils/test-utils';
 
 const ASYNC_ON: Partial<HsConfig> = { transpileOptions: { enableAsyncAwait: true } };
+const DYNAMIC_RECEIVERS: Partial<HsConfig> = {
+  diagnosticSeverityOverrides: { [HsDiagnosticCode.UnsafeAnyOperation]: 'warn' },
+};
 
 function getPromisesCode() {
   const promisesStubPath = path.resolve(__dirname, './promises-stub.ts');
@@ -160,7 +164,7 @@ end function
     );
     rawBrsReceiver.isPreTranspiled = true;
 
-    await transpileAndRunBrs([
+    const suite = await transpileAndRunBrs([
       rawBrsReceiver,
       new HsTestFile(
         'source/main.ts',
@@ -248,7 +252,8 @@ function _main() {
 }
 `
       ),
-    ]);
+    ], undefined, true, undefined, false, DYNAMIC_RECEIVERS);
+    expect(getBrsFile(suite.files, 'source/main.brs')).toContain('hs_dynamic_invoke(p, "set"');
   });
 
   it('evaluates receiver, keys, and arguments once in order for direct, chained, indexed, and optional calls', async () => {
@@ -290,7 +295,7 @@ function _main() {
     const tsIndexedPresent = tsProbe.recv({ set: (a: number) => a + 5 })?.[tsProbe.key('set')]?.(tsProbe.arg('a', 6));
     const tsTrace6 = tsProbe.trace;
 
-    await transpileAndRunBrs([
+    const suite = await transpileAndRunBrs([
       new HsTestFile(
         'source/main.ts',
         `// hs:no-module
@@ -392,7 +397,8 @@ function _main() {
 }
 `
       ),
-    ]);
+    ], undefined, true, undefined, false, DYNAMIC_RECEIVERS);
+    expect(getBrsFile(suite.files, 'source/main.brs')).toContain('hs_dynamic_invoke(p, "make"');
   });
 
   it('keeps dynamic SceneGraph and native component method calls working and evaluates operands once', async () => {

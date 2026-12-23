@@ -94,7 +94,7 @@ export function runNumericKeys() {
 }
 
 export function runSpecialValues() {
-  return Object.fromEntries([
+  return Object.fromEntries<string | number | boolean | undefined>([
     ['missing', undefined],
     ['zero', 0],
     ['flag', false],
@@ -286,7 +286,7 @@ export async function runAsyncSample() {
 import { runAsyncSample } from './asyncSample';
 
 function _main() {
-  const out: any = { direct: undefined, indirect: undefined };
+  const out: Partial<Awaited<ReturnType<typeof runAsyncSample>>> = {};
   runAsyncSample().then((value) => {
     out.direct = value.direct;
     out.indirect = value.indirect;
