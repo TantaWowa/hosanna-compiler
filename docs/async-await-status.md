@@ -99,7 +99,9 @@ await chain;
 Closures capture local values. Use `const state = { count: 0 };` and read
 `state.count` after an await to observe updates through the same object.
 
-With the flag **off**, every `await` reports HS-1032. Use `read().then(value => use(value))` to keep the flag off. The runtime is removed from the production bridge payload when `deferPromiseCallbacks` is also off. The legacy pointer resolver, spread, arity, and comment-emission paths stay intact.
+With the flag **off**, every `await` reports HS-1032. An async function, method or arrow with no awaits of its own reports HS-1032 at `async`. Older builds could emit a plain value and break callers using `.then()`. Enable `transpileOptions.enableAsyncAwait` to preserve the promise and turn synchronous throws into rejections. To keep the flag off, remove `async` and return a promise explicitly, for example `function getLabel() { return Promise.resolve("ok"); }`. Use `read().then(value => use(value))` for an awaited result.
+
+The runtime is removed from the production bridge payload when `deferPromiseCallbacks` is also off. The legacy pointer resolver, spread, arity, and comment-emission paths stay intact.
 
 ## Performance and device validation
 

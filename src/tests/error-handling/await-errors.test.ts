@@ -15,7 +15,7 @@ describe('Await Errors', async () => {
             ]);
           }
 
-          async function waitOneSecond() {
+          function waitOneSecond() {
             return 1;
           }
           `

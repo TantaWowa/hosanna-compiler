@@ -142,7 +142,7 @@ describe('Promise to HsPromise remapping', () => {
           `// hs:no-module
            interface Config { configure(): Promise<void>; }
            class Impl implements Config {
-             async configure(): Promise<void> { return Promise.resolve(); }
+             configure(): Promise<void> { return Promise.resolve(); }
            }
            function _main() {
              const p = new Impl().configure();

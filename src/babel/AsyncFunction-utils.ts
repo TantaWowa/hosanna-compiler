@@ -30,7 +30,7 @@
  *   await e;   const x = await e;   x = await e;   this.x = await e;   return await e;
  * plus arguments of ordinary calls, ordinary array elements, if/else and try/catch.
  */
-import { ArrowFunctionExpression, ClassMethod, FunctionDeclaration, AwaitExpression, ForOfStatement, Identifier, YieldExpression, blockStatement, returnStatement, VISITOR_KEYS } from '@babel/types';
+import { ArrowFunctionExpression, ClassMethod, FunctionDeclaration, FunctionExpression, AwaitExpression, ForOfStatement, Identifier, YieldExpression, blockStatement, returnStatement, VISITOR_KEYS } from '@babel/types';
 import { Binding, NodePath, Scope } from '@babel/traverse';
 import ts from 'typescript';
 import { ClosureInfoFlag } from '../typescript/TSProgram.js';
@@ -163,24 +163,19 @@ function unwrapExpression(node: any) {
 // ---------------------------------------------------------------------------
 
 function reportAsyncDiagnostic(state: TranspileState, diagnostic: HsDiagnostic, at: any) {
+  const keyword = at?.tsNode?.awaitModifier ?? at?.tsNode?.modifiers?.find((m: ts.ModifierLike) => m.kind === ts.SyntaxKind.AsyncKeyword);
   const start = at?.loc?.start;
-  if (start && (at.type === 'AwaitExpression' || at.type === 'FunctionExpression')) {
+  if (!keyword && start && (at.type === 'AwaitExpression' || at.async)) {
     diagnostic.range = createRange(start.line, start.column, start.line, start.column + 5);
-  } else if (at?.loc && !at.tsNode?.awaitModifier) {
+  } else if (at?.loc && !keyword) {
     diagnostic.range = getRangeFromLoc(at.loc);
   }
-  addTranspileDiagnostic(diagnostic, state, false, at?.tsNode?.awaitModifier ?? at?.tsNode);
+  addTranspileDiagnostic(diagnostic, state, false, keyword ?? at?.tsNode);
 }
 
 export function checkForAwait(node: ForOfStatement, state: TranspileState) {
   if (node.await && (!isAsyncAwaitEnabled(state) || !state.nodePath.getFunctionParent()?.node.async)) {
     reportAsyncDiagnostic(state, DiagnosticMessages.awaitExpressionNotSupported(isAsyncAwaitEnabled(state)), node);
-  }
-}
-
-export function checkAsyncFunctionExpression(node: any, state: TranspileState) {
-  if (node.async && isAsyncAwaitEnabled(state)) {
-    reportAsyncDiagnostic(state, DiagnosticMessages.asyncFunctionExpressionNotSupported(), node);
   }
 }
 
@@ -201,14 +196,24 @@ export function willLowerAsyncFunction(node: any): boolean {
   return Boolean(findAwait(node.body)) || hasLoweredOnlyParam(node);
 }
 
-export function onAsyncFunctionEnter(node: AsyncFunctionNode, state: TranspileState) {
-  if (!node.async || !isAsyncAwaitEnabled(state)) {
+export function onAsyncFunctionEnter(node: AsyncFunctionNode | FunctionExpression, state: TranspileState) {
+  if (!node.async) {
     return;
   }
   if (node.type === 'FunctionDeclaration' && (state.nodePath as NodePath).getFunctionParent()) {
     // nested function declarations are invalid BRS; skip lowering so the exit
     // path falls through to handleFunctionDeclaration, whose
     // isFunctionDeclarationValid check reports HS-1035
+    return;
+  }
+  if (!isAsyncAwaitEnabled(state)) {
+    if (!node.generator && !findAwait(node.body)) {
+      reportAsyncDiagnostic(state, DiagnosticMessages.asyncFunctionDisabled(), node);
+    }
+    return;
+  }
+  if (node.type === 'FunctionExpression') {
+    reportAsyncDiagnostic(state, DiagnosticMessages.asyncFunctionExpressionNotSupported(), node);
     return;
   }
   if (node.type === 'ClassMethod') {

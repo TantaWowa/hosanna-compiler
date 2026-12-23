@@ -128,7 +128,8 @@ export interface TranspileOptions {
    * rejected promises. Async-result `then`, `catch`, and `finally` reactions also
    * queue FIFO through a per-interpreter TimerService scheduler. Application-created
    * legacy `HsPromise.then` remains synchronous unless deferPromiseCallbacks is enabled.
-   * When false (the default), any `await` raises HS-1032, matching previous behavior.
+   * When false (the default), HS-1032 flags each `await` or the `async` keyword
+   * on a function with no awaits of its own.
    * This is an experimental supported subset; unsupported shapes receive diagnostics.
    * @default false
    */

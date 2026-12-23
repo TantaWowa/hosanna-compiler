@@ -36,7 +36,7 @@ import { evaluateConditionalFlagExpression, containsFlagIdentifier } from './Con
 import { logLevelByName } from './TranspileState.js'
 import { handleFunctionDeclaration, handleNestedFunctionDeclaration, handleReturnStatement } from './FunctionDeclaration-utils.js'
 import { handleVariableDeclarator } from './VariableDeclaratorHandler.js'
-import { checkAsyncFunctionExpression, checkForAwait, isAsyncAwaitEnabled, onAsyncClassMethodExit, onAsyncFunctionDeclarationExit, onAsyncFunctionEnter, onAwaitExpressionExit, onYieldExpressionExit } from './AsyncFunction-utils.js'
+import { checkForAwait, isAsyncAwaitEnabled, onAsyncClassMethodExit, onAsyncFunctionDeclarationExit, onAsyncFunctionEnter, onAwaitExpressionExit, onYieldExpressionExit } from './AsyncFunction-utils.js'
 import { MAX_ROKU_SAFE_INT } from '../utils.js'
 
 function reportGeneratorNotSupported(node: { generator?: boolean; _hsGeneratorDiagnosticAdded?: boolean }, state: TranspileState) {
@@ -148,7 +148,7 @@ export const traverseEnterHandlers: Record<string, (node: any, state?: Transpile
     if (node.generator) {
       reportGeneratorNotSupported(node, state);
     }
-    checkAsyncFunctionExpression(node, state);
+    onAsyncFunctionEnter(node, state);
     state.pushFunction(state.nodePath as any);
     // Check if it's not a top-level function and not an HSImport
     // const isTopLevelFunction = state.nodePath.scope.parent === null; // No parent means it's top-level

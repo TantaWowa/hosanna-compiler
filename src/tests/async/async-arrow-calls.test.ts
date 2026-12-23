@@ -35,6 +35,22 @@ async function compareTrace(source: string, expected: string[]) {
 }
 
 describe('async arrow callbacks and awaited arguments', () => {
+  it('schedules promise callbacks and rejects synchronous throws even without await', async () => {
+    await compareTrace(`
+      async function getLabel() { return 'ok'; }
+      class Labels { async read() { return 'method'; } }
+      async function fail() { throw new Error('failed'); }
+      function driveCase(events: string[]) {
+        const arrow = async () => 'arrow';
+        getLabel().then(value => { events.push(value); });
+        new Labels().read().then(value => { events.push(value); });
+        arrow().then(value => { events.push(value); });
+        fail().catch((error: Error) => { events.push(error.message); });
+        events.push('caller');
+      }
+    `, ['caller', 'ok', 'method', 'arrow', 'failed']);
+  });
+
   it('runs the Master Sample with a captured setter and two scheduled awaits', async () => {
     await compareTrace(`
       class Reply {
