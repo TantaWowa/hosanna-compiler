@@ -262,6 +262,51 @@ describe('async/await: no-await fast path', async () => {
     expectAllPass(suite);
   });
 
+  it('fulfills fresh promises for plain data immediately and queues their reactions', async () => {
+    const suite = await transpileAndRunBrs([
+      getPromisesCode(),
+      new HsTestFile('source/main.ts', `
+        // hs:no-module
+        interface Data { then: string }
+        type DataPromise = Promise<Data> & { _hid: string; state: string; __hsLocked: boolean; value: Data };
+
+        async function read(data: Data) {
+          return data;
+        }
+
+        async function observe(result: Promise<Data>, events: string[]) {
+          await result;
+          events.push('first await');
+          await result;
+          events.push('second await');
+        }
+
+        function _main() {
+          const data = { then: 'plain' };
+          const first = read(data) as DataPromise;
+          const second = read(data) as DataPromise;
+          const events: string[] = [];
+          const state = first.state;
+          const value = first.value.then;
+          first.then(v => { events.push(v.then); });
+          observe(first, events);
+          second.then(() => { events.push('second'); });
+          events.push('caller');
+          data.then = 'updated';
+          ht_asyncDrain();
+          ht_return([
+            ht_testResult(first._hid === second._hid, false, 'same data yields distinct promises'),
+            ht_testResult(first.__hsLocked, true, 'settlement is locked'),
+            ht_testResult(state, 'fulfilled', 'fulfilled before draining'),
+            ht_testResult(value, 'plain', 'a non-callable then is data'),
+            ht_testResult(events.join(','), 'caller,updated,first await,second,second await', 'each await yields to queued reactions'),
+          ]);
+        }
+      `),
+    ], undefined, true, undefined, false, ASYNC_ON);
+    expectAllPass(suite);
+  });
+
   it('always returns a distinct promise while adopting fulfilled, pending, and rejected promises', async () => {
     const suite = await transpileAndRunBrs([
       getPromisesCode(),
