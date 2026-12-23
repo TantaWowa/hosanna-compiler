@@ -253,6 +253,96 @@ describe('async/await: scheduler ordering', () => {
     expectAllPass(suite);
   });
 
+  it.each([
+    ['direct return', 'direct(source)'],
+    ['return after suspension', 'suspended(source)'],
+    ['callback result', 'healthy().then(() => source)'],
+  ])('rejects cyclic legacy promises once and drains siblings for a %s', async (_, expression) => {
+    const suite = await transpileAndRunBrs([
+      getPromisesCode(),
+      new HsTestFile('source/main.ts', `
+        // hs:no-module
+        import { HsPromise } from './promises';
+
+        function drainBounded(): number {
+          let remaining = 0;
+          hs_native_roku(\`
+            scheduler = hs_async_getScheduler()
+            scheduler.draining = true
+            limit = scheduler.head + 40
+            while scheduler.head < scheduler.queue.count() and scheduler.head < limit
+              job = scheduler.queue[scheduler.head]
+              scheduler.queue[scheduler.head] = invalid
+              scheduler.head++
+              hs_async_runJob(job)
+            end while
+            scheduler.draining = false
+            remaining = scheduler.queue.count() - scheduler.head
+          \`);
+          return remaining;
+        }
+
+        async function direct(source: HsPromise<any>) {
+          return source;
+        }
+
+        async function suspended(source: HsPromise<any>) {
+          await 0;
+          return source;
+        }
+
+        async function healthy() {
+          return 'ok';
+        }
+
+        function observe(events: string[], label: string, source: HsPromise<any>) {
+          const result = ${expression};
+          result.then(
+            (value: string) => { events.push(label + ':' + value); },
+            (error: Error) => { events.push(label + ':' + error.message); }
+          );
+        }
+
+        function _main() {
+          const events: string[] = [];
+          const self = new HsPromise<any>();
+          self.resolve(self);
+          observe(events, 'self', self);
+          const first = new HsPromise<any>();
+          const second = new HsPromise<any>();
+          first.resolve(second);
+          observe(events, 'pair', first);
+          const shared = new HsPromise<any>();
+          const outer = new HsPromise<any>();
+          outer.resolve(shared);
+          observe(events, 'outer', outer);
+          observe(events, 'shared', shared);
+          const rejected = new HsPromise<any>();
+          observe(events, 'rejected', rejected);
+          healthy().then(value => { events.push('healthy:' + value); });
+          const before = events.join(',');
+          const remaining = drainBounded();
+          const pending = events.join(',');
+          shared.resolve('done');
+          rejected.reject(new Error('denied'));
+          second.resolve(first);
+          const afterResolve = events.join(',');
+          const remainingAfterResolve = drainBounded();
+          const expected = 'healthy:ok,self:TypeError: Promise cannot resolve itself';
+          ht_return([
+            ht_testResult(before, '', 'reactions stay queued'),
+            ht_testResult(remaining, 0, 'self-cycle drains within 40 jobs'),
+            ht_testResult(pending, expected, 'healthy sibling and self-cycle settle once while the second link waits'),
+            ht_testResult(afterResolve, expected, 'closing the cycle does not run the rejection handler inline'),
+            ht_testResult(remainingAfterResolve, 0, 'two-promise cycle drains within 40 jobs'),
+            ht_testResult(events.join(','), expected + ',shared:done,outer:done,rejected:denied,pair:TypeError: Promise cannot resolve itself', 'late cycle rejects once and independent adoptions retain their order'),
+          ]);
+        }
+      `),
+    ], undefined, true, undefined, false, ASYNC_ON);
+    expectAllPass(suite);
+  });
+
   it('drains mixed awaits and async-result then reactions in FIFO order', async () => {
     const suite = await transpileAndRunBrs([
       getPromisesCode(),
