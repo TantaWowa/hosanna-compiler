@@ -76,7 +76,6 @@ export function attachTypescriptNodes(path: NodePath, file: HsFile) {
   const endPosition = file.tsSourceFile.getPositionOfLineAndCharacter(endLoc.line - 1, endLoc.column);
   const key = `${position}.${endPosition}`;
   const onlyNode = file.tsNodeMap.get(key);
-  const nodeByEnd = file.tsNodeByEndPositionMap.get(`${endPosition}`);
 
   // console.info(' CHECKING PATH ', path.toString());
   if (onlyNode) {
@@ -91,6 +90,7 @@ export function attachTypescriptNodes(path: NodePath, file: HsFile) {
     // console.error(`!!!MISSING TYPE file: ${file.srcPath}   line ${loc.line} type: ${babelNode.type}`);
 
   } else {
+    const nodeByEnd = file.tsNodeByEndPositionMap.get(`${endPosition}`);
     // console.error(`!!!!COULD NOT find ts node for position ${file.srcPath} ${position} line ${loc.line} type: ${babelNode.type} key ${key}`);
     //if it's a class delcaration, see if we have it in our map!
     if (babelNode.type === 'ClassDeclaration') {

@@ -385,11 +385,11 @@ export function handleIdentifier(node: Identifier, state: TranspileState) {
         // Fallback to the identifier's own type
         // Guard: do not apply to member expression property identifiers (e.g., p.func)
         const isMemberProperty = (path.parent?.type === 'MemberExpression') && ((path.parent as any).property === node);
-        if (!isMemberProperty) {
+        if (!isMemberProperty && babelNode.hsImportItem) {
           const type = getCachedType(state.file.typeChecker, tsNode);
-          if (isAsyncFunctionPointerType(type, state.file.typeChecker) && (node as any).hsImportItem) {
-            const mod = (node as any).hsImportItem.moduleName;
-            const aliasOrName = (node as any).hsImportItem.alias || (node as any).hsImportItem.name;
+          if (isAsyncFunctionPointerType(type, state.file.typeChecker)) {
+            const mod = babelNode.hsImportItem.moduleName;
+            const aliasOrName = babelNode.hsImportItem.alias || babelNode.hsImportItem.name;
             (node as any).isAsyncFunctionPointerAssignment = true;
             (node as any).resolvedAsyncPointerName = `${mod}.${aliasOrName}`;
             return createSourceNode(node, [`__hs_m_${mod}().__hs_getFunctionPointer("${aliasOrName}")`]);

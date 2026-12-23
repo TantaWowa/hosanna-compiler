@@ -842,8 +842,8 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
 
     //get all type info and ASTs for all files mapped
     for (const file of Object.values(this.files)) {
-      file.load();
       if (!file.needsTranpsile) {
+        file.load();
         file.isTextFile = this.isThisFileText(file);
         this.sourceGenerator.addNonTranspiledFile(file);
 
@@ -892,6 +892,8 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
       }
       [file.tsNodeMap, file.tsNodeByEndPositionMap] = this.createTsNodeMap(file, transpileState);
       this.parser.preprocessAST(file, transpileState);
+      file.tsNodeMap.clear();
+      file.tsNodeByEndPositionMap.clear();
     }
     if (!hasMissingExplicitInput) {
       this.classUtil.validateAndFinishProcessingClassesAndInterfaces(transpileState);

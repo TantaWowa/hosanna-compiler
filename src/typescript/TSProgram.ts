@@ -157,6 +157,7 @@ const SUPPORTED_NATIVE_STATIC_METHODS: Record<string, Set<string>> = {
 };
 
 function getNativeStaticFunctionReference(node: ts.PropertyAccessExpression, sourceFile: ts.SourceFile): string | undefined {
+  if (!isNativeStaticFunctionValueContext(node)) return;
   const objectName = node.expression.getText(sourceFile);
   const methodName = node.name.getText(sourceFile);
   if (!SUPPORTED_NATIVE_STATIC_METHODS[objectName]?.has(methodName)) {
@@ -565,7 +566,7 @@ export class TSProgram {
       // Early diagnostics for disallowed globals so tests don't depend on Babel pass
       try {
         if (ts.isIdentifier(node)) {
-          const name = node.getText(sourceFile);
+          const name = sourceFile.text.slice(position, node.end);
           if (name === 'Buffer') {
             addTranspileDiagnostic(DiagnosticMessages.bufferApiNotSupported(), state, false, node);
           } else if (name === 'crypto' || name === 'Crypto') {
@@ -586,7 +587,7 @@ export class TSProgram {
           }
 
           const nativeStaticReference = getNativeStaticFunctionReference(node, sourceFile);
-          if (nativeStaticReference && isNativeStaticFunctionValueContext(node)) {
+          if (nativeStaticReference) {
             addTranspileDiagnostic(
               DiagnosticMessages.nativeStaticFunctionReferenceNotSupported(nativeStaticReference),
               state,
@@ -1211,40 +1212,8 @@ function isExternalDiagnostic(diagnostic: ts.Diagnostic, includedFiles: Record<s
   return false;
 }
 
-// Global list to track modified nodes
-const modifiedNodes: { node: ts.Node, flags: Partial<Record<ClosureInfoFlag, boolean>> }[] = [];
-
 function assignClosureFlagToNode(node: ts.Node, flag: ClosureInfoFlag, value: boolean) {
-  // Assign the flag
   node[flag] = value;
-  // Log the assignment
-  // console.info(`Assigned ${flag} = ${value} to node: ${ts.SyntaxKind[node.kind]} - "${node.getText()}"`);
-  // Add to modifiedNodes if not already present, or update flags
-  const existing = modifiedNodes.find(entry => entry.node === node);
-  if (existing) {
-    existing.flags[flag] = value;
-  } else {
-    modifiedNodes.push({ node, flags: { [flag]: value } });
-  }
-}
-
-// eslint-disable-next-line @typescript-eslint/no-unused-vars, unused-imports/no-unused-vars
-function reportFlaggedNodes(sourceFile: ts.SourceFile) {
-  console.info(`\n=== Flagged Nodes Report ${sourceFile.fileName}===`);
-  if (modifiedNodes.length === 0) {
-    console.info("No nodes were flagged.");
-    return;
-  }
-  modifiedNodes.forEach(({ node, flags }, index) => {
-    console.info(`Node ${index + 1}: ${ts.SyntaxKind[node.kind]} - "${node.getText()}" from "${node.parent?.getText()}"`);
-    console.info("  Flags:");
-    for (const flag in flags) {
-      if (flags[flag as ClosureInfoFlag] !== undefined) {
-        console.info(`    ${flag}: ${flags[flag as ClosureInfoFlag]}`);
-      }
-    }
-  });
-  console.info("===========================\n");
 }
 
 /**
@@ -1253,30 +1222,19 @@ function reportFlaggedNodes(sourceFile: ts.SourceFile) {
  * We need to preserve `invalid` so BrightScript can apply the default value.
  */
 function flagArgumentsForTruthyDefaultHandling(callNode: ts.CallExpression, typeChecker: ts.TypeChecker) {
+  if (!callNode.arguments.length) return;
   const signature = typeChecker.getResolvedSignature(callNode);
   if (!signature) return;
 
-  for (let i = 0; i < callNode.arguments.length; i++) {
-    const arg = callNode.arguments[i];
-    if (i >= signature.parameters.length) continue;
-
+  for (let i = 0; i < callNode.arguments.length && i < signature.parameters.length; i++) {
     const param = signature.parameters[i];
+    const declaration = param.valueDeclaration;
+    if (!declaration || !ts.isParameter(declaration) || !declaration.initializer) continue;
     const paramType = getCachedTypeOfSymbolAtLocation(typeChecker, param, callNode);
+    if (!isStrictBooleanType(paramType)) continue;
+    const arg = callNode.arguments[i];
     const argType = getCachedType(typeChecker, arg);
-
-    // Skip if argument is already strictly boolean
-    if (isStrictBooleanType(argType)) continue;
-
-    // Check: param is boolean, arg is nullable, and param has default value
-    const paramIsBool = isStrictBooleanType(paramType);
-    const argIsNullable = isNullableType(argType, typeChecker);
-
-    const paramDecl = param.valueDeclaration;
-    const paramHasDefault = paramDecl &&
-                            ts.isParameter(paramDecl) &&
-                            paramDecl.initializer !== undefined;
-
-    if (paramIsBool && argIsNullable && paramHasDefault) {
+    if (!isStrictBooleanType(argType) && isNullableType(argType, typeChecker)) {
       (arg as any)['_needsTruthyPreserveInvalid'] = true;
     }
   }

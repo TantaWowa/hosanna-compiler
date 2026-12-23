@@ -1,13 +1,14 @@
 import ts from 'typescript';
+import { getCachedType } from '../TypeUtils.js';
 
 const mapOperations = new Set(['get', 'set', 'has', 'delete', 'clear', 'keys', 'values', 'entries']);
 
 function getEscapingType(node: ts.Node, checker: ts.TypeChecker): ts.Type | undefined {
   if (ts.isElementAccessExpression(node) || ts.isAsExpression(node) || ts.isTypeAssertionExpression(node) ||
       ts.isSpreadAssignment(node)) {
-    return checker.getTypeAtLocation(node.expression);
+    return getCachedType(checker, node.expression);
   }
-  if (ts.isShorthandPropertyAssignment(node)) return checker.getTypeAtLocation(node.name);
+  if (ts.isShorthandPropertyAssignment(node)) return getCachedType(checker, node.name);
   const parent = node.parent;
   if (!parent) return;
   const argument = (ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression !== node;
@@ -18,7 +19,7 @@ function getEscapingType(node: ts.Node, checker: ts.TypeChecker): ts.Type | unde
   if (!argument && !container && !initializer && !assignment && !returned) return;
   if (!ts.isExpression(node)) return;
   const context = checker.getContextualType(node);
-  const type = checker.getTypeAtLocation(node);
+  const type = getCachedType(checker, node);
   if (context && context.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) return type;
   const owner = type.getSymbol();
   if (owner && owner.flags & ts.SymbolFlags.Class && node.kind !== ts.SyntaxKind.ThisKeyword) {
