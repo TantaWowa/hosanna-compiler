@@ -49,9 +49,11 @@ output. For edits confined to function or method bodies in TypeScript
 modules, HSC can reuse declarations, analysis results, BrightScript and
 source mappings from unchanged files. This works with explicit return types
 and stable inferred `number`, `string`, `boolean` or `void` returns.
-HSC assembles the bundles, XML imports and reflection data
-for the current build. If an edit changes temporary variable or switch
-numbering, HSC analyzes and emits affected files again.
+HSC reuses a bundle map when every module in the bundle is reusable and the
+module order is unchanged. It restores embedded sources from the current
+inputs and regenerates maps for changed bundles. If an edit changes temporary
+variable or switch numbering, HSC analyzes and emits affected files again.
+XML imports and reflection data are generated for each build.
 
 Changes to imports, exported constants, inferred return types, shared
 assignments or compiler options can trigger a full pass.

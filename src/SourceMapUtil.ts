@@ -10,8 +10,8 @@ export function clearSourceMaps() {
   processedFilesByPath = {};
 }
 
-export function addSourceMap(brsPath: string, sourceMap: SourceMapGenerator) {
-  const rawSourceMap = sourceMap.toJSON();
+export function addSourceMap(brsPath: string, sourceMap: SourceMapGenerator | RawSourceMap) {
+  const rawSourceMap = 'toJSON' in sourceMap ? sourceMap.toJSON() : sourceMap;
   sourceMapsByPath[brsPath] = rawSourceMap;
 }
 

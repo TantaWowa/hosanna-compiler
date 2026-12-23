@@ -1,8 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { SourceNode } from 'source-map';
+import { EmissionCache, type Fragment, type BundleMap } from './emission-cache.js';
 import ts from 'typescript';
 import { advanceTempVariables, getTempVariableCount } from './babel/BabelUtils.js';
 import type { MapOwner } from './babel/PrivateMapIteration.js';
@@ -12,11 +11,6 @@ import { captureDeclarations, restoreDeclarations, type DeclarationMetadata } fr
 import type { HsFile } from './HsFile.js';
 import type { HsDiagnostic } from './interfaces.js';
 import type { Program } from './Program.js';
-
-interface Fragment {
-  sources: string[];
-  chunks: [sourceIndex: number, line: number, column: number, text: string, name?: string][];
-}
 
 interface FileAnalysis {
   hash: string;
@@ -35,6 +29,7 @@ interface Entry {
 }
 
 interface Snapshot {
+  bundles: [string, BundleMap][];
   moduleNames: [string, string][];
   analysis: [string, FileAnalysis][];
   structuralReads: string[];
@@ -109,37 +104,9 @@ function sharedInputs(program: Program) {
   return { key: hasher.digest('hex'), modules };
 }
 
-function capture(node: SourceNode): Fragment {
-  const sources: string[] = [];
-  const chunks: Fragment['chunks'] = [];
-  node.walk((text, { source, line, column, name }) => {
-    let index = sources.indexOf(source);
-    if (index < 0) index = sources.push(source) - 1;
-    const last = chunks[chunks.length - 1];
-    if (last && last[0] === index && last[1] === line && last[2] === column && last[4] === name) {
-      last[3] += text;
-    } else {
-      chunks.push([index, line, column, text, name]);
-    }
-  });
-  return { sources, chunks };
-}
-
-class CachedSourceNode extends SourceNode {
-  constructor(private fragment: Fragment) {
-    super();
-  }
-
-  walk(visit: Parameters<SourceNode['walk']>[0]) {
-    const { sources, chunks } = this.fragment;
-    for (const [index, line, column, text, name] of chunks) {
-      visit(text, { source: sources[index], line, column, name });
-    }
-  }
-}
-
 export class ModuleCache {
   readonly structuralReads?: ReadonlySet<string>;
+  private readonly emission = new EmissionCache();
   private readonly fileName: string;
   private readonly key: string;
   private readonly entries = new Map<HsFile, Entry>();
@@ -184,6 +151,8 @@ export class ModuleCache {
     for (const [name, analysis] of cached) {
       if (!changed.has(name)) this.analysis.set(name, analysis);
     }
+    this.emission.loadBundles(snapshot.bundles);
+    program.sourceGenerator.emissionCache = this.emission;
     this.structuralReads = new Set(snapshot.structuralReads);
     this.previous = new Map(snapshot.entries);
     state.moduleManager.restoreModuleNames(snapshot.moduleNames);
@@ -195,7 +164,7 @@ export class ModuleCache {
     try {
       const bytes = readFileSync(this.fileName);
       if (digest(bytes) !== previous.checksum) return;
-      return JSON.parse(inflateRawSync(bytes).toString()) as Snapshot;
+      return this.emission.read<Snapshot>(bytes);
     } catch {
       console.debug('BrightScript cache unavailable');
     }
@@ -239,8 +208,8 @@ export class ModuleCache {
     if (this.skippedBodies.has(file)) return;
     const analysis = this.analysis.get(file.srcPath);
     analysis.owners = owners;
-    analysis.declarations = owners && !file.diagnostics.length && !file.hasSharedClosureAssignments && !hasLocalDeclarations(file.tsSourceFile)
-      ? captureDeclarations(file, this.state) : undefined;
+    analysis.declarations = owners && !file.diagnostics.length && !file.hasSharedClosureAssignments
+      ? captureDeclarations(file, this.state, hasLocalDeclarations(file.tsSourceFile)) : undefined;
   }
 
   restore(file: HsFile): 'reused' | 'prepare-body' | 'emit' {
@@ -252,7 +221,7 @@ export class ModuleCache {
       (entry.switches && entry.startSwitch !== this.startSwitch)) {
       return this.skippedBodies.delete(file) ? 'prepare-body' : 'emit';
     }
-    file.cachedSourceNode = new CachedSourceNode(entry.fragment);
+    file.cachedSourceNode = this.emission.restore(entry.fragment);
     file.addDiagnostics(entry.diagnostics.map(d => ({ ...d, file })));
     advanceTempVariables(entry.temps);
     this.state.switchStatementCount += entry.switches;
@@ -297,17 +266,18 @@ export class ModuleCache {
     try {
       const entries = Array.from(this.entries, ([file, entry]): [string, Entry] => {
         if (file.reportsOtherFiles || this.state.privateMapIteration.consumers.has(file.tsSourceFile)) entry.fragment = undefined;
-        else entry.fragment ??= capture(file.sourceNode);
+        else entry.fragment = this.emission.capture(file.sourceNode, entry.fragment);
         return [file.srcPath, entry];
       });
       const data: Snapshot = {
+        bundles: this.emission.saveBundles(Object.values(this.state.sourceGenerator.outputFilesByPath)),
         moduleNames: this.state.moduleManager.getModuleNames(),
         analysis: [...this.analysis],
         structuralReads: [...this.state.classUtil.structuralReads],
         constructors: this.constructorDependencies(),
         entries,
       };
-      const bytes = deflateRawSync(JSON.stringify(data), { level: 1 });
+      const bytes = this.emission.write(data);
       mkdirSync(path.dirname(this.fileName), { recursive: true });
       const temporary = this.fileName + '.' + randomUUID();
       try {

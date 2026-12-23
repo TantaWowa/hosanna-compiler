@@ -9,7 +9,7 @@ import { HSBabelNode, HsDiagnostic, ICodeModule, IProgram, ModuleItem } from './
 import { createRange, getExtension, replaceExtension } from './utils.js';
 import type { Scope } from '@babel/traverse';
 import { ClassDeclaration, Node } from '@babel/types';
-import { SourceNode } from 'source-map';
+import { RawSourceMap, SourceMapGenerator, SourceNode } from 'source-map';
 import { chunks } from './babel/BabelUtils.js';
 import { resetIndentation, applyIndentation } from './lib/SourceIndentationUtil.js';
 import { TranspileOptions } from './HsConfig.js';
@@ -222,7 +222,24 @@ export class HsFile implements ICodeModule {
    * Babel support
    *******************************************************************/
 
-  sourceMap: any;
+  bundleMap?: RawSourceMap;
+  private generatedMap?: SourceMapGenerator;
+  private deferredMap = false;
+
+  get sourceMap(): SourceMapGenerator {
+    if (!this.generatedMap && (this.deferredMap || this.bundleMap)) {
+      const options = this.bundleMap ? undefined : { file: this.resolvedSourcePath };
+      this.generatedMap = this.sourceNode.toStringWithSourceMap(options).map;
+    }
+    return this.generatedMap;
+  }
+
+  set sourceMap(value: SourceMapGenerator) {
+    this.deferredMap = false;
+    this.bundleMap = undefined;
+    this.generatedMap = value;
+  }
+
   sourceNode: SourceNode;
   cachedSourceNode?: SourceNode;
   hasSharedClosureAssignments = false;
@@ -488,7 +505,7 @@ export class HsFile implements ICodeModule {
       if (sourceMap) {
         const mapPath = this.sourceMapPath;
         console.debug(`Writing sourcemap for file: ${outPath} to path: ${mapPath}`);
-        const json = this.sourceMap.toJSON();
+        const json = this.bundleMap ? { ...this.bundleMap } : this.sourceMap.toJSON();
         json.sources = json.sources.map((sourcePath) =>
           sanitizeDisplayPath(sourcePath, cwd, false, rootPath)
         );
@@ -533,7 +550,10 @@ export class HsFile implements ICodeModule {
   transpile(options: TranspileOptions, generateSource: boolean) {
     // console.debug(`Transpiling Individual File ${this.srcPath}`);
     this.sourceNode = this.cachedSourceNode ?? new SourceNode(null, null, this.resolvedSourcePath, this.getIndentedChunks(options));
-    if (generateSource) {
+    if (generateSource && this.cachedSourceNode) {
+      this.transpiledCode = this.cachedSourceNode.toString();
+      this.deferredMap = true;
+    } else if (generateSource) {
       const result = this.sourceNode.toStringWithSourceMap({
         file: this.resolvedSourcePath
       });

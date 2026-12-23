@@ -1,4 +1,4 @@
-import type { File, Node, Statement } from '@babel/types';
+import { traverseFast, type File, type Node, type Statement } from '@babel/types';
 import ts from 'typescript';
 import { registerDeclaration } from './babel/BabelProgram.js';
 import { getInlineLiteralForModuleItem } from './babel/module-const-inline.js';
@@ -10,6 +10,7 @@ import { ClosureInfoFlag } from './typescript/TSProgram.js';
 type DeclarationLink = [statement: number] | [statement: number, source: number, members: number[]];
 
 export interface DeclarationMetadata {
+  localTypes: boolean;
   declarations: DeclarationLink[];
   imports: [string, string][];
   literals: [string, string][];
@@ -22,21 +23,45 @@ function declaration(statement: Statement) {
     ? statement.declaration : statement;
 }
 
-export function captureDeclarations(file: HsFile, state: TranspileState): DeclarationMetadata | undefined {
+function declarationNodes(file: HsFile, localTypes: boolean) {
+  const program = (file.ast as File).program;
+  const source = file.tsSourceFile;
+  if (!localTypes) return { statements: source.statements, body: program.body.map(declaration) };
+
+  const statements: ts.Statement[] = [];
+  const body: Node[] = [];
+  function visit(node: ts.Node): boolean {
+    if (ts.isClassLike(node) || ts.isModuleDeclaration(node) || ts.isEnumDeclaration(node)) return true;
+    if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) statements.push(node);
+    return ts.forEachChild(node, visit) ?? false;
+  }
+  for (const statement of source.statements) {
+    statements.push(statement);
+    if (ts.forEachChild(statement, visit)) return;
+  }
+  traverseFast(program, node => {
+    if (node.type === 'TSInterfaceDeclaration' || node.type === 'TSEnumDeclaration' || node.type === 'ClassDeclaration') body.push(node);
+  });
+  return { statements, body };
+}
+
+export function captureDeclarations(file: HsFile, state: TranspileState, localTypes: boolean): DeclarationMetadata | undefined {
   if (file.ast?.type !== 'File' || file['hs-skip-module']) return;
   const declarations: DeclarationLink[] = [];
-  const statements = file.tsSourceFile.statements;
-  const body = file.ast.program.body;
+  const nodes = declarationNodes(file, localTypes);
+  if (!nodes) return;
+  const { statements, body } = nodes;
   for (let i = 0; i < body.length; i++) {
-    const node = declaration(body[i]);
+    const node = body[i];
     if (node?.type === 'TSEnumDeclaration') {
       declarations.push([i]);
     } else if (node?.type === 'ClassDeclaration' || node?.type === 'TSInterfaceDeclaration') {
       const source = node['tsNode'] as ts.ClassDeclaration | ts.InterfaceDeclaration;
-      if (!source?.members || source.parent !== file.tsSourceFile) return;
+      const sourceIndex = statements.indexOf(source);
+      if (!source?.members || sourceIndex < 0) return;
       if (node.type === 'ClassDeclaration' && !node['hsImportItem']) return;
       const members = node.body.body.map(member => source.members.indexOf(member['tsNode']));
-      declarations.push([i, statements.indexOf(source), members]);
+      declarations.push([i, sourceIndex, members]);
     }
   }
   const closures: string[] = [];
@@ -53,7 +78,7 @@ export function captureDeclarations(file: HsFile, state: TranspileState): Declar
     if (literal !== null) literals.push([name, literal]);
   }
   const imports = Array.from(state.moduleManager.importMap.get(file.moduleName) ?? []);
-  return { declarations, imports, literals, closures, directives: file.directiveMap };
+  return { localTypes, declarations, imports, literals, closures, directives: file.directiveMap };
 }
 
 function link(node: Node, source: ts.Node) {
@@ -63,7 +88,7 @@ function link(node: Node, source: ts.Node) {
 
 export function restoreDeclarations(file: HsFile, state: TranspileState, metadata: DeclarationMetadata) {
   const program = (file.ast as File).program;
-  const statements = file.tsSourceFile.statements;
+  const { statements, body } = declarationNodes(file, metadata.localTypes);
   file.directiveMap = metadata.directives;
   if (Object.keys(file.directiveMap).length) file.buildSuppressionMap();
   for (const statement of statements) {
@@ -83,7 +108,7 @@ export function restoreDeclarations(file: HsFile, state: TranspileState, metadat
     file.moduleItems.set(name, item);
   }
   for (const [index, sourceIndex, members] of metadata.declarations) {
-    const node = declaration(program.body[index]);
+    const node = body[index];
     if (node.type === 'ClassDeclaration' || node.type === 'TSInterfaceDeclaration') {
       const source = statements[sourceIndex] as ts.ClassDeclaration | ts.InterfaceDeclaration;
       link(node, source);
