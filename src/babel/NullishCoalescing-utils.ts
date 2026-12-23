@@ -306,6 +306,9 @@ export function createNullishCoalescingExpression(path: NodePath, state: Transpi
 }
 
 export function handleConditionalExpression(node: ConditionalExpression, state: TranspileState) {
+  if (node['hsAsyncGuardSlot']) {
+    return createSourceNode(node, [node['hsAsyncGuardSlot']]);
+  }
   if ((node as any).hsAsyncFlattenedConditional) {
     return createSourceNode(node, ['invalid']);
   }

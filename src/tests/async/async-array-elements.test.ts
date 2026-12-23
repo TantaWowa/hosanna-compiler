@@ -358,8 +358,6 @@ describe('async/await: awaits in ordinary array elements', () => {
       `return done(...[1, await load()]);`,
       `const r = [1, , await load()]; return r.length;`,
       `return done([1, 1 + await load(), 3]);`,
-      `return done([1, ready ? await load() : 2, 3]);`,
-      `return done([1, ready && await load(), 3]);`,
       `return [1, await load(), 3].length;`,
     ];
 

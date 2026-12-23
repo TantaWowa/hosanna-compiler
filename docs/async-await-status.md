@@ -51,13 +51,38 @@ Code within one continuation runs synchronously until it returns or reaches the 
 - Async arrows with block or expression bodies, lexical `this` and captured callbacks
 - Flat object destructured parameters on async functions, arrows and methods (including aliases and defaults)
 - Awaited arguments in ordinary calls and elements in ordinary array literals, including `combine(await first(), parse(await second()))` and `done([1, await load(), 3])` (excluding spread and iterators)
-- `await e;` · `const x = await e;` · `const x = cond ? a : await b();` (and reverse or both arms) · `x = await e;` · `this.x = await e;` · `return await e;`
-- `if / else if / else` with awaits in any branch, joins, and early returns
+- `await e;` · `const x = await e;` · `x = await e;` · `this.x = await e;` · `return await e;`
+- `if` and `else if` with awaits in the tests or branches, including early returns
+- Await in a ternary test or either arm, and on either side of `&&`, `||` and `??`
 - `try/catch/finally` with awaits in any block, including nested cleanup, rethrows and sibling `catch (e)` blocks
 - Sequential awaits in ordinary `for-of` loops (`for (const item of items)`)
 - Finite async page producers (`async function*` module functions and instance methods with `yield`, `await`, `if/else`, `try/catch/finally`, `for-of`, `while`, and `do-while`) and lazy `for await (const item of pages)` consumers over `AsyncIterable` / `AsyncGenerator` values, including early exit cleanup via `.return()` without requesting later pages
 - Async class methods (with `this`, field writes, inheritance, `super` chains A→B→C) and module functions (including same-named functions in different modules)
 - Async functions with no awaits return a promise; local mutation and supported closure capture survive scheduler boundaries
+
+**Conditions and short-circuit guards**
+
+Guards can nest in supported expressions, including call arguments, array
+elements and returns. Each test or left operand runs once. Only the selected
+branch runs, and only an `await` reached on that path suspends.
+
+```ts
+if (await isReady()) {
+  use(await read());
+} else if (await canRetry()) {
+  await retry();
+}
+
+const label = (await isReady()) ? await title() : 'Waiting';
+const value = cached ?? await read();
+ready && use(await read());
+```
+
+`&&` and `||` return the selected operand. For example, `name || await title()`
+reads a title when `name` is empty. The `??` operator keeps `''`, `0` and
+`false` and evaluates its right operand only for a nullish value. A rejected
+test goes to the enclosing `catch` or rejects the async result without running
+either arm.
 
 **Promises and integration**
 
@@ -95,8 +120,8 @@ starts as soon as `load()` returns its promise.
 | Await in `switch` | HS-1152 | Use `if/else` or await the selector before the switch |
 | Synchronous `function*` generator or `async function*` with async disabled | HS-1141 | Use an `async function*` with `transpileOptions.enableAsyncAwait` enabled, or collect items explicitly |
 | `yield*` delegation in an async generator | HS-1155 | Yield each item explicitly with `yield` |
-| Await in a short-circuit expression, non-initializer ternary, conditional test or optional call | HS-1150 | Use a conditional initializer (`const value = ready ? await read() : fallback;`) or guard the await with `if` so it still runs only when needed |
-| Await in an `if` test, arithmetic, a receiver, a spread call, an array spread or other compound expression | HS-1150 | `const value = await read(); return value + 1;` |
+| Await in an optional call argument | HS-1150 | `if (callback) { callback(await read()); }` |
+| Await inside arithmetic, comparisons, unary operators, a receiver, a spread call, an array spread or a declaration with multiple bindings | HS-1150 | Keep the await inside the selected branch and use a temporary, e.g. `const value = await read(); return value + 1;` |
 | `async function () { … }` expression | HS-1154 | Use an async arrow or declare `async function load() { return await read(); }` at module scope and pass `onMount(load)` |
 | Reassigned local captured across an async arrow | HS-1155 | Keep the shared value on a `const` object and update its property |
 | Array, nested, rest or computed destructured parameters, destructured locals or catches, and rest parameters in a suspending function | HS-1155 | Use a flat object parameter (`{ value }`), or accept one object or array and read its properties |
@@ -104,8 +129,6 @@ starts as soon as `load()` returns its promise.
 | Static async methods or nested function declarations | HS-1155 / HS-1035 | Move the function to module scope |
 | More than 200 state-machine blocks | HS-1156 | Split the function |
 
-For `ready && use(await read())`, use `if (ready) { use(await read()); }`.
-Moving `read()` above the guard would run it even when `ready` is false.
 For sequential work over an array of numbers, let `load(item)` return a promise of a number.
 
 ```ts
