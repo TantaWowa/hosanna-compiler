@@ -154,7 +154,6 @@ export enum HsDiagnosticCode {
   AwaitInUnsupportedPosition = 'HS-1150',
   AwaitInLoopNotSupported = 'HS-1151',
   AwaitInSwitchNotSupported = 'HS-1152',
-  AwaitInFinallyNotSupported = 'HS-1153',
   AsyncFunctionExpressionNotSupported = 'HS-1154',
   AsyncFunctionUnsupportedFeature = 'HS-1155',
   AsyncFunctionTooComplex = 'HS-1156',
@@ -693,15 +692,6 @@ export const DiagnosticMessages = {
     return createDiagnosticHelper(
       'AwaitInSwitchNotSupported: await inside switch statements is not yet supported. Restructure the switch as if/else, or move the await above the switch: `const r = await x; switch (...) { ... }`.',
       HsDiagnosticCode.AwaitInSwitchNotSupported,
-      DiagnosticSeverity.Error,
-      createGenericLoc()
-    );
-  },
-
-  awaitInFinallyNotSupported(): HsDiagnostic {
-    return createDiagnosticHelper(
-      'AwaitInFinallyNotSupported: A finally block cannot suspend. Move async cleanup to the returned promise, e.g. `return load().finally(() => cleanup());`.',
-      HsDiagnosticCode.AwaitInFinallyNotSupported,
       DiagnosticSeverity.Error,
       createGenericLoc()
     );

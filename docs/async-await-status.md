@@ -53,7 +53,7 @@ Code within one continuation runs synchronously until it returns or reaches the 
 - Awaited arguments in ordinary calls and elements in ordinary array literals, including `combine(await first(), parse(await second()))` and `done([1, await load(), 3])` (excluding spread and iterators)
 - `await e;` · `const x = await e;` · `const x = cond ? a : await b();` (and reverse or both arms) · `x = await e;` · `this.x = await e;` · `return await e;`
 - `if / else if / else` with awaits in any branch, joins, and early returns
-- `try/catch` and synchronous `finally` around awaits, including nested try, rethrow, awaits inside catch bodies, and sibling `catch (e)` blocks
+- `try/catch/finally` with awaits in any block, including nested cleanup, rethrows and sibling `catch (e)` blocks
 - Sequential awaits in ordinary `for-of` loops (`for (const item of items)`)
 - Finite async page producers (`async function*` module functions and instance methods with `yield`, `await`, `if/else`, `try/catch/finally`, `for-of`, `while`, and `do-while`) and lazy `for await (const item of pages)` consumers over `AsyncIterable` / `AsyncGenerator` values, including early exit cleanup via `.return()` without requesting later pages
 - Async class methods (with `this`, field writes, inheritance, `super` chains A→B→C) and module functions (including same-named functions in different modules)
@@ -66,13 +66,33 @@ Code within one continuation runs synchronously until it returns or reaches the 
 - Pending promises suspend state machines, including stacked machines and reverse-order settlement
 - Async function pointers, function values, interface/dynamic dispatch, conditional compilation, comments, `@node` classes, and the flag-specific spread/arity compatibility paths are covered by the async suite
 
+## Awaiting cleanup
+
+Async functions, instance methods and arrows can wait for cleanup before
+settling their result.
+
+```ts
+async function readAndClose() {
+  try {
+    return await load();
+  } finally {
+    await cleanup();
+  }
+}
+```
+
+Here `cleanup()` runs once after `load()` finishes, even if it throws or
+rejects. A successful cleanup preserves the original result or error.
+A throw, rejected await or explicit return in `finally` replaces it.
+Nested finalizers run from the inside out. With `return load()`, cleanup
+starts as soon as `load()` returns its promise.
+
 ## Unsupported forms
 
 | Shape | Diagnostic | Workaround it suggests |
 |---|---|---|
 | Await in `for`, `for-in`, `while`, `do-while` (outside async generators) or `for await` over a non-`AsyncIterable` | HS-1151 | Use `for-of` for arrays, `AsyncIterable`/async generators for `for await`, or build a promise chain in a synchronous loop |
 | Await in `switch` | HS-1152 | Use `if/else` or await the selector before the switch |
-| Await inside a `finally` block | HS-1153 | `return load().finally(() => cleanup());` |
 | Synchronous `function*` generator or `async function*` with async disabled | HS-1141 | Use an `async function*` with `transpileOptions.enableAsyncAwait` enabled, or collect items explicitly |
 | `yield*` delegation in an async generator | HS-1155 | Yield each item explicitly with `yield` |
 | Await in a short-circuit expression, non-initializer ternary, conditional test or optional call | HS-1150 | Use a conditional initializer (`const value = ready ? await read() : fallback;`) or guard the await with `if` so it still runs only when needed |

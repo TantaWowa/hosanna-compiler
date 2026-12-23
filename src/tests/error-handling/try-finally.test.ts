@@ -141,7 +141,7 @@ function _main() {
   } catch (err: any) {
     events.push('throw:outer-catch');
     caughtIsError = err instanceof Error;
-    caughtMessage = err.message;
+    caughtMessage = (err as Error).message;
   }
 
   let overrideReleases = 0;
@@ -160,7 +160,7 @@ function _main() {
     );
   } catch (err: any) {
     events.push('override:outer-catch');
-    overrideMessage = err.message;
+    overrideMessage = (err as Error).message;
   }
 
   ht_return([
@@ -373,7 +373,7 @@ function returnFromCatchRunsFinally(log: string[]): string {
     log.push('catch-ret:try');
     throw new Error('handled');
   } catch (e: any) {
-    log.push('catch-ret:catch:' + e.message);
+    log.push('catch-ret:catch:' + (e as Error).message);
     return 'recovered';
   } finally {
     log.push('catch-ret:finally');
@@ -386,7 +386,7 @@ function catchRethrowRunsFinally(log: string[]): void {
     throw new Error('first');
   } catch (e: any) {
     log.push('catch-throw:catch');
-    throw new Error('from-catch:' + e.message);
+    throw new Error('from-catch:' + (e as Error).message);
   } finally {
     log.push('catch-throw:finally');
   }
@@ -451,7 +451,7 @@ function _main() {
     catchRethrowRunsFinally(log);
   } catch (e: any) {
     log.push('catch-throw:outer');
-    catchThrowMsg = e.message;
+    catchThrowMsg = (e as Error).message;
   }
 
   let exprThrowMsg = '';
@@ -459,7 +459,7 @@ function _main() {
     returnExprThrows(log);
   } catch (e: any) {
     log.push('expr-throw:outer');
-    exprThrowMsg = e.message;
+    exprThrowMsg = (e as Error).message;
   }
 
   const v5 = nestedArrowReturnDoesNotTriggerOuterFinallyEarly(log);
@@ -660,7 +660,7 @@ function innerFinallyThrowCaughtByOuter(log: string[]): string {
       throw new Error('from-inner-finally');
     }
   } catch (e: any) {
-    log.push('ift:outer-catch:' + e.message);
+    log.push('ift:outer-catch:' + (e as Error).message);
     return 'caught-inner-finally';
   } finally {
     log.push('ift:outer-finally');
@@ -712,7 +712,7 @@ function _main() {
     }
   } catch (e: any) {
     log.push('nt:catch');
-    nestedThrowMsg = e.message;
+    nestedThrowMsg = (e as Error).message;
   }
 
   const nrVal = nestedReturn(log);
@@ -732,7 +732,7 @@ function _main() {
         log.push('loop-fin:' + i);
       }
     } catch (e: any) {
-      log.push('loop-catch:' + e.message);
+      log.push('loop-catch:' + (e as Error).message);
     }
   }
 
@@ -839,7 +839,7 @@ function _main() {
   fastAsync(false, events).then((v: any) => {
     okVal = v;
   });
-  fastAsync(true, events).then(undefined, (e: any) => {
+  fastAsync(true, events).then(undefined, (e: Error) => {
     errMsg = e.message;
   });
   ht_asyncDrain();
@@ -849,7 +849,7 @@ function _main() {
   });
   ht_asyncDrain();
 
-  awaitingAsync(true, events).then(undefined, (e: any) => {
+  awaitingAsync(true, events).then(undefined, (e: Error) => {
     loweredErrMsg = e.message;
   });
   ht_asyncDrain();

@@ -28,7 +28,7 @@
  *
  * Supported await grammar in this phase (everything else gets HS-1150..HS-1156):
  *   await e;   const x = await e;   x = await e;   this.x = await e;   return await e;
- * plus arguments of ordinary calls, ordinary array elements, if/else and try/catch.
+ * plus arguments of ordinary calls, ordinary array elements, if/else and try/catch/finally.
  */
 import { ArrowFunctionExpression, ClassMethod, FunctionDeclaration, FunctionExpression, AwaitExpression, ForOfStatement, Identifier, YieldExpression, blockStatement, returnStatement, VISITOR_KEYS } from '@babel/types';
 import { Binding, NodePath, Scope } from '@babel/traverse';
@@ -614,6 +614,23 @@ function validateStatements(stmts: any[], info: AsyncInfo, state: TranspileState
   }
 }
 
+function jumpsAcrossTry(stmt: any, insideTry = false): boolean {
+  switch (stmt?.type) {
+    case 'BreakStatement':
+    case 'ContinueStatement':
+      return insideTry;
+    case 'BlockStatement':
+      return stmt.body.some((child: any) => jumpsAcrossTry(child, insideTry));
+    case 'IfStatement':
+      return jumpsAcrossTry(stmt.consequent, insideTry) || jumpsAcrossTry(stmt.alternate, insideTry);
+    case 'TryStatement':
+      return jumpsAcrossTry(stmt.block, true) || jumpsAcrossTry(stmt.handler?.body, true)
+        || jumpsAcrossTry(stmt.finalizer, insideTry);
+    default:
+      return false;
+  }
+}
+
 function validateStatement(stmt: any, info: AsyncInfo, state: TranspileState) {
   // nested declarations manage their own (async) context
   if (stmt.type === 'FunctionDeclaration' || stmt.type === 'ClassDeclaration') {
@@ -639,8 +656,9 @@ function validateStatement(stmt: any, info: AsyncInfo, state: TranspileState) {
     if (nestedVar) {
       diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
         `'var' declarations inside nested statements of an async function are not supported - declare the variable with let/const at the top level of the function`), nestedVar.declarations[0].id);
+      return;
     }
-    return;
+    if (!jumpsAcrossTry(stmt)) return;
   }
 
   switch (stmt.type) {
@@ -702,18 +720,6 @@ function validateStatement(stmt: any, info: AsyncInfo, state: TranspileState) {
       break;
     }
     case 'TryStatement': {
-      if (stmt.finalizer) {
-        const awaitInFinalizer = findAwait(stmt.finalizer);
-        if (awaitInFinalizer) {
-          diag(info, state, DiagnosticMessages.awaitInFinallyNotSupported(), awaitInFinalizer);
-          break;
-        }
-        const nestedVar = findInFunction(stmt.finalizer, 'var');
-        if (nestedVar) {
-          diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
-            `'var' declarations inside nested statements of an async function are not supported - declare the variable with let/const at the top level of the function`), nestedVar.declarations[0].id);
-        }
-      }
       stmt.hsFlatten = true;
       validateStatements(stmt.block?.body ?? [], info, state);
       if (stmt.handler) {
@@ -727,6 +733,15 @@ function validateStatement(stmt: any, info: AsyncInfo, state: TranspileState) {
           }
         }
         validateStatements(stmt.handler.body?.body ?? [], info, state);
+      }
+      if (stmt.finalizer) {
+        const nestedVar = findInFunction(stmt.finalizer, 'var');
+        if (nestedVar) {
+          diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
+            `'var' declarations inside nested statements of an async function are not supported - declare the variable with let/const at the top level of the function`), nestedVar.declarations[0].id);
+        } else {
+          validateStatement(stmt.finalizer, info, state);
+        }
       }
       break;
     }
@@ -1497,11 +1512,15 @@ function flattenTry(asm: AsyncAssembler, stmt: any, state: TranspileState) {
   asm.jump(locNode, finallyId);
 
   asm.start(finallyId);
+  flattenStatement(asm, stmt.finalizer, state);
+  if (asm.current.terminated) {
+    asm.start(joinId);
+    return;
+  }
   asm.emitLine(locNode, [`${hasErrLocal} = ${hasErrState}\n`]);
   asm.emitLine(locNode, [`${errLocal} = ${errState}\n`]);
   asm.emitLine(locNode, [`${hasErrState} = false\n`]);
   asm.emitLine(locNode, [`${errState} = invalid\n`]);
-  asm.emit(chunks(stmt.finalizer) ?? '', '\n');
   asm.emitLine(locNode, [`if ${hasErrLocal} then\n`]);
   asm.emit(HsIndent);
   asm.emitLine(locNode, [
