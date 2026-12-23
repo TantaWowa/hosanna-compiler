@@ -17,14 +17,16 @@ function getEscapingType(node: ts.Node, checker: ts.TypeChecker): ts.Type | unde
   const assignment = ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.right === node;
   const returned = ts.isReturnStatement(parent) || (ts.isArrowFunction(parent) && parent.body === node);
   if (!argument && !container && !initializer && !assignment && !returned) return;
-  if (!ts.isExpression(node)) return;
+  if (!ts.isExpression(node) || ts.isStringLiteralLike(node) || ts.isNumericLiteral(node) ||
+      node.kind === ts.SyntaxKind.TrueKeyword || node.kind === ts.SyntaxKind.FalseKeyword || node.kind === ts.SyntaxKind.NullKeyword) return;
   const context = checker.getContextualType(node);
-  const type = getCachedType(checker, node);
-  if (context && context.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) return type;
-  const owner = type.getSymbol();
-  if (owner && owner.flags & ts.SymbolFlags.Class && node.kind !== ts.SyntaxKind.ThisKeyword) {
-    if (argument || container || (context && context.getSymbol() !== owner)) return type;
+  if (context && context.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) {
+    return getCachedType(checker, node);
   }
+  if (node.kind === ts.SyntaxKind.ThisKeyword || (!argument && !container && !context)) return;
+  const type = getCachedType(checker, node);
+  const owner = type.getSymbol();
+  if (owner && owner.flags & ts.SymbolFlags.Class && (argument || container || context.getSymbol() !== owner)) return type;
 }
 
 export type MapOwner = [fileName: string, statementIndex: number];

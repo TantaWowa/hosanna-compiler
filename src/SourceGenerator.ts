@@ -97,7 +97,7 @@ export class SourceGenerator {
   }
 
   transpileBundleFile(file: HsFile) {
-    file.transpile(this.transpileOptions, this.transpileOptions.generateIndividualSourceWhenBundling);
+    file.transpile(this.transpileOptions, this.transpileOptions.generateIndividualSourceWhenBundling, 'bundle');
     this.addFileToBundle(file);
   }
 

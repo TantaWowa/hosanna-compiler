@@ -2,19 +2,53 @@ import { describe, expect, it, vi } from 'vitest'
 import { HsTestFile } from '../../HsFile';
 import { ProgramBuilder } from '../../ProgramBuilder';
 import { ClassManager } from '../../babel/ClassManager';
+import { TranspileState } from '../../babel/TranspileState';
+import type { HsTSNode } from '../../interfaces';
+import { isSceneGraphNodeType } from '../../TypeUtils';
 import { transpileAndExpectBrsErrors, transpileAndRunBrs } from '../../test-utils/test-utils';
 describe('interface tests', async () => {
 
-  it('checks a structural reader once per interface, including failed matches on inherited fields', async () => {
+  it('classifies a repeated SceneGraph type once for each active interface', async () => {
+    const test = new HsTestFile('source/views.ts', `export interface View { id: string; }
+      export interface ISGROSGNode { id: string; }
+      export interface Other { x: number; }`);
+    const builder = new ProgramBuilder();
+    await builder.runTestFiles([test]);
+    const state = new TranspileState(builder.program);
+    state.file = test.hsFile;
+    const [view, scene, other] = state.file.tsSourceFile.statements;
+    const node = (view as HsTSNode).babelNode;
+    const stringify = vi.spyOn(state.file.typeChecker, 'typeToString');
+    try {
+      const classify = () => isSceneGraphNodeType(state, node);
+      expect([classify(), classify()]).toEqual([false, false]);
+      state.tsInfo.interfaces.ISGROSGNode = scene;
+      expect([classify(), classify()]).toEqual([true, true]);
+      state.tsInfo.interfaces.ISGROSGNode = other;
+      expect([classify(), classify()]).toEqual([false, false]);
+      expect(stringify.mock.calls.length).toBeLessThanOrEqual(3);
+    } finally {
+      stringify.mockRestore();
+      builder.program.cleanup();
+    }
+  });
+
+  it('skips impossible structural readers and checks each remaining class and interface pair once', async () => {
     const file = new HsTestFile('source/measurements.ts', `
       export interface Size { width: number; height: number; }
       export interface LabeledSize extends Size { label: string; }
+      export interface NamedSize extends Size { name: string; }
+      export interface PositionedSize extends Size { origin?: [number, number]; }
       export class Dimensions {
+        label = 1;
+        origin: number[] = [1, 2];
         get width() { return 10; }
         get height() { return 20; }
       }
       export function area(size: Size) { return size.width * size.height; }
       export function labeledArea(item: LabeledSize) { return item.width * item.height; }
+      export function namedArea(named: NamedSize) { return named.width * named.height; }
+      export function positionedArea(placed: PositionedSize) { return placed.width * placed.height; }
     `);
     const builder = new ProgramBuilder();
     const validate = ClassManager.prototype.validateAndFinishProcessingClassesAndInterfaces;
@@ -38,6 +72,8 @@ describe('interface tests', async () => {
       for (const field of ['width', 'height']) {
         expect(code).toContain(`hs_read_interface_field(size, "${field}")`);
         expect(code).toContain(`item.${field}`);
+        expect(code).toContain(`named.${field}`);
+        expect(code).toContain(`placed.${field}`);
       }
     } finally {
       pass.mockRestore();
