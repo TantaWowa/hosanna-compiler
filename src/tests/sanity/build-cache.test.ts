@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { computeBuildHash } from '../../build-cache.js';
 import { FinalizedHsConfig } from '../../HsConfig.js';
 import * as fs from 'fs';
@@ -6,6 +8,52 @@ import * as path from 'path';
 import { getTestTmpFolder } from '../../utils.js';
 
 describe('Sanity: Build Cache', async () => {
+
+  it.each(['tsconfig.json', 'base.json'])('sanity: invalidates the CLI cache when strictNullChecks changes in %s', (configFile) => {
+    const cwd = fs.mkdtempSync(path.join(tmpdir(), 'hsc-cache-'));
+    function build(...args: string[]) {
+      const result = spawnSync(process.execPath, [path.resolve('dist/cli.js'), '--project', 'hsconfig.json', ...args], {
+        cwd, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' },
+      });
+      return { status: result.status, output: result.stdout + result.stderr };
+    }
+    function setStrictNullChecks(strictNullChecks: boolean) {
+      fs.writeFileSync(path.join(cwd, configFile), JSON.stringify({
+        compilerOptions: { skipLibCheck: true, strictNullChecks }, include: ['src/**/*.ts'],
+      }));
+    }
+
+    try {
+      fs.mkdirSync(path.join(cwd, 'src'));
+      fs.writeFileSync(path.join(cwd, 'src/main.ts'), 'export function label(): string { return undefined; }');
+      fs.writeFileSync(path.join(cwd, 'hsconfig.json'), JSON.stringify({
+        cwd: '.', rootDir: '.', outDir: 'out', files: ['src/**/*.ts'], tsConfig: './tsconfig.json', logLevel: 'info',
+      }));
+      if (configFile === 'base.json') {
+        fs.writeFileSync(path.join(cwd, 'tsconfig.json'), JSON.stringify({ extends: './base', compilerOptions: {} }));
+      }
+      setStrictNullChecks(false);
+      const initial = build();
+      expect(initial.status, initial.output).toBe(0);
+
+      setStrictNullChecks(true);
+      const changed = build();
+      const forced = build('--forceRebuild');
+      expect(changed.status, changed.output).toBe(1);
+      expect(forced.status, forced.output).toBe(1);
+      const diagnostic = forced.output.split('\n').find(line => line.includes('error TS2322'));
+      expect(diagnostic).toContain('main.ts');
+      expect(changed.output).toContain(diagnostic);
+
+      setStrictNullChecks(false);
+      const restored = build();
+      expect(restored.status, restored.output).toBe(0);
+      expect(build().output).toContain('Build cache hit');
+      expect(build('--forceRebuild').output).toContain('Finished transpiling');
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  }, 30000);
 
   it('sanity: build cache includes static files in hash calculation', async () => {
     // Create a temporary test directory

@@ -107,6 +107,22 @@ describe('build-cache', () => {
       expect(computeBuildHash({ ...testConfig, diagnosticExcludePaths: ['src/generated/**'] })).not.toBe(baseline);
     });
 
+    it('tracks nested TypeScript config contents even with matching timestamps and sizes', () => {
+      const config = { ...testConfig, tsConfig: 'tsconfig.json' };
+      const base = path.join(testDir, 'base.json');
+      fs.writeFileSync(path.join(testDir, 'tsconfig.json'), '{"extends":"./shared","compilerOptions":{}}');
+      fs.writeFileSync(path.join(testDir, 'shared.json'), '{"extends":"./base"}');
+      fs.writeFileSync(base, '{"compilerOptions":{"target":"ES2020"}}');
+      const initial = computeBuildHash(config);
+      fs.utimesSync(base, 1, 1);
+      expect(computeBuildHash(config)).toBe(initial);
+      fs.writeFileSync(base, '{"compilerOptions":{"target":"ES2021"}}');
+      fs.utimesSync(base, 1, 1);
+      expect(computeBuildHash(config)).not.toBe(initial);
+      fs.unlinkSync(base);
+      expect(computeBuildHash(config)).not.toBe(initial);
+    });
+
     it('should return different hash when config changes', () => {
       const hash1 = computeBuildHash(testConfig);
 

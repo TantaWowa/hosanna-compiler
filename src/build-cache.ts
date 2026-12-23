@@ -3,6 +3,7 @@ import { readFileSync, existsSync, statSync } from 'fs';
 import { FinalizedHsConfig } from './HsConfig.js';
 import path from 'path';
 import fastGlob from 'fast-glob';
+import ts from 'typescript';
 import * as fsExtra from 'fs-extra';
 import { getStaticSourceFilePaths } from './static-file-utils.js';
 import { VERSION, BUILD_DATE } from './build-flags.js';
@@ -57,6 +58,7 @@ export function computeBuildHash(config: FinalizedHsConfig, transpilerIdentity?:
     staticFiles: config.staticFiles,
     textFileExtensions: config.textFileExtensions,
     tsConfig: config.tsConfig,
+    tsConfigInputs: getTsConfigInputs(config),
     tsCompilerOptions: config.tsCompilerOptions,
   });
   hasher.update(configHash);
@@ -100,6 +102,24 @@ export function computeBuildHash(config: FinalizedHsConfig, transpilerIdentity?:
   hasher.update(identity.buildDate);
 
   return hasher.digest('hex');
+}
+
+function getTsConfigInputs(config: FinalizedHsConfig) {
+  if (!config.tsConfig) return;
+
+  const root = path.resolve(config.cwd, config.tsConfig);
+  const inputs: [string, string | undefined][] = [];
+  function readFile(fileName: string) {
+    const text = fileName === root ? readFileSync(fileName, 'utf8') : ts.sys.readFile(fileName);
+    inputs.push([fileName, text]);
+    return text;
+  }
+
+  const { config: tsConfig } = ts.readConfigFile(root, readFile);
+  if (tsConfig?.extends) {
+    ts.parseJsonConfigFileContent(tsConfig, { ...ts.sys, readFile, readDirectory: () => [] }, config.cwd);
+  }
+  return inputs;
 }
 
 function updateHashForFile(hasher: crypto.Hash, filePath: string, config: FinalizedHsConfig): void {
