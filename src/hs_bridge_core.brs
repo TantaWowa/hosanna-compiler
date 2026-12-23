@@ -3591,6 +3591,7 @@ function hs_async_awaitValue(s as dynamic, v as dynamic) as integer
             if v.state = "fulfilled"
                 v = v.value
             else if v.state = "rejected"
+                v.__hsObserved = true
                 s.__hsAwaitChain = invalid
                 hs_async_readyState(s, true, v.reason)
                 return 1

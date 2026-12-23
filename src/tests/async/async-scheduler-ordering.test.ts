@@ -705,7 +705,50 @@ describe('async/await: scheduler ordering', () => {
     expectAllPass(suite);
   });
 
-  it('tracks forwarded rejection observers on scheduler-aware results', async () => {
+  it('observes immediate, pending and forwarded rejections without running catch inline', async () => {
+    const suite = await transpileAndRunBrs([
+      getPromisesCode(),
+      new HsTestFile('source/main.ts', `
+        // hs:no-module
+        async function failNow(message: string) {
+          throw new Error(message);
+        }
+
+        async function failLater() {
+          await 0;
+          throw new Error('later');
+        }
+
+        async function observe(result: Promise<void>, events: string[]) {
+          try {
+            await result;
+          } catch (error) {
+            events.push((error as Error).message);
+          }
+        }
+
+        function _main() {
+          hs_native_roku(\`GetGlobalAA().__hsAsyncDebug = true\`);
+          const events: string[] = [];
+          const immediate = failNow('immediate') as Promise<void> & { __hsObserved: boolean };
+          observe(immediate, events);
+          observe(failLater(), events);
+          observe(failNow('forwarded').then(), events);
+          events.push('caller');
+          const observed = immediate.__hsObserved;
+          ht_asyncDrain();
+          ht_return([
+            ht_testResult(events.join(','), 'caller,immediate,later,forwarded', 'catch receives each reason in FIFO order after the caller'),
+            ht_testResult(observed, true, 'await observes an already rejected result before the debug check'),
+          ]);
+        }
+      `),
+    ], undefined, true, undefined, false, ASYNC_ON);
+    expect(suite.result.output).not.toContain('possible unhandled rejection');
+    expectAllPass(suite);
+  });
+
+  it('tracks forwarded rejection observers and leaves reporting off by default', async () => {
     const suite = await transpileAndRunBrs([
       getPromisesCode(),
       new HsTestFile('source/main.ts', `
@@ -730,8 +773,10 @@ describe('async/await: scheduler ordering', () => {
           forwarded.catch((error) => { events.push(error.message); });
           // hs:disable-next-line HS-1163
           const childAfterCatch = forwarded.__hsObserved;
+          const unobserved = fails() as Promise<void> & { __hsUnhandledCheckQueued: boolean };
           ht_asyncDrain();
           ht_return([
+            ht_testResult(unobserved.__hsUnhandledCheckQueued, false, 'debug checks are off by default'),
             ht_testResult(rootBeforeThen, false, 'async result starts unobserved'),
             ht_testResult(rootAfterThen, true, 'then observes the parent rejection through forwarding'),
             ht_testResult(childBeforeCatch, false, 'forwarding child remains responsible for the rejection'),
@@ -741,6 +786,7 @@ describe('async/await: scheduler ordering', () => {
         }
       `),
     ], undefined, true, undefined, false, ASYNC_ON);
+    expect(suite.result.output).not.toContain('possible unhandled rejection');
     expectAllPass(suite);
   });
 
@@ -782,6 +828,7 @@ describe('async/await: scheduler ordering', () => {
           fastRoot.catch((error) => { events.push(error.message); });
 
           ht_asyncDrain();
+          ht_asyncDrain();
           ht_return([
             // hs:disable-next-line HS-1163
             ht_testResult(forwardingRoot.__hsUnhandledReported, false, 'observed parent does not report its forwarded rejection'),
@@ -798,6 +845,7 @@ describe('async/await: scheduler ordering', () => {
         }
       `),
     ], undefined, true, undefined, false, ASYNC_ON);
+    expect(String(suite.result.output).match(/possible unhandled rejection/g)).toHaveLength(1);
     expectAllPass(suite);
   });
 });
