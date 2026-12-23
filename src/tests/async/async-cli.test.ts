@@ -55,6 +55,9 @@ export const expression = async function () { return 'expression'; };`;
 export function register() { return async () => await 2; }
 export async function iterate() { for await (const value of [1]) { use(value); } }
 export async function finish() { try { return 1; } finally { await 3; } }
+export async function poll(ready: boolean) { while (ready) { await 4; break; } }
+export async function retry() { for (let i = 0; i < 2; i++) await 5; }
+export async function readOnce() { for (;;) { await 6; break; } }
 function use(value: number) {}`;
     const { status, output } = compile(source, enabled);
     expect(status).toBe(1);
@@ -62,13 +65,16 @@ function use(value: number) {}`;
     expectError(output, source, 'await 2', 'HS-1032', '.then(');
     expectError(output, source, 'await (const', 'HS-1032', '.then(');
     expectError(output, source, 'await 3', 'HS-1032', 'transpileOptions.enableAsyncAwait');
-    expect(output).toContain('Errors: 4');
-    expect(output).not.toContain('HS-1154');
+    expectError(output, source, 'await 4', 'HS-1032', 'transpileOptions.enableAsyncAwait');
+    expectError(output, source, 'await 5', 'HS-1032', 'transpileOptions.enableAsyncAwait');
+    expectError(output, source, 'await 6', 'HS-1032', 'transpileOptions.enableAsyncAwait');
+    expect(output).toContain('Errors: 7');
+    expect(output).not.toMatch(/HS-1000|HS-1151|HS-1154/);
   });
 
   it('highlights the offending expression or captured identifier without cascading flag errors', () => {
     const source = `export async function load(ready: boolean, items: number[]) {
-  while (ready) { await items[0]; }
+  while (await ready) { break; }
   for await (const item of items) { cleanup(); }
   switch (items.length) { case 1: await 11; break; }
   try { cleanup(); } finally { const value = 1 + await 12; }
@@ -86,7 +92,7 @@ function use(value: number) {}`;
 function cleanup() {}`;
     const { status, output } = compile(source, true);
     expect(status).toBe(1);
-    expectError(output, source, 'await items[0]', 'HS-1151', 'promise chain');
+    expectError(output, source, 'await ready', 'HS-1151', 'loop body');
     expectError(output, source, 'await (const', 'HS-1151', 'promise chain');
     expectError(output, source, 'await 11', 'HS-1152', 'if/else');
     expectError(output, source, 'await 12', 'HS-1150', 'const value = await');
@@ -95,6 +101,24 @@ function cleanup() {}`;
     expectError(output, source, 'async function ()', 'HS-1154', 'named module function');
     expectError(output, source, 'count;', 'HS-1155', 'const object');
     expect(output).not.toMatch(/HS-1032|HS-1000|error TS/);
+  });
+
+  it('rejects suspending for headers and unsupported counter bindings at their source locations', () => {
+    const source = `export async function check(ready: boolean) {
+  for (let i = await 1; i < 2; i++) await i;
+  for (let i = 0; await ready; i++) break;
+  for (let i = 0; i < 2; i = await 2) await i;
+  for (var index = 0; index < 2; index++) await index;
+  for (let [n] = [0]; n < 2; n++) await n;
+}`;
+    const { status, output } = compile(source, true);
+    expect(status, output).toBe(1);
+    for (const token of ['await 1', 'await ready', 'await 2']) {
+      expectError(output, source, token, 'HS-1151', 'loop body');
+    }
+    expectError(output, source, 'index =', 'HS-1155', 'let/const');
+    expect(output).toMatch(/error HS-1155: .*Assign to a const/);
+    expect(output).toContain('Errors: 5');
   });
 
   it('highlights restrictions on parameters, closures, local declarations and unsupported calls', () => {

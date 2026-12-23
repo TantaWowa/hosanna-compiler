@@ -122,7 +122,9 @@ export interface TranspileOptions {
    * initializer, simple assignment, return value, ordinary call argument or
    * ordinary array element. Tests in if/else-if, ternaries and short-circuit
    * operators (&&, ||, ??) can suspend. Only the selected branch executes.
-   * Branches, try/catch/finally and for-of bodies may suspend.
+   * Branches, try/catch/finally and for-of bodies may suspend. Ordinary async
+   * functions also support await in while and counted for bodies. Loop tests,
+   * initializers and updates must stay synchronous.
    * Unsupported loops, switch and other unsupported shapes receive HS-1150
    * through HS-1152 or HS-1154 through HS-1156.
    * Every await queues and suspends, including plain values and already-settled or
