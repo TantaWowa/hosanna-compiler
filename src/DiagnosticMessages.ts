@@ -665,10 +665,9 @@ export const DiagnosticMessages = {
   },
 
   awaitInUnsupportedPosition(position?: string): HsDiagnostic {
-    const conditional = position === 'LogicalExpression' || position === 'ConditionalExpression' || position === 'OptionalCallExpression';
-    const detail = conditional
-      ? 'A short-circuit or conditional expression may skip this await. Use an if/else branch, e.g. `if (ready) { const value = await read(); use(value); }`.'
-      : 'Use await as a statement, initializer, assignment, return value, call argument or array element. For other expressions, use a temporary, e.g. `const value = await read(); return value + 1;`.';
+    const detail = position === 'OptionalCallExpression'
+      ? 'An optional call may skip this await. Use an if/else branch, e.g. `if (callback) { callback(await read()); }`.'
+      : 'This expression cannot suspend. Use a temporary where the await should run, e.g. `const value = await read(); return value + 1;`.';
     return createDiagnosticHelper(
       `AwaitInUnsupportedPosition: ${detail}`,
       HsDiagnosticCode.AwaitInUnsupportedPosition,

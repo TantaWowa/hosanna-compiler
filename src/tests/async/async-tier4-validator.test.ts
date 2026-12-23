@@ -153,14 +153,14 @@ ${bigBody}
     ], /.*AwaitInSwitchNotSupported.*/, false, ASYNC_ON);
   });
 
-  it('await inside an if-test is rejected with HS-1150', async () => {
+  it('await inside an if-test comparison is rejected with HS-1150', async () => {
     await transpileAndExpectBrsErrors([
       getPromisesCode(),
       new HsTestFile('source/main.ts', `
         // hs:no-module
         import { HsPromise } from './promises';
         async function f() {
-          if (await true) {
+          if ((await 1) === 1) {
             return 1;
           }
           return 2;

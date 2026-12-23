@@ -49,6 +49,9 @@ export function onLogicalExpression(
   ]);
 }
 export function handleLogicalExpression(node: LogicalExpression, state: TranspileState) {
+  if (node['hsAsyncGuardSlot']) {
+    return createSourceNode(node, [node['hsAsyncGuardSlot']]);
+  }
   if (node.operator === "??") {
     return createNullishCoalescingExpression(state.nodePath, state, node.left, node.right);
   }
@@ -156,8 +159,7 @@ function tryLiftLocalDefault(node: LogicalExpression, state: TranspileState): bo
 }
 
 export function handleLogicalExpressionEnter(node: LogicalExpression, state: TranspileState) {
-  if (node.operator === "??") {
-    // Nullish coalescing handled elsewhere — skip
+  if (node.operator === "??" || node['hsAsyncGuardSlot']) {
     return;
   }
 
@@ -165,7 +167,7 @@ export function handleLogicalExpressionEnter(node: LogicalExpression, state: Tra
 
   let metadata!: LogicalChainMetadata;
 
-  if (parent.type === 'LogicalExpression' && (parent as LogicalExpression).operator !== '??') {
+  if (parent.type === 'LogicalExpression' && parent.operator !== '??' && !parent['hsAsyncGuardSlot']) {
     // Continue parent's chain (but not for ?? — it has no chain metadata)
     const parentMetadata = (parent as any).logicalChainMetadata;
     metadata = {

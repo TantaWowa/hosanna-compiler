@@ -38,7 +38,7 @@ async function compareTrace(source: string, expected: string[], config: Partial<
   return suite;
 }
 
-describe('async/await: conditional initializers', () => {
+describe('async/await: conditional initializers and guards', () => {
   it('evaluates condition once, skips fetch on cache hit, and forwards fulfillment/rejection on miss', async () => {
     const suite = await compareTrace(`
       async function load(events: string[], checkCached: () => boolean, fetchValue: () => Promise<number>) {
@@ -325,6 +325,227 @@ describe('async/await: conditional initializers', () => {
     });
   });
 
+  it('suspends only at reached if and else-if tests, including pending and rejected checks', async () => {
+    await compareTrace(`
+      async function choose(events: string[], label: string, gate: Promise<boolean>, second: boolean) {
+        try {
+          if (await gate) {
+            events.push(label + ':first');
+          } else if (await check(events, label, second)) {
+            events.push(label + ':second');
+          } else {
+            events.push(label + ':last');
+          }
+        } catch (error) {
+          events.push(label + ':caught');
+        }
+        events.push(label + ':done');
+      }
+
+      function check(events: string[], label: string, value: boolean) {
+        events.push(label + ':check');
+        return Promise.resolve(value);
+      }
+
+      function driveCase(events: string[]) {
+        const pending: { resolve?: (value: boolean) => void; reject?: (error: string) => void } = {};
+        choose(events, 'yes', Promise.resolve(true), false);
+        choose(events, 'no', Promise.resolve(false), false);
+        choose(events, 'late', new Promise<boolean>(resolve => { pending.resolve = resolve; }), true);
+        choose(events, 'fail', new Promise<boolean>((resolve, reject) => { pending.reject = reject; }), true);
+        events.push('before-settle');
+        if (pending.resolve) pending.resolve(false);
+        if (pending.reject) pending.reject('failed');
+        events.push('after-settle');
+      }
+    `, [
+      'before-settle', 'after-settle',
+      'yes:first', 'yes:done', 'no:check', 'late:check', 'fail:caught', 'fail:done',
+      'no:last', 'no:done', 'late:second', 'late:done',
+    ]);
+  });
+
+  it('preserves falsy and truthy operand values and only evaluates selected guards once', async () => {
+    await compareTrace(`
+      function mark(events: string[], label: string, value: string) {
+        events.push(label);
+        return value;
+      }
+
+      async function inspect(events: string[], cached?: string) {
+        const empty = mark(events, 'left-and', '') && await mark(events, 'skip-and', 'x');
+        const hit = mark(events, 'left-or', 'hit') || await mark(events, 'skip-or', 'x');
+        const zero = await Promise.resolve(0) ?? await mark(events, 'skip-zero', 'x');
+        const off = await Promise.resolve(false) ?? await mark(events, 'skip-false', 'x');
+        const text = await Promise.resolve('') ?? await mark(events, 'skip-empty', 'x');
+        events.push('values:' + empty + ':' + hit + ':' + String(zero) + ':' + String(off) + ':' + text);
+        const fallback = cached ?? await mark(events, 'fallback', 'default');
+        const selected = (await mark(events, 'check-and', 'yes')) && await mark(events, 'right-and', 'chosen');
+        const other = (await mark(events, 'check-or', '')) || await mark(events, 'right-or', 'other');
+        events.push(fallback + ':' + selected + ':' + other);
+      }
+
+      function driveCase(events: string[]) {
+        inspect(events);
+        events.push('caller');
+      }
+    `, [
+      'left-and', 'left-or', 'caller', 'values::hit:0:false:', 'fallback',
+      'check-and', 'right-and', 'check-or', 'right-or', 'default:chosen:other',
+    ]);
+  });
+
+  it('keeps nested guard arguments, array elements and assignment targets in source order', async () => {
+    const source = `
+      function mark(events: string[], value: string) {
+        events.push(value);
+        return value;
+      }
+
+      function combine(a: string, b: string, c: string) {
+        return a + b + c;
+      }
+
+      function target(events: string[], holder: { value: string }) {
+        events.push('target');
+        return holder;
+      }
+
+      async function inspect(events: string[], holder: { value: string }) {
+        target(events, holder).value = (await Promise.resolve(true))
+          ? combine(mark(events, 'a'), (await false) ? mark(events, 'skip') : combine(mark(events, 'b'), await mark(events, 'c'), 'd'), await mark(events, 'e'))
+          : await mark(events, 'skip-outer');
+        const parts = [mark(events, 'f'), (await false) ? 'skip' : await mark(events, 'g'), true && await mark(events, 'h')];
+        events.push(holder.value + parts.join(''));
+        return await ((await true) ? await mark(events, 'i') : mark(events, 'skip-return'));
+      }
+
+      function driveCase(events: string[]) {
+        inspect(events, { value: '' }).then(value => { events.push('done:' + value); });
+        events.push('caller');
+      }
+    `;
+    const expected = ['target', 'caller', 'a', 'b', 'c', 'e', 'f', 'g', 'h', 'abcdefgh', 'i', 'done:i'];
+    await compareTrace(source, expected);
+    await compareTrace(source, expected, { transpileOptions: { enableAsyncAwait: true, optimizeConditionalAssignments: false } });
+  });
+
+  it('skips nested right-hand calls and routes a selected rejection through catch', async () => {
+    await compareTrace(`
+      function read(events: string[], name: string) {
+        events.push(name);
+        return Promise.reject<string>('failure');
+      }
+
+      async function inspect(events: string[], ready: boolean) {
+        try {
+          ready && events.push(await read(events, 'selected'));
+          if ((await Promise.resolve(ready)) && (await read(events, 'skipped'))) {
+            events.push('unreachable');
+          }
+          return (await Promise.resolve(ready)) ? 'yes' : 'no';
+        } catch (error) {
+          events.push('caught');
+          return 'recovered';
+        }
+      }
+
+      function driveCase(events: string[]) {
+        inspect(events, false).then(value => { events.push(value); });
+        inspect(events, true).then(value => { events.push(value); });
+        events.push('caller');
+      }
+    `, ['selected', 'caller', 'caught', 'recovered', 'no']);
+  });
+
+  it('runs nested synchronous helpers only on selected paths in a concise arrow', async () => {
+    await compareTrace(`
+      function driveCase(events: string[]) {
+        const mark = (value: string) => {
+          events.push(value);
+          return value;
+        };
+        const choose = async (key: string, ready: boolean) => (await ready)
+          ? (key || mark('empty')) || await mark('skip-fallback')
+          : (key ? mark('miss') : mark('skip'));
+        choose('hit', true).then(value => { events.push('done:' + value); });
+        choose('', true).then(value => { events.push('done:' + value); });
+        choose('key', false).then(value => { events.push('done:' + value); });
+        events.push('caller');
+      }
+    `, ['caller', 'empty', 'miss', 'done:hit', 'done:empty', 'done:miss']);
+  });
+
+  it('treats a missing boolean as false and skips later operands on a rejected test', async () => {
+    const suite = await compareTrace(`
+      async function inspect(events: string[], value: Promise<boolean | undefined>) {
+        try {
+          if (await value) events.push('unexpected');
+          const selected = (await value) ? 'yes' : 'no';
+          events.push(selected);
+          selected && events.push(await Promise.resolve('called'));
+          return (await value) ?? (await Promise.resolve(false));
+        } catch (error) {
+          events.push('caught');
+          return true;
+        }
+      }
+
+      function driveCase(events: string[]) {
+        inspect(events, Promise.resolve(undefined)).then(value => { events.push(String(value)); });
+        inspect(events, Promise.reject('missing')).then(value => { events.push(String(value)); });
+        events.push('caller');
+      }
+    `, ['caller', 'caught', 'no', 'true', 'called', 'false']);
+    const brs = suite.files.find(f => f.path.endsWith('main.brs'))?.getDebugContents() ?? '';
+    expect(brs).not.toContain('if __hsAsyncState.__hsResumeValue');
+  });
+
+  it('discards a guarded call as a statement without requiring a return value', async () => {
+    await compareTrace(`
+      function enter(events: string[]) {
+        events.push('inside');
+        return Promise.resolve('logged');
+      }
+
+      async function inspect(events: string[], ready: boolean) {
+        ready && console.debug(await enter(events));
+        events.push('after');
+      }
+
+      function driveCase(events: string[]) {
+        inspect(events, false);
+        inspect(events, true);
+        events.push('caller');
+      }
+    `, ['after', 'inside', 'caller', 'after']);
+  });
+
+  it('waits for the selected guard in finally and lets rejection replace a pending return', async () => {
+    await compareTrace(`
+      async function finish(events: string[], label: string, gate: Promise<boolean>) {
+        try {
+          return label;
+        } finally {
+          if (await gate) {
+            events.push(await Promise.resolve('cleanup'));
+          }
+          events.push(label + ':end');
+        }
+      }
+
+      function driveCase(events: string[]) {
+        const pending: { resolve?: (value: boolean) => void } = {};
+        finish(events, 'skip', Promise.resolve(false)).then(value => { events.push(value); });
+        finish(events, 'fail', Promise.reject('blocked')).catch(() => { events.push('caught'); });
+        finish(events, 'late', new Promise<boolean>(resolve => { pending.resolve = resolve; }))
+          .then(value => { events.push(value); });
+        if (pending.resolve) pending.resolve(true);
+        events.push('caller');
+      }
+    `, ['caller', 'skip:end', 'skip', 'caught', 'cleanup', 'late:end', 'late']);
+  });
+
   it('keeps conditional awaits opt-in when enableAsyncAwait is off (HS-1032)', async () => {
     await transpileAndExpectBrsErrors([
       new HsTestFile('source/promises.ts', promises),
@@ -345,10 +566,11 @@ describe('async/await: conditional initializers', () => {
 
   it('preserves HS-1150 diagnostics for unsupported conditional and compound await positions', async () => {
     const unsupportedSnippets = [
-      `const result = await fetchFlag() ? 42 : 0; return result;`,
+      `const result = (await fetchFlag()) === true ? 42 : 0; return result;`,
+      `if (!(await fetchFlag())) return 1; return 0;`,
       `const result = cached ? 42 : 1 + await fetchValue(); return result;`,
-      `const result = cached ? 42 : (cached ? 1 : await fetchValue()); return result;`,
-      `return cached ? 42 : await fetchValue();`,
+      `const result = cached && (1 + await fetchValue()); return result;`,
+      `return cached ? 42 : (await fetchValue()).toString();`,
       `const a = cached ? 42 : await fetchValue(), b = 1; return a + b;`,
     ];
 

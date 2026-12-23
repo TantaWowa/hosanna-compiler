@@ -119,11 +119,12 @@ export interface TranspileOptions {
   /**
    * EXPERIMENTAL: lower async module functions, instance methods and block or
    * expression arrows to scheduled HsPromise results. Use await in a statement,
-   * initializer (including conditional initializers), simple assignment, return
-   * value, ordinary call argument or ordinary array element.
-   * Branches, try/catch/finally, for-of and conditional initializers may suspend.
-   * Unsupported loops, switch, other conditional expressions and unsupported
-   * shapes receive HS-1150 through HS-1152 or HS-1154 through HS-1156.
+   * initializer, simple assignment, return value, ordinary call argument or
+   * ordinary array element. Tests in if/else-if, ternaries and short-circuit
+   * operators (&&, ||, ??) can suspend. Only the selected branch executes.
+   * Branches, try/catch/finally and for-of bodies may suspend.
+   * Unsupported loops, switch and other unsupported shapes receive HS-1150
+   * through HS-1152 or HS-1154 through HS-1156.
    * Every await queues and suspends, including plain values and already-settled or
    * rejected promises. Async-result `then`, `catch`, and `finally` reactions also
    * queue FIFO through a per-interpreter TimerService scheduler. Application-created

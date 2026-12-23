@@ -28,7 +28,7 @@
  *
  * Supported await grammar in this phase (everything else gets HS-1150..HS-1156):
  *   await e;   const x = await e;   x = await e;   this.x = await e;   return await e;
- * plus arguments of ordinary calls, ordinary array elements, if/else and try/catch/finally.
+ * plus ordinary call arguments, array elements, if/else tests, ternaries, logical guards and try/catch/finally.
  */
 import { ArrowFunctionExpression, ClassMethod, FunctionDeclaration, FunctionExpression, AwaitExpression, ForOfStatement, Identifier, YieldExpression, blockStatement, returnStatement, VISITOR_KEYS } from '@babel/types';
 import { Binding, NodePath, Scope } from '@babel/traverse';
@@ -38,7 +38,7 @@ import type { HsDiagnostic } from '../interfaces.js';
 import { createRange, getRangeFromLoc } from '../utils.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
-import { getCachedType, getHsModuleItemForStaticClassAccess, getNullSafeTrueValueChunks, isTsTypeBooleanLikeType } from '../TypeUtils.js';
+import { getCachedType, getHsModuleItemForStaticClassAccess, getNullSafeTrueValueChunks } from '../TypeUtils.js';
 import { chunks, createSourceNode, joinSourceNodes, HsIndent, HsOutdent, isIdentifierInTypePosition, isRoLongInteger } from './BabelUtils.js';
 import { isBrightScriptReservedWord } from './brs-utils.js';
 import { indentNode } from '../lib/SourceIndentationUtil.js';
@@ -462,20 +462,31 @@ function validateFunction(node: AsyncFunctionNode, state: TranspileState): Async
 type AsyncOperation =
   | { kind: 'save'; node: any; slot: string }
   | { kind: 'await'; node: AwaitExpression }
-  | { kind: 'yield'; node: YieldExpression };
+  | { kind: 'yield'; node: YieldExpression }
+  | AsyncGuard;
 
-interface AsyncConditionalInit {
-  declarator: any;
-  conditional: any;
-  consequentOps: AsyncOperation[];
-  alternateOps: AsyncOperation[];
+interface AsyncGuard {
+  kind: 'guard';
+  node: any;
+  consequent?: AsyncGuardArm;
+  alternate?: AsyncGuardArm;
+}
+
+interface AsyncGuardArm {
+  node: any;
+  ops: AsyncOperation[];
+}
+
+function operandSlot(ops: AsyncOperation[]) {
+  return `${ASYNC_STATE}.__hsOperand${ops.length}`;
 }
 
 // Every saved operand is emitted once in its original position. The ordinary
 // call/assignment emitters then see the slot in place of the operand, so they
 // still own receiver binding, builtin remaps and closure calling conventions.
 function saveOperand(ops: AsyncOperation[], node: any) {
-  const slot = `${ASYNC_STATE}.__hsOperand${ops.length}`;
+  if (node.hsAsyncGuardSlot) return;
+  const slot = operandSlot(ops);
   node.hsAsyncSlot = slot;
   ops.push({ kind: 'save', node, slot });
 }
@@ -564,6 +575,26 @@ function planExpression(expr: any, ops: AsyncOperation[], info: AsyncInfo, state
       planExpression(expr.argument, ops, info, state);
     }
     ops.push({ kind: 'yield', node: expr });
+    return;
+  }
+  if (expr.type === 'ConditionalExpression' || expr.type === 'LogicalExpression') {
+    planExpression(expr.test ?? expr.left, ops, info, state);
+    expr.hsAsyncGuardSlot = operandSlot(ops);
+    const guard: AsyncGuard = { kind: 'guard', node: expr };
+    ops.push(guard);
+    const planArm = (node: any): AsyncGuardArm => {
+      const start = ops.length;
+      planExpression(node, ops, info, state);
+      return { node, ops: ops.splice(start) };
+    };
+    if (expr.type === 'ConditionalExpression') {
+      guard.consequent = planArm(expr.consequent);
+      guard.alternate = planArm(expr.alternate);
+    } else if (expr.operator === '&&') {
+      guard.consequent = planArm(expr.right);
+    } else {
+      guard.alternate = planArm(expr.right);
+    }
     return;
   }
   if (expr.type === 'ArrayExpression') {
@@ -673,30 +704,6 @@ function validateStatement(stmt: any, info: AsyncInfo, state: TranspileState) {
           break;
         }
         expr = stmt.declarations[0].init;
-        const unwrapped = unwrapExpression(expr);
-        if (unwrapped?.type === 'ConditionalExpression') {
-          if (findAwait(unwrapped.test)) {
-            diag(info, state, DiagnosticMessages.awaitInUnsupportedPosition(unwrapExpression(unwrapped.test).type), findAwait(unwrapped.test));
-            break;
-          }
-          const consequentOps: AsyncOperation[] = [];
-          const alternateOps: AsyncOperation[] = [];
-          if (findAwait(unwrapped.consequent)) {
-            planExpression(unwrapped.consequent, consequentOps, info, state);
-          }
-          if (findAwait(unwrapped.alternate)) {
-            planExpression(unwrapped.alternate, alternateOps, info, state);
-          }
-          unwrapped.hsAsyncFlattenedConditional = true;
-          stmt.hsAsyncConditionalInit = {
-            declarator: stmt.declarations[0],
-            conditional: unwrapped,
-            consequentOps,
-            alternateOps,
-          } satisfies AsyncConditionalInit;
-          stmt.hsFlatten = true;
-          break;
-        }
       }
       const ops: AsyncOperation[] = [];
       stmt.hsAsyncOps = ops;
@@ -709,8 +716,8 @@ function validateStatement(stmt: any, info: AsyncInfo, state: TranspileState) {
     }
     case 'IfStatement': {
       if (findAwait(stmt.test)) {
-        diag(info, state, DiagnosticMessages.awaitInUnsupportedPosition(unwrapExpression(stmt.test).type), findAwait(stmt.test));
-        break;
+        stmt.hsAsyncOps = [];
+        planExpression(stmt.test, stmt.hsAsyncOps, info, state);
       }
       stmt.hsFlatten = true;
       validateStatements(toStatementList(stmt.consequent), info, state);
@@ -999,6 +1006,9 @@ export function getAsyncOpPreludeTarget(path: NodePath, state: TranspileState): 
     if (node.hsAsyncSlot) {
       return (node._hsAsyncSavePreludeTarget ??= {});
     }
+    if ((current.parent as any)?.hsAsyncGuardSlot) {
+      return (node._hsAsyncGuardPreludeTarget ??= {});
+    }
     current = current.parentPath;
   }
   return undefined;
@@ -1156,12 +1166,7 @@ function flattenStatements(asm: AsyncAssembler, stmts: any[], state: TranspileSt
 }
 
 function emitConditionalAwaitAssignment(asm: AsyncAssembler, conditional: any, locNode: any, state: TranspileState) {
-  let testChunks: any;
-  try {
-    testChunks = getNullSafeTrueValueChunks(conditional.test, state);
-  } catch {
-    testChunks = ['hs_truthy(', chunks(conditional.test) ?? 'invalid', ')'];
-  }
+  const testChunks = asyncConditionChunks(conditional.test, state);
   asm.emitLine(locNode, ['if ', testChunks, ' then\n']);
   asm.emit(HsIndent);
   const consequent = unwrapExpression(conditional.consequent);
@@ -1185,8 +1190,12 @@ function emitConditionalAwaitAssignment(asm: AsyncAssembler, conditional: any, l
   asm.emitLine(locNode, ['end if\n']);
 }
 
-function emitAsyncOps(asm: AsyncAssembler, ops: AsyncOperation[], state: TranspileState) {
+function emitAsyncOps(asm: AsyncAssembler, ops: AsyncOperation[], state: TranspileState, discardedExpr?: any) {
   for (const op of ops) {
+    if (op.kind === 'guard') {
+      emitAsyncGuard(asm, op, state, op.node === discardedExpr);
+      continue;
+    }
     if (op.kind === 'save') {
       const savePrelude = op.node._hsAsyncSavePreludeTarget?.transpiledCodeBefore;
       if (savePrelude?.length) {
@@ -1225,16 +1234,11 @@ function emitAsyncOps(asm: AsyncAssembler, ops: AsyncOperation[], state: Transpi
 
 function flattenStatement(asm: AsyncAssembler, stmt: any, state: TranspileState) {
   if (stmt.hsAsyncOps) {
-    emitAsyncOps(asm, stmt.hsAsyncOps as AsyncOperation[], state);
-    // A discarded await or yield has no post-resume statement to execute.
     const unwrappedExpr = unwrapExpression(stmt.expression);
-    if (unwrappedExpr?.type === 'AwaitExpression' || unwrappedExpr?.type === 'YieldExpression') return;
+    emitAsyncOps(asm, stmt.hsAsyncOps, state, unwrappedExpr);
+    if (unwrappedExpr?.type === 'AwaitExpression' || unwrappedExpr?.type === 'YieldExpression' || unwrappedExpr?.hsAsyncGuardSlot) return;
   }
   if (stmt.hsFlatten) {
-    if (stmt.hsAsyncConditionalInit) {
-      flattenConditionalInit(asm, stmt, state);
-      return;
-    }
     if (stmt.type === 'IfStatement') {
       flattenIf(asm, stmt, state);
       return;
@@ -1272,74 +1276,35 @@ function flattenStatement(asm: AsyncAssembler, stmt: any, state: TranspileState)
   }
 }
 
-function emitConditionalArm(
-  asm: AsyncAssembler,
-  targetField: string,
-  armNode: any,
-  ops: AsyncOperation[],
-  isBooleanDeclaration: boolean,
-  locNode: any,
-  joinId: number,
-  state: TranspileState,
-) {
-  if (ops.length > 0) {
-    emitAsyncOps(asm, ops, state);
-  }
-  let valueChunks: any = chunks(armNode) ?? 'invalid';
-  if (isBooleanDeclaration) {
-    let isBooleanType = false;
-    try {
-      const armType = getCachedType(state.file.typeChecker, armNode.tsNode);
-      isBooleanType = isTsTypeBooleanLikeType(armType);
-    } catch {
-      isBooleanType = false;
-    }
-    if (!isBooleanType) {
-      valueChunks = ['hs_truthy(', valueChunks, ')'];
-    }
-  }
-  asm.emitLine(armNode, [`${targetField} = `, valueChunks, '\n']);
-  asm.jump(locNode, joinId);
-  asm.current.terminated = true;
-}
-
-function flattenConditionalInit(asm: AsyncAssembler, stmt: any, state: TranspileState) {
-  const { declarator, conditional, consequentOps, alternateOps } = stmt.hsAsyncConditionalInit as AsyncConditionalInit;
-  const idNode = declarator.id;
-  const targetField = `${ASYNC_STATE}.${idNode.hsAsyncStateKey ?? idNode.name}`;
-  const annotatedType = idNode.typeAnnotation?.typeAnnotation?.type;
-  const isBooleanDeclaration = annotatedType === 'TSBooleanKeyword' || annotatedType === 'TSBooleanLiteralTypeAnnotation';
-  // Location-only node so any transpiledCodeBefore on stmt (from conditional.test)
-  // is emitted once on the condition check rather than repeated on synthetic lines.
-  const locNode = { type: stmt.type, loc: stmt.loc, start: stmt.start, end: stmt.end };
-
+function emitAsyncGuard(asm: AsyncAssembler, guard: AsyncGuard, state: TranspileState, discardResult: boolean) {
+  const { node, consequent, alternate } = guard;
+  const slot = node.hsAsyncGuardSlot;
   const joinId = asm.reserve();
-  const thenId = asm.reserve();
-  const elseId = asm.reserve();
-
+  const thenId = consequent ? asm.reserve() : joinId;
+  const elseId = alternate ? asm.reserve() : joinId;
+  const test = node.test ?? node.left;
+  asm.emit(...(test._hsAsyncGuardPreludeTarget?.transpiledCodeBefore ?? []));
   let testChunks: any;
-  try {
-    testChunks = getNullSafeTrueValueChunks(conditional.test, state);
-  } catch {
-    testChunks = ['hs_truthy(', chunks(conditional.test) ?? 'invalid', ')'];
+  if (node.type === 'LogicalExpression') {
+    asm.emitLine(test, [`${slot} = `, chunks(test), '\n']);
+    testChunks = node.operator === '??' ? `${slot} <> invalid` : `hs_truthy(${slot})`;
+  } else {
+    testChunks = asyncConditionChunks(test, state);
   }
-  asm.emitLine(stmt, ['if ', testChunks, '\n']);
-  asm.emit(HsIndent);
-  asm.jump(locNode, thenId);
-  asm.emit(HsOutdent);
-  asm.emitLine(locNode, ['else', '\n']);
-  asm.emit(HsIndent);
-  asm.jump(locNode, elseId);
-  asm.emit(HsOutdent);
-  asm.emitLine(locNode, ['end if', '\n']);
-  asm.current.terminated = true;
+  emitConditionBranch(asm, test, testChunks, thenId, elseId);
 
-  asm.start(thenId);
-  emitConditionalArm(asm, targetField, conditional.consequent, consequentOps, isBooleanDeclaration, locNode, joinId, state);
-
-  asm.start(elseId);
-  emitConditionalArm(asm, targetField, conditional.alternate, alternateOps, isBooleanDeclaration, locNode, joinId, state);
-
+  const emitArm = (arm: AsyncGuardArm, id: number) => {
+    asm.start(id);
+    const discarded = discardResult ? unwrapExpression(arm.node) : undefined;
+    emitAsyncOps(asm, arm.ops, state, discarded);
+    asm.emit(...(arm.node._hsAsyncGuardPreludeTarget?.transpiledCodeBefore ?? []));
+    const prefix = discarded?.type === 'CallExpression' ? '' : `${slot} = `;
+    asm.emitLine(arm.node, [prefix, chunks(arm.node), '\n']);
+    asm.jump(arm.node, joinId);
+    asm.current.terminated = true;
+  };
+  if (consequent) emitArm(consequent, thenId);
+  if (alternate) emitArm(alternate, elseId);
   asm.start(joinId);
 }
 
@@ -1347,33 +1312,19 @@ function flattenIf(asm: AsyncAssembler, stmt: any, state: TranspileState) {
   const joinId = asm.reserve();
   const thenId = asm.reserve();
   const elseId = stmt.alternate ? asm.reserve() : joinId;
-  let testChunks: any;
-  try {
-    testChunks = getNullSafeTrueValueChunks(stmt.test, state);
-  } catch {
-    testChunks = ['hs_truthy(', chunks(stmt.test) ?? 'invalid', ')'];
-  }
-  asm.emitLine(stmt, ['if ', testChunks, '\n']);
-  asm.emit(HsIndent);
-  asm.jump(stmt, thenId);
-  asm.emit(HsOutdent);
-  asm.emitLine(stmt, ['else', '\n']);
-  asm.emit(HsIndent);
-  asm.jump(stmt, elseId);
-  asm.emit(HsOutdent);
-  asm.emitLine(stmt, ['end if', '\n']);
-  // block falls out of the dispatch chain -> while loops -> jumps to target
+  asm.emit(...(stmt.transpiledCodeBefore ?? []));
+  emitConditionBranch(asm, stmt.test, asyncConditionChunks(stmt.test, state), thenId, elseId);
 
   asm.start(thenId);
   flattenStatements(asm, toStatementList(stmt.consequent), state);
   if (!asm.current.terminated) {
-    asm.jump(stmt, joinId);
+    asm.jump(stmt.test, joinId);
   }
   if (stmt.alternate) {
     asm.start(elseId);
     flattenStatements(asm, toStatementList(stmt.alternate), state);
     if (!asm.current.terminated) {
-      asm.jump(stmt, joinId);
+      asm.jump(stmt.test, joinId);
     }
   }
   asm.start(joinId);
@@ -1596,13 +1547,16 @@ function wireFlattenedLoopJumps(
   }
 }
 
-function emitConditionBranch(asm: AsyncAssembler, stmt: any, locNode: any, trueId: number, falseId: number, state: TranspileState) {
-  let testChunks: any;
+function asyncConditionChunks(test: any, state: TranspileState) {
+  if (findAwait(test)) return ['hs_truthy(', chunks(test), ')'];
   try {
-    testChunks = getNullSafeTrueValueChunks(stmt.test, state);
+    return getNullSafeTrueValueChunks(test, state);
   } catch {
-    testChunks = ['hs_truthy(', chunks(stmt.test) ?? 'invalid', ')'];
+    return ['hs_truthy(', chunks(test) ?? 'invalid', ')'];
   }
+}
+
+function emitConditionBranch(asm: AsyncAssembler, locNode: any, testChunks: any, trueId: number, falseId: number) {
   asm.emitLine(locNode, ['if ', testChunks, '\n']);
   asm.emit(HsIndent);
   asm.jump(locNode, trueId);
@@ -1627,7 +1581,7 @@ function flattenWhile(asm: AsyncAssembler, stmt: any, state: TranspileState) {
   asm.current.terminated = true;
 
   asm.start(condId);
-  emitConditionBranch(asm, stmt, locNode, bodyId, exitId, state);
+  emitConditionBranch(asm, locNode, asyncConditionChunks(stmt.test, state), bodyId, exitId);
 
   asm.start(bodyId);
   flattenStatements(asm, toStatementList(stmt.body), state);
@@ -1656,7 +1610,7 @@ function flattenDoWhile(asm: AsyncAssembler, stmt: any, state: TranspileState) {
   }
 
   asm.start(condId);
-  emitConditionBranch(asm, stmt, locNode, bodyId, exitId, state);
+  emitConditionBranch(asm, locNode, asyncConditionChunks(stmt.test, state), bodyId, exitId);
 
   asm.start(exitId);
 }

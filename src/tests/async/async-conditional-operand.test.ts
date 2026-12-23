@@ -458,7 +458,7 @@ describe('async/await: conditional await operands', () => {
     expect(step1).not.toContain('= function(__hsCondition');
   });
 
-  it('keeps conditional await operands opt-in when enableAsyncAwait is off (HS-1032) and preserves HS-1150 for nested awaits', async () => {
+  it('keeps conditional await operands opt-in when enableAsyncAwait is off (HS-1032) and preserves HS-1150 for arithmetic inside an arm', async () => {
     await transpileAndExpectBrsErrors([
       new HsTestFile('source/promises.ts', promises),
       new HsTestFile('source/main.ts', `
@@ -481,7 +481,7 @@ describe('async/await: conditional await operands', () => {
         // hs:no-module
         import { HsPromise } from './promises';
         async function selectPage(enabled: boolean, open: () => Promise<number>, fallback: () => Promise<number>) {
-          const page = await (enabled ? await open() : fallback());
+          const page = await (enabled ? 1 + await open() : fallback());
           return page + 1;
         }
         function _main() {

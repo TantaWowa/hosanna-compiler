@@ -73,11 +73,7 @@ function use(value: number) {}`;
   switch (items.length) { case 1: await 11; break; }
   try { cleanup(); } finally { const value = 1 + await 12; }
   const incremented = 1 + await 13;
-  const selected = ready && await 14;
-  let alternative = 0;
-  alternative = ready ? await 15 : 0;
-  if (ready && await false) { cleanup(); }
-  if (await true) { cleanup(); }
+  if (ready && (await 14) > 0) { cleanup(); }
   const other = async function () { return await 16; };
   let count = 0;
   const task = async () => {
@@ -95,10 +91,7 @@ function cleanup() {}`;
     expectError(output, source, 'await 11', 'HS-1152', 'if/else');
     expectError(output, source, 'await 12', 'HS-1150', 'const value = await');
     expectError(output, source, 'await 13', 'HS-1150', 'const value = await');
-    expectError(output, source, 'await 14', 'HS-1150', 'if/else');
-    expectError(output, source, 'await 15', 'HS-1150', 'if/else');
-    expectError(output, source, 'await false', 'HS-1150', 'if/else');
-    expectError(output, source, 'await true', 'HS-1150', 'const');
+    expectError(output, source, 'await 14', 'HS-1150', 'temporary');
     expectError(output, source, 'async function ()', 'HS-1154', 'named module function');
     expectError(output, source, 'count;', 'HS-1155', 'const object');
     expect(output).not.toMatch(/HS-1032|HS-1000|error TS/);
@@ -141,10 +134,29 @@ function read() { return Promise.resolve(1); }`;
     const { status, output } = compile(source, true);
     expect(status).toBe(1);
     expect(output, output).not.toMatch(/HS-1000|TypeError|error TS/);
-    expectError(output, source, 'await read', 'HS-1150', 'if/else');
-    expectError(output, source, 'await 2', 'HS-1150', 'if/else');
+    expect(output).toContain('Errors: 2');
     expectError(output, source, 'await 3', 'HS-1150', 'temporary');
     expectError(output, source, 'async function ()', 'HS-1154', 'named module function');
+  });
+
+  it('accepts awaited tests, guards and concise arrows only with the async flag enabled', () => {
+    const source = `export async function choose(ready: boolean, cached?: number) {
+  const load = async () => ready && await 1;
+  const select = async () => ready ? await 2 : 0;
+  let value = cached ?? await 3;
+  if (await load()) { value = (await ready) ? await select() : 4; }
+  else if (ready || await false) { value = await 5; }
+  return value;
+}`;
+    const enabled = compile(source, true);
+    expect(enabled.status, enabled.output).toBe(0);
+    const disabled = compile(source, false);
+    expect(disabled.status).toBe(1);
+    for (const token of ['await 1', 'await 2', 'await 3', 'await load', 'await ready', 'await select', 'await false', 'await 5']) {
+      expectError(disabled.output, source, token, 'HS-1032', 'transpileOptions.enableAsyncAwait');
+    }
+    expect(disabled.output).toContain('Errors: 8');
+    expect(disabled.output).not.toContain('HS-1150');
   });
 
   it('compiles the suggested named function, temporary, branches, promise chain and cleanup', () => {
