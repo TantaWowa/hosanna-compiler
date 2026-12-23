@@ -1,38 +1,7 @@
-import { readFileSync } from 'fs';
-import path from 'path';
-import { runInNewContext } from 'vm';
-import ts from 'typescript';
-import { describe, expect, it } from 'vitest';
-import { HsConfig } from '../../HsConfig';
+import { describe, it } from 'vitest';
 import { HsTestFile } from '../../HsFile';
-import { transpileAndExpectBrsErrors, transpileAndRunBrs } from '../../test-utils/test-utils';
-
-const ASYNC_ON: Partial<HsConfig> = { transpileOptions: { enableAsyncAwait: true } };
-const promises = readFileSync(path.resolve(__dirname, '../closures/promises-stub.ts'), 'utf8');
-
-async function compareTrace(source: string, expected: string[]) {
-  const events: string[] = [];
-  const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
-  runInNewContext(js + '\ndriveCase(events);', { events });
-  await new Promise(resolve => setImmediate(resolve));
-  expect(events).toEqual(expected);
-
-  const suite = await transpileAndRunBrs([
-    new HsTestFile('source/promises.ts', promises),
-    new HsTestFile('source/main.ts', `
-      // hs:no-module
-      import { HsPromise } from './promises';
-      ${source}
-      function _main() {
-        const events: string[] = [];
-        driveCase(events);
-        ht_asyncDrain();
-        ht_return(events);
-      }
-    `),
-  ], events, true, undefined, false, ASYNC_ON);
-  expect(suite.result.returnValue).toEqual(events);
-}
+import { transpileAndExpectBrsErrors } from '../../test-utils/test-utils';
+import { ASYNC_ON, compareTrace, promises } from './compare-async-trace';
 
 describe('async/await: sequential awaits in ordinary for-of loops', () => {
   it('runs empty, single and multiple iterations with immediate values and resolved promises', async () => {

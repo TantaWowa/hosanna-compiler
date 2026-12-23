@@ -265,8 +265,11 @@ function planCountedLoop(node: ForStatement, state: TranspileState) {
 }
 
 export function handleForStatement(node: ForStatement, state: TranspileState) {
+  if ((node as any).hsFlatten) {
+    return createSourceNode(node, '');
+  }
   const init = chunks(node.init);
-  const test = getNullSafeTrueValueChunks(node.test as any, state);
+  const test = node.test ? getNullSafeTrueValueChunks(node.test as any, state) : ['true'];
 
   const update = chunks(node.update);
   // For single-statement bodies (not BlockStatement), we need to explicitly indent
@@ -301,7 +304,7 @@ export function handleForStatement(node: ForStatement, state: TranspileState) {
     HsIndent,
     bodyChunks,
     state.newline,
-    indentNode(node.update, update),
+    node.update ? indentNode(node.update, update) : '',
     state.newline,
     HsOutdent,
     indentNode(node, 'end while'),

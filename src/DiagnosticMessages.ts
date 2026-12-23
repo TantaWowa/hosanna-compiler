@@ -676,11 +676,13 @@ export const DiagnosticMessages = {
     );
   },
 
-  awaitInLoopNotSupported(forAwait = false): HsDiagnostic {
+  awaitInLoopNotSupported(position: 'loop' | 'header' | 'for-await-of' = 'loop'): HsDiagnostic {
     return createDiagnosticHelper(
-      forAwait
-        ? 'AwaitInLoopNotSupported: for-await-of requires an AsyncIterable or async generator. For arrays, use a for-of loop or build a promise chain in a synchronous loop.'
-        : 'AwaitInLoopNotSupported: This loop cannot suspend. Use a for-of loop or build a promise chain in a synchronous loop, e.g. `for (const item of items) { chain = chain.then(() => load(item)); } await chain;`.',
+      position === 'header'
+        ? 'AwaitInLoopNotSupported: Keep loop initializers, tests and updates synchronous. Move the await into the loop body or before the loop.'
+        : position === 'for-await-of'
+          ? 'AwaitInLoopNotSupported: for-await-of requires an AsyncIterable or async generator. For arrays, use a for-of loop or build a promise chain in a synchronous loop.'
+          : 'AwaitInLoopNotSupported: This loop cannot suspend. Use a for-of loop or build a promise chain in a synchronous loop, e.g. `for (const item of items) { chain = chain.then(() => load(item)); } await chain;`.',
       HsDiagnosticCode.AwaitInLoopNotSupported,
       DiagnosticSeverity.Error,
       createGenericLoc()

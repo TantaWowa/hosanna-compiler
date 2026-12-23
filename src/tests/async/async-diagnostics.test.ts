@@ -39,7 +39,7 @@ describe('async/await: diagnostics', async () => {
     ], /.*AwaitExpressionNotSupported.*/);
   });
 
-  it('await inside an unsupported loop is rejected with HS-1151', async () => {
+  it('await inside a for-in loop is rejected with HS-1151', async () => {
     await transpileAndExpectBrsErrors([
       getPromisesCode(),
       new HsTestFile('source/main.ts', `
@@ -47,7 +47,7 @@ describe('async/await: diagnostics', async () => {
         import { HsPromise } from './promises';
         async function f(items: number[]) {
           let total = 0;
-          for (let i = 0; i < items.length; i++) {
+          for (const i in items) {
             const v = await items[i];
             total = total + v;
           }
@@ -61,17 +61,17 @@ describe('async/await: diagnostics', async () => {
     ], /.*AwaitInLoopNotSupported.*/, false, ASYNC_ON);
   });
 
-  it('tail return-await inside an unsupported loop is rejected with HS-1151', async () => {
+  it('a counted async generator loop with await is rejected with HS-1151', async () => {
     await transpileAndExpectBrsErrors([
       getPromisesCode(),
       new HsTestFile('source/main.ts', `
         // hs:no-module
         import { HsPromise } from './promises';
-        async function f(items: number[]) {
+        async function* f(items: number[]) {
           for (let i = 0; i < items.length; i++) {
-            return await items[i];
+            const item = await items[i];
+            yield item;
           }
-          return -1;
         }
         function _main() {
           f([1]);

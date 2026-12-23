@@ -55,7 +55,7 @@ Code within one continuation runs synchronously until it returns or reaches the 
 - `if` and `else if` with awaits in the tests or branches, including early returns
 - Await in a ternary test or either arm, and on either side of `&&`, `||` and `??`
 - `try/catch/finally` with awaits in any block, including nested cleanup, rethrows and sibling `catch (e)` blocks
-- Sequential awaits in ordinary `for-of` loops (`for (const item of items)`)
+- Sequential awaits in the bodies of `while`, counted `for` and `for-of` loops in ordinary async functions
 - Finite async page producers (`async function*` module functions and instance methods with `yield`, `await`, `if/else`, `try/catch/finally`, `for-of`, `while`, and `do-while`) and lazy `for await (const item of pages)` consumers over `AsyncIterable` / `AsyncGenerator` values, including early exit cleanup via `.return()` without requesting later pages
 - Async class methods (with `this`, field writes, inheritance, `super` chains A→B→C) and module functions (including same-named functions in different modules)
 - Async functions with no awaits return a promise; local mutation and supported closure capture survive scheduler boundaries
@@ -91,6 +91,27 @@ either arm.
 - Pending promises suspend state machines, including stacked machines and reverse-order settlement
 - Async function pointers, function values, interface/dynamic dispatch, conditional compilation, comments, `@node` classes, and the flag-specific spread/arity compatibility paths are covered by the async suite
 
+## Polling and retrying
+
+Keep the loop test synchronous. Await each operation in the body so the next
+iteration starts only after the previous one settles.
+
+```ts
+async function poll(limit: number, ready: () => Promise<boolean>) {
+  for (let attempt = 0; attempt < limit; attempt++) {
+    const done = await ready();
+    if (done) return true;
+  }
+  return false;
+}
+```
+
+Use a simple `let` binding for the counter or assign to an existing local.
+After `continue`, a counted loop runs its update once before testing again.
+A `while` loop goes straight to its test. A `break`, `return` or uncaught
+error skips the update. Any `finally` blocks crossed by a jump finish first,
+including awaited cleanup.
+
 ## Awaiting cleanup
 
 Async functions, instance methods and arrows can wait for cleanup before
@@ -116,7 +137,10 @@ starts as soon as `load()` returns its promise.
 
 | Shape | Diagnostic | Workaround it suggests |
 |---|---|---|
-| Await in `for`, `for-in`, `while`, `do-while` (outside async generators) or `for await` over a non-`AsyncIterable` | HS-1151 | Use `for-of` for arrays, `AsyncIterable`/async generators for `for await`, or build a promise chain in a synchronous loop |
+| Await in a `while` test or a counted `for` initializer, test or update in an ordinary async function | HS-1151 | Await the initial value before the loop or await inside the body and use `break` to stop |
+| Await in `for-in` or in `do-while` outside async generators | HS-1151 | Use a `while` or `for-of` loop |
+| A counted `for` that suspends in an async generator | HS-1151 | Use `while` with a synchronous test |
+| `for await` over a non-`AsyncIterable` | HS-1151 | Use `for-of` for arrays or an async generator for `for await` |
 | Await in `switch` | HS-1152 | Use `if/else` or await the selector before the switch |
 | Synchronous `function*` generator or `async function*` with async disabled | HS-1141 | Use an `async function*` with `transpileOptions.enableAsyncAwait` enabled, or collect items explicitly |
 | `yield*` delegation in an async generator | HS-1155 | Yield each item explicitly with `yield` |

@@ -93,6 +93,7 @@ export interface AsyncInfo {
   valid: boolean;
   isGenerator: boolean;
   hoistedNames: Set<string>;
+  stateKeys: Set<string>;
   params: AsyncParamInfo[];
 }
 
@@ -272,29 +273,24 @@ function markHoisted(idNode: any, info: AsyncInfo, state: TranspileState, allowR
     diag(info, state, DiagnosticMessages.brightscriptReservedWord(name));
     return;
   }
-  let stateKey = name;
-  if (info.hoistedNames.has(name)) {
-    if (allowRename) {
-      // sibling catch clauses commonly reuse the same param name; their
-      // lifetimes never overlap, so give each its own state-AA key
-      let i = 2;
-      while (info.hoistedNames.has(`${name}_${i}`)) {
-        i++;
-      }
-      stateKey = `${name}_${i}`;
-    } else {
-      diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
-        `variable '${name}' is declared more than once in this async function (shadowing) - rename one of the declarations`), idNode);
-      return;
-    }
+  if (!allowRename && info.hoistedNames.has(name)) {
+    diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
+      `variable '${name}' is declared more than once in this async function (shadowing) - rename one of the declarations`), idNode);
+    return;
   }
   if (idNode.extra?.isRoLongInteger || idNode.typeAnnotation?.typeAnnotation?.typeName?.name === 'roLongInteger') {
     diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
       `roLongInteger variable '${name}' cannot be hoisted into async state yet - compute it in a non-async helper`), idNode);
   }
-  info.hoistedNames.add(stateKey);
+  const baseKey = BRS_AA_INTRINSIC_METHODS.has(name.toLowerCase()) ? `__hsVar_${name}` : name;
+  let stateKey = baseKey;
+  for (let suffix = 2; info.stateKeys.has(stateKey.toLowerCase()); suffix++) {
+    stateKey = `${baseKey}_${suffix}`;
+  }
+  info.hoistedNames.add(name);
+  info.stateKeys.add(stateKey.toLowerCase());
   idNode.hsAsyncHoisted = true;
-  idNode.hsAsyncStateKey = BRS_AA_INTRINSIC_METHODS.has(stateKey.toLowerCase()) ? `__hsVar_${stateKey}` : stateKey;
+  idNode.hsAsyncStateKey = stateKey;
 }
 
 function toStatementList(stmtOrBlock: any): any[] {
@@ -405,7 +401,7 @@ function validateAsyncObjectPatternParam(pattern: any, info: AsyncInfo, state: T
 }
 
 function validateFunction(node: AsyncFunctionNode, state: TranspileState): AsyncInfo {
-  const info: AsyncInfo = { valid: true, isGenerator: Boolean(node.generator), hoistedNames: new Set(), params: [] };
+  const info: AsyncInfo = { valid: true, isGenerator: Boolean(node.generator), hoistedNames: new Set(), stateKeys: new Set(), params: [] };
 
   const fnName = (node as any).id?.name;
   if (fnName && isBrightScriptReservedWord(fnName)) {
@@ -662,6 +658,23 @@ function jumpsAcrossTry(stmt: any, insideTry = false): boolean {
   }
 }
 
+function markLoopBindings(declaration: any, info: AsyncInfo, state: TranspileState) {
+  if (declaration.kind === 'var') {
+    diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
+      `'var' declarations inside nested statements of an async function are not supported - declare the variable with let/const at the top level of the function`), declaration.declarations[0].id);
+    return false;
+  }
+  for (const { id } of declaration.declarations) {
+    if (id.type !== 'Identifier') {
+      diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
+        'destructuring declarations are not supported in async function bodies. Assign to a const and read its properties instead.'), id);
+      return false;
+    }
+    markHoisted(id, info, state, true);
+  }
+  return true;
+}
+
 function validateStatement(stmt: any, info: AsyncInfo, state: TranspileState) {
   // nested declarations manage their own (async) context
   if (stmt.type === 'FunctionDeclaration' || stmt.type === 'ClassDeclaration') {
@@ -759,7 +772,7 @@ function validateStatement(stmt: any, info: AsyncInfo, state: TranspileState) {
     }
     case 'ForOfStatement': {
       if (stmt.await && !isAsyncIterableNode(stmt.right, state)) {
-        diag(info, state, DiagnosticMessages.awaitInLoopNotSupported(true), stmt);
+        diag(info, state, DiagnosticMessages.awaitInLoopNotSupported('for-await-of'), stmt);
         break;
       }
       if (stmt.left?.type !== 'VariableDeclaration' || stmt.left.declarations.length !== 1) {
@@ -769,18 +782,7 @@ function validateStatement(stmt: any, info: AsyncInfo, state: TranspileState) {
             : 'for-of loops with await require a single let or const binding.'), stmt.left ?? stmt);
         break;
       }
-      if (stmt.left.kind === 'var') {
-        diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
-          `'var' declarations inside nested statements of an async function are not supported - declare the variable with let/const at the top level of the function`), stmt.left.declarations[0].id);
-        break;
-      }
-      const leftId = stmt.left.declarations[0].id;
-      if (leftId?.type !== 'Identifier') {
-        diag(info, state, DiagnosticMessages.asyncFunctionUnsupportedFeature(
-          'destructuring declarations are not supported in async function bodies. Assign to a const and read its properties instead.'), leftId);
-        break;
-      }
-      markHoisted(leftId, info, state, true);
+      if (!markLoopBindings(stmt.left, info, state)) break;
       if (findAwait(stmt.right)) {
         const ops: AsyncOperation[] = [];
         stmt.hsAsyncOps = ops;
@@ -790,21 +792,26 @@ function validateStatement(stmt: any, info: AsyncInfo, state: TranspileState) {
       validateStatements(toStatementList(stmt.body), info, state);
       break;
     }
+    case 'ForStatement':
     case 'WhileStatement':
     case 'DoWhileStatement': {
-      if (!info.isGenerator) {
+      if ((stmt.type === 'ForStatement' && info.isGenerator) || (stmt.type === 'DoWhileStatement' && !info.isGenerator)) {
         diag(info, state, DiagnosticMessages.awaitInLoopNotSupported(), findAwait(stmt));
         break;
       }
-      if (findAwait(stmt.test)) {
-        diag(info, state, DiagnosticMessages.awaitInUnsupportedPosition(unwrapExpression(stmt.test).type), findAwait(stmt.test));
+      const headerAwait = findAwait(stmt.init) ?? findAwait(stmt.test) ?? findAwait(stmt.update);
+      if (headerAwait) {
+        const diagnostic = info.isGenerator
+          ? DiagnosticMessages.awaitInUnsupportedPosition(unwrapExpression(stmt.test).type)
+          : DiagnosticMessages.awaitInLoopNotSupported('header');
+        diag(info, state, diagnostic, headerAwait);
         break;
       }
+      if (stmt.init?.type === 'VariableDeclaration' && !markLoopBindings(stmt.init, info, state)) break;
       stmt.hsFlatten = true;
       validateStatements(toStatementList(stmt.body), info, state);
       break;
     }
-    case 'ForStatement':
     case 'ForInStatement': {
       diag(info, state, DiagnosticMessages.awaitInLoopNotSupported(), findAwait(stmt));
       break;
@@ -996,17 +1003,21 @@ export function getAsyncOpPreludeTarget(path: NodePath, state: TranspileState): 
   }
   let current: NodePath | null = path;
   while (current && current.node !== ctx) {
+    const node = current.node as any;
+    const parent = current.parent as any;
+    if (parent?.hsFlatten && (parent.type === 'WhileStatement' || parent.type === 'ForStatement') && current.key !== 'body') {
+      return (node._hsAsyncOpPreludeTarget ??= {});
+    }
     if (current.isStatement()) {
       return undefined;
     }
-    const node = current.node as any;
     if (node.type === 'AwaitExpression' || node.type === 'YieldExpression') {
       return (node._hsAsyncOpPreludeTarget ??= {});
     }
     if (node.hsAsyncSlot) {
       return (node._hsAsyncSavePreludeTarget ??= {});
     }
-    if ((current.parent as any)?.hsAsyncGuardSlot) {
+    if (parent?.hsAsyncGuardSlot) {
       return (node._hsAsyncGuardPreludeTarget ??= {});
     }
     current = current.parentPath;
@@ -1190,6 +1201,11 @@ function emitConditionalAwaitAssignment(asm: AsyncAssembler, conditional: any, l
   asm.emitLine(locNode, ['end if\n']);
 }
 
+function emitOpPrelude(asm: AsyncAssembler, node: any) {
+  const prelude = node._hsAsyncOpPreludeTarget?.transpiledCodeBefore;
+  if (prelude?.length) asm.emit(...prelude);
+}
+
 function emitAsyncOps(asm: AsyncAssembler, ops: AsyncOperation[], state: TranspileState, discardedExpr?: any) {
   for (const op of ops) {
     if (op.kind === 'guard') {
@@ -1204,10 +1220,7 @@ function emitAsyncOps(asm: AsyncAssembler, ops: AsyncOperation[], state: Transpi
       asm.emitLine(op.node, [`${op.slot} = `, op.node.hsAsyncValue, '\n']);
       continue;
     }
-    const opPrelude = (op.node as any)._hsAsyncOpPreludeTarget?.transpiledCodeBefore;
-    if (opPrelude?.length) {
-      asm.emit(...opPrelude);
-    }
+    emitOpPrelude(asm, op.node);
     if (op.kind === 'yield') {
       const resumeId = asm.reserve();
       asm.emitLine(op.node, [`${ASYNC_STATE}.__hsYielded = `, op.node.argument ? chunks(op.node.argument) : 'invalid', '\n']);
@@ -1255,8 +1268,8 @@ function flattenStatement(asm: AsyncAssembler, stmt: any, state: TranspileState)
       }
       return;
     }
-    if (stmt.type === 'WhileStatement') {
-      flattenWhile(asm, stmt, state);
+    if (stmt.type === 'WhileStatement' || stmt.type === 'ForStatement') {
+      flattenWhileOrFor(asm, stmt, state);
       return;
     }
     if (stmt.type === 'DoWhileStatement') {
@@ -1569,23 +1582,45 @@ function emitConditionBranch(asm: AsyncAssembler, locNode: any, testChunks: any,
   asm.current.terminated = true;
 }
 
-function flattenWhile(asm: AsyncAssembler, stmt: any, state: TranspileState) {
+function emitLoopClause(asm: AsyncAssembler, clause: any) {
+  emitOpPrelude(asm, clause);
+  const parts = clause.type === 'VariableDeclaration' ? clause.declarations
+    : clause.type === 'SequenceExpression' ? clause.expressions : [clause];
+  for (const part of parts) {
+    asm.emitLine(part, [chunks(part), '\n']);
+  }
+}
+
+function flattenWhileOrFor(asm: AsyncAssembler, stmt: any, state: TranspileState) {
   const locNode = { type: stmt.type, loc: stmt.loc, start: stmt.start, end: stmt.end };
   const condId = asm.reserve();
   const bodyId = asm.reserve();
+  const updateId = stmt.update ? asm.reserve() : condId;
   const exitId = asm.reserve();
 
-  wireFlattenedLoopJumps(asm, stmt, exitId, condId, locNode);
+  wireFlattenedLoopJumps(asm, stmt, exitId, updateId, locNode);
 
+  if (stmt.init) emitLoopClause(asm, stmt.init);
   asm.jump(locNode, condId);
   asm.current.terminated = true;
 
   asm.start(condId);
-  emitConditionBranch(asm, locNode, asyncConditionChunks(stmt.test, state), bodyId, exitId);
+  if (stmt.test) {
+    emitOpPrelude(asm, stmt.test);
+    emitConditionBranch(asm, stmt.test, asyncConditionChunks(stmt.test, state), bodyId, exitId);
+  } else {
+    asm.jump(locNode, bodyId);
+  }
 
   asm.start(bodyId);
   flattenStatements(asm, toStatementList(stmt.body), state);
   if (!asm.current.terminated) {
+    asm.jump(locNode, updateId);
+  }
+
+  if (stmt.update) {
+    asm.start(updateId);
+    emitLoopClause(asm, stmt.update);
     asm.jump(locNode, condId);
   }
 
