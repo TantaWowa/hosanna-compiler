@@ -3028,6 +3028,15 @@ function hs_async_isSamePromise(left as dynamic, right as dynamic) as boolean
     return leftId <> invalid and rightId <> invalid and leftId = rightId
 end function
 
+function hs_async_trackThenable(owner as dynamic, value as dynamic) as boolean
+    if owner.__hsAwaitChain = invalid then owner.__hsAwaitChain = []
+    for each seenPromise in owner.__hsAwaitChain
+        if hs_async_isSamePromise(seenPromise, value) then return false
+    end for
+    owner.__hsAwaitChain.push(value)
+    return true
+end function
+
 function hs_async_isReactionHandler(callback as dynamic) as boolean
     if hs_isFunction(callback) then return true
     if type(callback) <> "roAssociativeArray" then return false
@@ -3162,6 +3171,10 @@ function hs_async_runPromiseAssimilate(job as dynamic) as void
         return
     end if
 
+    if not hs_async_trackThenable(p, value)
+        hs_async_promiseSettle(p, true, hs_error("TypeError: Promise cannot resolve itself"))
+        return
+    end if
     adoption = { promise: p, ready: false }
     resolveCb = hs_function_create(hs_async_promiseAdoptResolveRaw, adoption, invalid, true, invalid, true)
     rejectCb = hs_function_create(hs_async_promiseAdoptRejectRaw, adoption, invalid, true, invalid, true)
@@ -3197,6 +3210,7 @@ function hs_async_promiseSettle(p as dynamic, isError as boolean, value as dynam
     observers = p.__hsObservers
     fulfilledCallbacks = p.onFulfilledCallbacks
     rejectedCallbacks = p.onRejectedCallbacks
+    if p.__hsAwaitChain <> invalid then p.Delete("__hsAwaitChain")
     p.__hsObservers = []
     p.__hsWaiters = []
     p.onFulfilledCallbacks = []
@@ -3560,16 +3574,12 @@ end function
 ' for every path because every await is a scheduler boundary.
 function hs_async_awaitValue(s as dynamic, v as dynamic) as integer
     s.__hsResumePending = false
-    if s.__hsAwaitChain = invalid then s.__hsAwaitChain = []
     while hs_async_isThenable(v)
-        for each seenPromise in s.__hsAwaitChain
-            if hs_async_isSamePromise(seenPromise, v)
-                s.__hsAwaitChain = invalid
-                hs_async_readyState(s, true, hs_error("TypeError: Promise cannot resolve itself"))
-                return 1
-            end if
-        end for
-        s.__hsAwaitChain.push(v)
+        if not hs_async_trackThenable(s, v)
+            s.__hsAwaitChain = invalid
+            hs_async_readyState(s, true, hs_error("TypeError: Promise cannot resolve itself"))
+            return 1
+        end if
         if v.__hsAsyncPromise = true
             if v.state = "fulfilled"
                 v = v.value
@@ -3706,7 +3716,7 @@ function hs_async_settle(s as dynamic) as void
     if s.__hsSettled then return
     r = s.__hsResult
     if hs_async_isThenable(r)
-        if hs_async_isSamePromise(s.__hsPromise, r)
+        if hs_async_isSamePromise(s.__hsPromise, r) or (r.__hsAsyncPromise <> true and not hs_async_trackThenable(s, r))
             s.__hsSettled = true
             s.__hsPromise.reject(hs_error("TypeError: Promise cannot resolve itself"))
             hs_async_releaseState(s)
