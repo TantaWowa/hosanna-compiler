@@ -224,6 +224,9 @@ export class HsFile implements ICodeModule {
 
   sourceMap: any;
   sourceNode: SourceNode;
+  cachedSourceNode?: SourceNode;
+  hasSharedClosureAssignments = false;
+  reportsOtherFiles = false;
   ast?: any;
   readonly bindingScopes = new Set<Scope>();
 
@@ -462,6 +465,10 @@ export class HsFile implements ICodeModule {
     }
   }
 
+  get sourceMapPath() {
+    return this.outPath.replace(new RegExp(`${this.destinationExtension}$`), '.brs.map');
+  }
+
   async writeTranspiledCode(
     transpiledCodeTargetPath: string,
     sourceMap: boolean,
@@ -479,7 +486,7 @@ export class HsFile implements ICodeModule {
       console.debug(`Writing transpiled code to ${outPath}`);
       writeFileSync(outPath, this.transpiledCode);
       if (sourceMap) {
-        const mapPath = outPath.replace(new RegExp(`${this.destinationExtension}$`), '.brs.map');
+        const mapPath = this.sourceMapPath;
         console.debug(`Writing sourcemap for file: ${outPath} to path: ${mapPath}`);
         const json = this.sourceMap.toJSON();
         json.sources = json.sources.map((sourcePath) =>
@@ -525,8 +532,7 @@ export class HsFile implements ICodeModule {
 
   transpile(options: TranspileOptions, generateSource: boolean) {
     // console.debug(`Transpiling Individual File ${this.srcPath}`);
-    const programChunks = this.getIndentedChunks(options);
-    this.sourceNode = new SourceNode(null, null, this.resolvedSourcePath, programChunks);
+    this.sourceNode = this.cachedSourceNode ?? new SourceNode(null, null, this.resolvedSourcePath, this.getIndentedChunks(options));
     if (generateSource) {
       const result = this.sourceNode.toStringWithSourceMap({
         file: this.resolvedSourcePath

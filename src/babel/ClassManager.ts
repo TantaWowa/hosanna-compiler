@@ -106,6 +106,7 @@ export class ClassManager {
   private interfaceFieldInfos = new Map<string, Map<string, FieldInfo>>();
 
   readonly interfaceReaderNames = new Set<string>();
+  readonly structuralReads = new Set<string>();
 
   cachedClasses: Set<string> = new Set();
   knownInterfaces: Map<string, InterfaceDeclaration> = new Map();
@@ -619,7 +620,7 @@ export class ClassManager {
     return true;
   }
 
-  validateAndFinishProcessingClassesAndInterfaces(state: TranspileState) {
+  validateAndFinishProcessingClassesAndInterfaces(state: TranspileState, cachedReads?: ReadonlySet<string>) {
     for (const [className, classNode] of this.knownClasses.entries()) {
       this.verifyInterfaceMatch(classNode, state);
       this.cacheFieldInfos(className, classNode);
@@ -643,7 +644,7 @@ export class ClassManager {
     }
 
     for (const [interfaceName, interfaceNode] of this.knownInterfaces.entries()) {
-      this.cacheInterfaceFieldInfos(interfaceName, interfaceNode, readerTypes, checker);
+      this.cacheInterfaceFieldInfos(interfaceName, interfaceNode, readerTypes, checker, cachedReads);
     }
   }
 
@@ -844,7 +845,7 @@ export class ClassManager {
 
 
   private cacheInterfaceFieldInfos(interfaceName: string, declaration: InterfaceDeclaration,
-    readerTypes: Map<string, ts.Type[]>, checker: ts.TypeChecker) {
+    readerTypes: Map<string, ts.Type[]>, checker: ts.TypeChecker, cachedReads?: ReadonlySet<string>) {
     const fieldMap = new Map<string, FieldInfo>();
 
     const implementingClasses = this.interfaceToClasses.get(interfaceName);
@@ -921,6 +922,7 @@ export class ClassManager {
           if (ts.isIdentifier(member.name)) {
             const fieldName = member.name.text;
             evaluatedFields.add(fieldName);
+            const readKey = `${interfaceName}.${fieldName}`;
             let isVague = false;
             let vagueClassName = '';
             let vagueFieldType: FieldType | undefined = undefined;
@@ -952,8 +954,9 @@ export class ClassManager {
                 vagueClassName
               });
               hasVagueFields = true; // Mark that we have at least one vague field
-            } else if (readerTypes.get(fieldName)?.some(isAssignableReader)) {
+            } else if (cachedReads ? cachedReads.has(readKey) : readerTypes.get(fieldName)?.some(isAssignableReader)) {
               // A structural implementation can supply a getter or a decorated field.
+              this.structuralReads.add(readKey);
               this.interfaceReaderNames.add(fieldName);
               fieldMap.set(fieldName, {
                 fieldName, declaration: member as FieldInfo['declaration'], annotations: [],
@@ -1422,6 +1425,7 @@ export class ClassManager {
     this.fieldInfos.clear();
     this.interfaceFieldInfos.clear();
     this.interfaceReaderNames.clear();
+    this.structuralReads.clear();
     this.cachedClasses.clear();
     this.knownInterfaces.clear();
   }

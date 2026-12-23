@@ -476,7 +476,7 @@ export class TSProgram {
   }
 
 
-  createTsNodeMap(sourceFile: ts.SourceFile, file: HsFile, state: TranspileState): [NodeByKindMap, NodeByKindMap] {
+  createTsNodeMap(sourceFile: ts.SourceFile, file: HsFile, state: TranspileState, declarationsOnly = false): [NodeByKindMap, NodeByKindMap] {
 
     // Capture for nested visit callback - ts.forEachChild does not preserve 'this' context
     // eslint-disable-next-line @typescript-eslint/no-this-alias
@@ -555,6 +555,7 @@ export class TSProgram {
     };
 
     function visit(node: ts.Node, parentChainKey?: string) {
+      if (declarationsOnly && ts.isBlock(node) && ts.isFunctionLike(node.parent)) return;
       //do not include block comments in the map, as they can collide!
       if (ts.isJSDoc(node)) {
         //continue
@@ -604,7 +605,7 @@ export class TSProgram {
       } catch { /* ignore diagnostics errors */ }
 
       state.tsNode = node;
-      state.privateMapIteration.observe(node, file.typeChecker);
+      if (!declarationsOnly) state.privateMapIteration.observe(node, file.typeChecker);
 
       //DO some useful preparsing and set some flags on the nodes for later tracking
       assignClosureFlags(node, state, typeChecker);
@@ -726,7 +727,7 @@ export class TSProgram {
 
 
 
-    doPostProcessing(sourceFile, state.file.typeChecker, state);
+    if (!declarationsOnly) doPostProcessing(sourceFile, state.file.typeChecker, state);
 
     return [nodeMap, nodeMapByEndLocation];
   }
@@ -1560,6 +1561,7 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
 
       const symbol = getCachedTypeSymbol(typeChecker, left.name);
       if (symbol) {
+        state.file.hasSharedClosureAssignments = true;
         symbol.declarations?.forEach(d => assignClosureFlagToNode(d, ClosureInfoFlag.RequiresClosureCall, true));
       }
     }
@@ -1623,6 +1625,7 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
         const leftSymbol = getCachedTypeSymbol(typeChecker, left);
         leftSymbol?.getDeclarations()?.forEach(decl => {
           if (ts.isVariableDeclaration(decl) && ts.isIdentifier(decl.name)) {
+            if (!ts.findAncestor(decl, ts.isFunctionLike)) state.file.hasSharedClosureAssignments = true;
             assignClosureFlagToNode(decl.name, ClosureInfoFlag.RequiresClosureCall, true);
           }
         });
@@ -1750,6 +1753,7 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
           const leftSymbol = getCachedTypeSymbol(typeChecker, parent.left);
           leftSymbol?.getDeclarations()?.forEach(decl => {
             if (ts.isVariableDeclaration(decl) && ts.isIdentifier(decl.name)) {
+              if (!ts.findAncestor(decl, ts.isFunctionLike)) state.file.hasSharedClosureAssignments = true;
               assignClosureFlagToNode(decl.name, ClosureInfoFlag.RequiresClosureCall, true);
             }
           });

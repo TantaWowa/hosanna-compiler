@@ -115,13 +115,8 @@ async function main() {
       const config = normalizeAndResolveConfig(applyCliParsedStringOverrides(options));
       const outDir = config.outDir;
 
-      if (fs.existsSync(outDir)) {
-        clearBuildCache(outDir);
-        console.info(`✅ Build cache cleared for: ${outDir}`);
-      } else {
-        console.info(`ℹ️  Output directory does not exist: ${outDir}`);
-        console.info('   No cache to clear.');
-      }
+      clearBuildCache(outDir, config.cwd);
+      console.info(`✅ Build cache cleared for: ${outDir}`);
       // fall through to the build below - clearCache clears, then builds
     } catch (err: any) {
       console.error(`Error clearing cache: ${err?.message || err}`);

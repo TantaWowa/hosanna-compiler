@@ -265,7 +265,13 @@ export function childChunks(nodes: any[], separator?: any, prefix?: any, suffix?
 
 let tempVarCounter = 0;
 
+export function getTempVariableCount() {
+  return tempVarCounter;
+}
 
+export function advanceTempVariables(count: number) {
+  tempVarCounter += count;
+}
 
 export function getTempVariableName() {
   tempVarCounter += 1;

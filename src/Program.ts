@@ -28,7 +28,8 @@ import { generateEmbeddedBrsFileForTests } from './test-utils.js';
 import { clearEnumMap } from './babel/enumMap.js';
 import { clearTypeCaches } from './TypeUtils.js';
 import { clearVirtualFiles } from './typescript/im-memory-compiler-host.js';
-import { computeBuildHash, getCachedBuildHash, readBuildCache, getTranspilerBuildIdentity, saveBuildHash } from './build-cache.js';
+import { ModuleCache } from './module-cache.js';
+import { ModuleCacheInfo, computeBuildHash, getCachedBuildHash, readBuildCache, getTranspilerBuildIdentity, saveBuildHash } from './build-cache.js';
 import { generateNodeLibraryWrappers } from './node-library/NodeLibraryGenerator.js';
 import { validateCoreRuntimeClasses } from './CoreCompletenessCheck.js';
 import { copyConfiguredStaticFiles } from './static-file-utils.js';
@@ -94,6 +95,8 @@ export class Program implements IProgram {
   bridgeDataFile: HsFile;
   excludedFilePaths: Set<string>;
   private pendingBuildHash: string | undefined;
+  private previousModules?: ModuleCacheInfo;
+  private moduleCache?: ModuleCache;
 
   getFiles(): HsFile[] {
     return Object.values(this.files);
@@ -110,7 +113,7 @@ export class Program implements IProgram {
     this.sourceGenerator = new SourceGenerator(config);
   }
 
-  async run() {
+  async run({ skipUnchanged = true } = {}) {
     this.configureLogger(this.config);
 
     try {
@@ -158,11 +161,12 @@ export class Program implements IProgram {
       if (!this.config.isVirtualBuild) {
         this.pendingBuildHash = computeBuildHash(this.config);
         const cache = this.config.forceRebuild ? null : readBuildCache(this.config.outDir);
-        if (getCachedBuildHash(this.config.outDir, cache) === this.pendingBuildHash) {
+        if (skipUnchanged && getCachedBuildHash(this.config.outDir, cache) === this.pendingBuildHash) {
           console.info('✅ Build cache hit - no changes detected, skipping build');
           return; // Early exit - build is still good!
         }
         this.tsProgram.buildInfo = cache?.typeScript;
+        this.previousModules = cache?.modules;
       }
 
       if (this.config.logLevel && this.getLogLevelNumber(this.config.logLevel as any) >= 4) {
@@ -322,7 +326,8 @@ export class Program implements IProgram {
       // Save build hash after successful build (skip for virtual builds)
       if (!this.config.isVirtualBuild) {
         const finalHash = this.pendingBuildHash ?? computeBuildHash(this.config);
-        saveBuildHash(this.config.outDir, finalHash, this.tsProgram.buildInfo, this.tsProgram.getImplicitInputs());
+        saveBuildHash(this.config.outDir, finalHash, this.tsProgram.buildInfo,
+          this.tsProgram.getImplicitInputs(), this.moduleCache?.save());
       }
 
       console.info();
@@ -610,12 +615,12 @@ export class Program implements IProgram {
     }
   }
 
-  private createTsNodeMap(file: HsFile, state: TranspileState): [NodeByKindMap, NodeByKindMap] {
+  private createTsNodeMap(file: HsFile, state: TranspileState, declarationsOnly: boolean): [NodeByKindMap, NodeByKindMap] {
     if (!file.tsSourceFile) {
       return [new Map<string, ts.Node>(), new Map<string, ts.Node>()];
     }
 
-    return this.tsProgram.createTsNodeMap(file.tsSourceFile, file, state);
+    return this.tsProgram.createTsNodeMap(file.tsSourceFile, file, state, declarationsOnly);
   }
 
   private getProjectConfigDisplayName(): string {
@@ -839,6 +844,9 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
   protected transpile() {
     const transpileState = new TranspileState(this);
     let hasMissingExplicitInput = false;
+    if (this.tsProgram.buildInfo && this.config.isWritingFiles && !this.config.transpileFiles?.length) {
+      this.moduleCache = new ModuleCache(this, transpileState, this.previousModules);
+    }
 
     //get all type info and ASTs for all files mapped
     for (const file of Object.values(this.files)) {
@@ -890,13 +898,15 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
         }
         continue;
       }
-      [file.tsNodeMap, file.tsNodeByEndPositionMap] = this.createTsNodeMap(file, transpileState);
-      this.parser.preprocessAST(file, transpileState);
+      const declarationsOnly = this.moduleCache?.startFile(file) ?? false;
+      [file.tsNodeMap, file.tsNodeByEndPositionMap] = this.createTsNodeMap(file, transpileState, declarationsOnly);
+      this.parser.preprocessAST(file, transpileState, declarationsOnly);
+      this.moduleCache?.finishFile(file);
       file.tsNodeMap.clear();
       file.tsNodeByEndPositionMap.clear();
     }
     if (!hasMissingExplicitInput) {
-      this.classUtil.validateAndFinishProcessingClassesAndInterfaces(transpileState);
+      this.classUtil.validateAndFinishProcessingClassesAndInterfaces(transpileState, this.moduleCache?.structuralReads);
     }
 
     if (transpileState.isErrorDetected) {
@@ -915,8 +925,6 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
 
   private finishTranspile(transpileState: TranspileState) {
     const transpiledFiles = this.filterTranspiledFiles(this.files, this.config.transpileFiles);
-
-    // for (const file of Object.values(this.files)) {
     for (const file of Object.values(transpiledFiles)) {
       if (!file.needsTranpsile) {
         continue;
@@ -935,6 +943,7 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
       }
       transpileState.file = file;
 
+      if (this.moduleCache?.restore(file)) continue;
       if (!this.parser.transpile(file, transpileState)) {
         console.warn('errors detected during transpile');
         const parsingDiagnostics = this.getDiagnostics();
@@ -942,9 +951,9 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
           console.error('Encountered errors parsing file', file.srcPath);
           printDiagnostics(parsingDiagnostics, this.config, this);
           throw new Error('Encountered errors parsing file');
-          // process.exit(1);
         }
       }
+      this.moduleCache?.record(file);
     }
     //now all files are parsed, let's transpile them
     for (const file of Object.values(this.files)) {
@@ -1013,6 +1022,7 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
     }
 
     // Clear file references
+    this.moduleCache = undefined;
     this.files = {};
 
     // Clear global caches
