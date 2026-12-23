@@ -1,4 +1,3 @@
-import ts from 'typescript';
 import fastGlob from 'fast-glob';
 import {
   rmSync,
@@ -15,7 +14,7 @@ import { FinalizedHsConfig, HsConfig } from './HsConfig.js';
 import { BabelProgram } from './babel/BabelProgram.js';
 import { HsDiagnostic, IProgram } from './interfaces.js';
 import { DiagnosticSeverity, filterDiagnosticsForDisplay, printDiagnostics } from './diagnosticUtils.js';
-import { NodeByKindMap, TSProgram, TypeScriptValidationError } from './typescript/TSProgram.js';
+import { TSProgram, TypeScriptValidationError } from './typescript/TSProgram.js';
 import { ClassManager } from './babel/ClassManager.js';
 import { TranspileState } from './babel/TranspileState.js';
 import { ModuleManager } from './babel/ModuleManager.js';
@@ -615,14 +614,6 @@ export class Program implements IProgram {
     }
   }
 
-  private createTsNodeMap(file: HsFile, state: TranspileState, declarationsOnly: boolean): [NodeByKindMap, NodeByKindMap] {
-    if (!file.tsSourceFile) {
-      return [new Map<string, ts.Node>(), new Map<string, ts.Node>()];
-    }
-
-    return this.tsProgram.createTsNodeMap(file.tsSourceFile, file, state, declarationsOnly);
-  }
-
   private getProjectConfigDisplayName(): string {
     if (this.config.project) {
       return sanitizeDisplayPath(this.config.project, this.config.cwd, this.config.emitFullPaths);
@@ -898,12 +889,8 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
         }
         continue;
       }
-      const declarationsOnly = this.moduleCache?.startFile(file) ?? false;
-      [file.tsNodeMap, file.tsNodeByEndPositionMap] = this.createTsNodeMap(file, transpileState, declarationsOnly);
-      this.parser.preprocessAST(file, transpileState, declarationsOnly);
+      if (!this.moduleCache?.startFile(file)) this.prepareFile(file, transpileState);
       this.moduleCache?.finishFile(file);
-      file.tsNodeMap.clear();
-      file.tsNodeByEndPositionMap.clear();
     }
     if (!hasMissingExplicitInput) {
       this.classUtil.validateAndFinishProcessingClassesAndInterfaces(transpileState, this.moduleCache?.structuralReads);
@@ -921,6 +908,13 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
     //Note ViewStructs as aa's has been deprecated - the box is fast enough for the struct classes
     // identifyPotentialStructCalls(transpileState);
     this.finishTranspile(transpileState);
+  }
+
+  private prepareFile(file: HsFile, state: TranspileState, declarationsRegistered = false) {
+    [file.tsNodeMap, file.tsNodeByEndPositionMap] = this.tsProgram.createTsNodeMap(file.tsSourceFile, file, state, declarationsRegistered);
+    this.parser.preprocessAST(file, state, declarationsRegistered);
+    file.tsNodeMap.clear();
+    file.tsNodeByEndPositionMap.clear();
   }
 
   private finishTranspile(transpileState: TranspileState) {
@@ -943,7 +937,9 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
       }
       transpileState.file = file;
 
-      if (this.moduleCache?.restore(file)) continue;
+      const reuse = this.moduleCache?.restore(file);
+      if (reuse === 'reused') continue;
+      if (reuse === 'prepare-body') this.prepareFile(file, transpileState, true);
       if (!this.parser.transpile(file, transpileState)) {
         console.warn('errors detected during transpile');
         const parsingDiagnostics = this.getDiagnostics();

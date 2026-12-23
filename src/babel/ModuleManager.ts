@@ -96,7 +96,16 @@ export class ModuleManager {
     return cached;
   }
 
-  addModule(file: HsFile, programPath: NodePath<Program>, transpileState: TranspileState) {
+  getModuleNames() {
+    return [...this.filePathToModuleName];
+  }
+
+  restoreModuleNames(names: [string, string][]) {
+    this.filePathToModuleName = new Map(names);
+    this.moduleIndex = this.filePathToModuleName.size;
+  }
+
+  registerModule(file: HsFile, program: Program) {
     console.debug(`🔍 Processing file: ${file.srcPath}`);
     const hasNoModuleDirective = hasNoModuleComment(file);
     //if this file starts with // hs:no-module, skip it.
@@ -119,9 +128,7 @@ export class ModuleManager {
     this.files.set(moduleName, file);
     file.moduleName = moduleName;
     this.moduleclassMap.set(moduleName, new Map());
-    this.moduleclassMap.set(moduleName, new Map());
-    this.collectModuleStatements(programPath, file);
-    this.collectModuleIdentifiers(programPath, file, transpileState);
+    this.collectModuleStatements(program, file);
   }
 
   private validateNoModuleFileScopeOnce(programPath: NodePath<Program>, state: TranspileState, isFatal = false) {
@@ -1037,12 +1044,12 @@ export class ModuleManager {
     }
   }
 
-  collectModuleStatements(programPath: NodePath<Program>, file: HsFile) {
+  collectModuleStatements(program: Program, file: HsFile) {
     const declarations = file.moduleDeclarations;
     const otherStatements = file.moduleOtherStatements;
     const moduleStaticStatements = file.moduleStaticStatements;
 
-    for (const node of programPath.node.body) {
+    for (const node of program.body) {
       let moduleItemNode: HSBabelNode;
       if (isExportDeclaration(node)) {
         //@ts-expect-error have to cast like this for now

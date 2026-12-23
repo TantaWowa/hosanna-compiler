@@ -6,7 +6,7 @@ import { unsafeAnyOperation } from './UnsafeAnyOperation.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
 import { createRange } from '../utils.js';
-import { Identifier, NumericLiteral, StringLiteral, Program, isProgram, isExportNamedDeclaration, isImportDeclaration, ImportDeclaration, ClassDeclaration, isCallExpression, isOptionalCallExpression, isFunctionExpression, isFunctionDeclaration, isClassMethod, isForInStatement, isForOfStatement, isForStatement, isArrowFunctionExpression, isClassProperty, isClassDeclaration, isIdentifier, isVariableDeclarator } from '@babel/types';
+import { Identifier, Program, isProgram, isExportNamedDeclaration, isImportDeclaration, ImportDeclaration, isCallExpression, isOptionalCallExpression, isFunctionExpression, isFunctionDeclaration, isClassMethod, isForInStatement, isForOfStatement, isForStatement, isArrowFunctionExpression, isClassProperty, isClassDeclaration, isIdentifier, isVariableDeclarator } from '@babel/types';
 import { traverseEnterHandlers, traverseExitHandlers } from './BabelVisitor.js';
 import { HSBabelNode, IProgram } from '../interfaces.js';
 import { getEnumValue, queuePendingEnumValue, resolveMemberExpression, setEnumValue } from './enumMap.js';
@@ -79,7 +79,7 @@ export function attachTypescriptNodes(path: NodePath, file: HsFile) {
 
   // console.info(' CHECKING PATH ', path.toString());
   if (onlyNode) {
-    if (babelNode.tsNode) {
+    if (babelNode.tsNode && babelNode.tsNode !== onlyNode) {
       console.warn(`!!! TS NODE already exists for ${babelNode.type} at file: ${file.srcPath} line ${loc.line}: ${babelNode.tsNode.getText()}`);
     }
     // console.debug(`attaching ts node for ${babelNode.type} at file: ${file.srcPath} line ${loc.line}`);
@@ -123,6 +123,37 @@ export function attachTypescriptNodes(path: NodePath, file: HsFile) {
           babelNode.tsNode = (nodeByEnd.parent as any).name;
           (nodeByEnd.parent as any).name['babelNode'] = babelNode;
         }
+      }
+    }
+  }
+}
+
+export function registerDeclaration(node: Node, state: TranspileState) {
+  if (node.type === 'ClassDeclaration') {
+    if (state.classUtil.validateClass(node, state)) {
+      state.classUtil.addClass(node.id.name, node);
+      state.moduleManager.addClassToModule(state.file.srcPath, node.id.name, node, state);
+      node['file'] = state.file;
+    }
+  } else if (node.type === 'InterfaceDeclaration' || node.type === 'TSInterfaceDeclaration') {
+    state.classUtil.addInterface(node as any);
+  } else if (node.type === 'TSEnumDeclaration') {
+    const enumName = node.id.name;
+    for (const [index, member] of node.members.entries()) {
+      const name = (member.id as Identifier).name;
+      const initializer = member.initializer?.type === 'UnaryExpression' ? member.initializer.argument : member.initializer;
+      if (initializer?.type === 'NumericLiteral') {
+        setEnumValue(enumName, name, String(initializer.value));
+      } else if (initializer?.type === 'StringLiteral') {
+        setEnumValue(enumName, name, `"${initializer.value}"`);
+      } else if (initializer?.type === 'MemberExpression') {
+        const reference = resolveMemberExpression(initializer);
+        const value = getEnumValue(reference);
+        if (value === undefined) queuePendingEnumValue(enumName, name, reference);
+        else setEnumValue(enumName, name, value);
+      } else {
+        if (initializer) console.warn(`Unsupported initializer type for enum ${enumName}.${name}`);
+        setEnumValue(enumName, name, String(index));
       }
     }
   }
@@ -321,7 +352,7 @@ export class BabelProgram {
   }
 
 
-  preprocessAST(file: HsFile, transpileState: TranspileState, declarationsOnly = false) {
+  preprocessAST(file: HsFile, transpileState: TranspileState, declarationsRegistered = false) {
     // const transpileState = new TranspileState(this.program);
     transpileState.file = file;
     transpileState.config = this.config;
@@ -339,10 +370,6 @@ export class BabelProgram {
         }
       },
       enter(path: NodePath<any>) {
-        if (declarationsOnly && path.isBlockStatement() && path.parentPath.isFunction()) {
-          path.skip();
-          return;
-        }
         const node = path.node;
         transpileState.nodePath = path;
         // console.info(`zzzz ${node?.type}`);
@@ -355,7 +382,8 @@ export class BabelProgram {
         // }
         attachTypescriptNodes(path, file);
         if (isProgram(node)) {
-          moduleManager.addModule(file, path as NodePath<Program>, transpileState);
+          if (!declarationsRegistered) moduleManager.registerModule(file, node);
+          moduleManager.collectModuleIdentifiers(path as NodePath<Program>, file, transpileState);
         } else if (isImportDeclaration(node)) {
           moduleManager.handleImportDeclaration(path as NodePath<ImportDeclaration>, file, transpileState.config, transpileState);
         } else if (isExportNamedDeclaration(node)) {
@@ -523,56 +551,9 @@ export class BabelProgram {
         if (isProgram(node)) {
           moduleManager.markModuleIdentifiers(path as unknown as NodePath<Program>, file);
 
-        } else if (node.type === 'TSEnumDeclaration') {
-          const enumName = (node.id as Identifier).name;
-          let enumIndex = 0;
-
-          for (const member of node.members) {
-            const memberName = (member.id as Identifier).name;
-            let value: string | number;
-
-            if (member.initializer) {
-              const initializer = member.initializer.type === 'UnaryExpression' ? member.initializer.argument : member.initializer;
-              if (initializer.type === 'NumericLiteral') {
-                value = (initializer as NumericLiteral).value;
-                setEnumValue(enumName, memberName, `${value}`);
-              } else if (initializer.type === 'StringLiteral') {
-                value = `"${(initializer as StringLiteral).value}"`;
-                setEnumValue(enumName, memberName, value);
-              } else if (initializer.type === 'MemberExpression') {
-                // Handle enum references like Status.Success
-                const referencedPath = resolveMemberExpression(initializer);
-                const referencedValue = getEnumValue(referencedPath);
-
-                if (referencedValue !== undefined) {
-                  // If the referenced value is already in the map, set it directly
-                  setEnumValue(enumName, memberName, referencedValue);
-                } else {
-                  // Otherwise, queue it as pending
-                  queuePendingEnumValue(enumName, memberName, referencedPath);
-                }
-              } else {
-                // Fallback: treat as unresolved or throw an error
-                console.warn(`Unsupported initializer type for enum ${enumName}.${memberName}`);
-                value = enumIndex;
-                setEnumValue(enumName, memberName, `${value}`);
-              }
-            } else {
-              // Default incrementing value if no initializer
-              value = enumIndex;
-              setEnumValue(enumName, memberName, `${value}`);
-            }
-            enumIndex++;
-          }
-        } else if (node.type === 'ClassDeclaration') {
-          console.debug(`got class ${node.id.name}`);
-          if (transpileState.classUtil.validateClass(node as any, transpileState)) {
-            transpileState.classUtil.addClass(node.id.name, node as any);
-            transpileState.moduleManager.addClassToModule(file.srcPath, node.id.name, node as ClassDeclaration, transpileState);
-            node['file'] = transpileState.file;
-          }
-        } else if (node.type === 'InterfaceDeclaration' || node.type === 'TSInterfaceDeclaration') {
-          transpileState.classUtil.addInterface(node as any);
+        } else if (node.type === 'TSEnumDeclaration' || node.type === 'ClassDeclaration' ||
+          node.type === 'InterfaceDeclaration' || node.type === 'TSInterfaceDeclaration') {
+          if (!declarationsRegistered) registerDeclaration(node, transpileState);
         } else if (isCallExpression(node) || isOptionalCallExpression(node)) {
           // console.info('got call expression', node);
           //check if this is a struct call

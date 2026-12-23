@@ -46,10 +46,13 @@ and the [native npm release process](release-process.md).
 
 Run `hsc` again after editing a project. Unchanged builds use the existing
 output. For edits confined to function or method bodies in TypeScript
-modules, HSC can reuse unchanged BrightScript and source mappings. This works
-with explicit return types and stable inferred `number`, `string`, `boolean`
-or `void` returns. HSC assembles the bundles, XML imports and reflection data
-for the current build.
+modules, HSC can reuse declarations, analysis results, BrightScript and
+source mappings from unchanged files. This works with explicit return types
+and stable inferred `number`, `string`, `boolean` or `void` returns.
+HSC assembles the bundles, XML imports and reflection data
+for the current build. If an edit changes temporary variable or switch
+numbering, HSC analyzes and emits affected files again.
+
 Changes to imports, exported constants, inferred return types, shared
 assignments or compiler options can trigger a full pass.
 

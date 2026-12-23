@@ -476,7 +476,7 @@ export class TSProgram {
   }
 
 
-  createTsNodeMap(sourceFile: ts.SourceFile, file: HsFile, state: TranspileState, declarationsOnly = false): [NodeByKindMap, NodeByKindMap] {
+  createTsNodeMap(sourceFile: ts.SourceFile, file: HsFile, state: TranspileState, declarationsRegistered = false): [NodeByKindMap, NodeByKindMap] {
 
     // Capture for nested visit callback - ts.forEachChild does not preserve 'this' context
     // eslint-disable-next-line @typescript-eslint/no-this-alias
@@ -555,7 +555,6 @@ export class TSProgram {
     };
 
     function visit(node: ts.Node, parentChainKey?: string) {
-      if (declarationsOnly && ts.isBlock(node) && ts.isFunctionLike(node.parent)) return;
       //do not include block comments in the map, as they can collide!
       if (ts.isJSDoc(node)) {
         //continue
@@ -605,7 +604,7 @@ export class TSProgram {
       } catch { /* ignore diagnostics errors */ }
 
       state.tsNode = node;
-      if (!declarationsOnly) state.privateMapIteration.observe(node, file.typeChecker);
+      if (!declarationsRegistered) state.privateMapIteration.observe(node, file.typeChecker);
 
       //DO some useful preparsing and set some flags on the nodes for later tracking
       assignClosureFlags(node, state, typeChecker);
@@ -615,7 +614,7 @@ export class TSProgram {
       //and other useful optimizations to speed up the parser
 
       // Detect Import Declarations
-      if (ts.isImportDeclaration(node)) {
+      if (!declarationsRegistered && ts.isImportDeclaration(node)) {
         const moduleSpecifier = node.moduleSpecifier.getText(sourceFile).replace(/['"]/g, ''); // Get module name without quotes
 
         const moduleFilePath = moduleManager.resolveImportPath(file, moduleSpecifier);
@@ -650,7 +649,7 @@ export class TSProgram {
 
       //FIXME - need to do something similar to what we do for imports here..
       // Detect Export Declarations (handles export { X as Y } and other export patterns)
-      if (ts.isExportDeclaration(node) && !(node as any).isTypeOnly && node.exportClause && ts.isNamedExports(node.exportClause)) {
+      if (!declarationsRegistered && ts.isExportDeclaration(node) && !(node as any).isTypeOnly && node.exportClause && ts.isNamedExports(node.exportClause)) {
         const moduleSpecifier = node.moduleSpecifier?.getText(sourceFile).replace(/['"]/g, ''); // Optional module specifier
 
         node.exportClause.elements.forEach((exportSpecifier) => {
@@ -678,7 +677,7 @@ export class TSProgram {
         });
       }
 
-      if (ts.isExportDeclaration(node) && !(node as any).isTypeOnly && !node.exportClause && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+      if (!declarationsRegistered && ts.isExportDeclaration(node) && !(node as any).isTypeOnly && !node.exportClause && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
         const moduleFilePath = moduleManager.resolveImportPath(file, node.moduleSpecifier.text);
         const importedModuleName = moduleManager.getModuleName(moduleFilePath);
         const importedSourceFile = resolveSourceFileForModulePath(moduleFilePath);
@@ -689,11 +688,11 @@ export class TSProgram {
         }
       }
 
-      if (ts.isInterfaceDeclaration(node)) {
+      if (!declarationsRegistered && ts.isInterfaceDeclaration(node)) {
         state.tsInfo.interfaces[node.name.text] = node;
       }
 
-      if (ts.isTypeAliasDeclaration(node)) {
+      if (!declarationsRegistered && ts.isTypeAliasDeclaration(node)) {
         state.tsInfo.types[node.name.text] = node;
       }
 
@@ -727,7 +726,7 @@ export class TSProgram {
 
 
 
-    if (!declarationsOnly) doPostProcessing(sourceFile, state.file.typeChecker, state);
+    doPostProcessing(sourceFile, state.file.typeChecker, state);
 
     return [nodeMap, nodeMapByEndLocation];
   }
