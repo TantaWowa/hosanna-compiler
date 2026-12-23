@@ -89,6 +89,18 @@ describe('build-cache', () => {
       expect(hash1).not.toBe(hash2);
     });
 
+    it('detects a same-size source edit when the file modification time is restored', async () => {
+      const file = path.join(testConfig.rootDir, 'test.ts');
+      const mtime = new Date('2025-02-03T12:00:00Z');
+      fs.writeFileSync(file, 'export const x = 1;');
+      fs.utimesSync(file, mtime, mtime);
+      const initial = computeBuildHash(testConfig);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      fs.writeFileSync(file, 'export const x = 2;');
+      fs.utimesSync(file, mtime, mtime);
+      expect(computeBuildHash(testConfig)).not.toBe(initial);
+    });
+
     it('should return different hash when file size changes', () => {
       const testFile = path.join(testConfig.rootDir, 'test.ts');
       const hash1 = computeBuildHash(testConfig);

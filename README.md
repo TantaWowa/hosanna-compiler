@@ -42,6 +42,48 @@ Keep the root source package `private: true`. Public distribution uses only the
 npm launcher and native `pkg` executables. See [compiler package distribution](RELEASE.md)
 and the [native npm release process](release-process.md).
 
+## Incremental builds
+
+Run `hsc` again after editing a project. Unchanged builds use the existing
+output. For edits confined to function or method bodies in TypeScript
+modules, HSC can reuse unchanged BrightScript and source mappings. This works
+with explicit return types and stable inferred `number`, `string`, `boolean`
+or `void` returns. HSC assembles the bundles, XML imports and reflection data
+for the current build.
+Changes to imports, exported constants, inferred return types, shared
+assignments or compiler options can trigger a full pass.
+
+HSC stores build metadata in `outDir/.hosanna-build-cache` and compressed
+module data in `node_modules/.cache/hosanna-compiler` under the project
+working directory. A missing or damaged module cache falls back to normal
+compilation. Virtual builds, partial builds and projects that configure their
+own TypeScript incremental settings skip module caching. Use
+`hsc --forceRebuild` to rebuild without reading either cache or
+`hsc --clearCache` to remove the caches before rebuilding.
+
+### Check an edit against a clean build
+
+From the compiler checkout, build the compiler and run the project once to
+populate the cache.
+
+```sh
+npm run build
+node dist/cli.js --project ../client1/platforms/hsconfig-roku.dev.json
+```
+
+Edit a TypeScript file in the project and verify the same configuration.
+
+```sh
+npm run verify:incremental -- --project ../client1/platforms/hsconfig-roku.dev.json
+```
+
+Verification runs a cached build and a forced rebuild in separate processes.
+It times each compiler run, bypasses the unchanged-build shortcut, compares
+output paths and bytes (including bundles outside `outDir`), and checks
+diagnostics before display filters. A mismatch or a failed build exits with
+an error. Both passes write to the configured output paths, leaving the
+clean result in place.
+
 ## Development checks
 
 Run `npm run lint`, `npm run type-check`, `npm run build`, and

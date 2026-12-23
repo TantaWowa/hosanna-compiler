@@ -27,11 +27,60 @@ function getEscapingType(node: ts.Node, checker: ts.TypeChecker): ts.Type | unde
   }
 }
 
+export type MapOwner = [fileName: string, statementIndex: number];
+
 export class PrivateMapIteration {
   private readonly dynamicOwners = new Set<ts.Symbol>();
   private readonly eligible = new Map<ts.PropertyDeclaration, boolean>();
 
+  readonly consumers = new Set<ts.SourceFile>();
+  private fileOwners?: Set<ts.Symbol>;
+  private restoredOwners?: MapOwner[];
+
+  startFile(references: MapOwner[] | undefined, program: ts.Program) {
+    if (references && this.restoreFile(references, program)) {
+      this.restoredOwners = references;
+      return true;
+    }
+    this.fileOwners = new Set();
+    return false;
+  }
+
+  finishFile(): MapOwner[] | undefined {
+    if (this.restoredOwners) {
+      const references = this.restoredOwners;
+      this.restoredOwners = undefined;
+      return references;
+    }
+    const owners = this.fileOwners;
+    this.fileOwners = undefined;
+    const references: MapOwner[] = [];
+    for (const owner of owners) {
+      const declaration = owner.declarations?.[0];
+      if (!declaration || !(ts.isClassDeclaration(declaration) || ts.isInterfaceDeclaration(declaration))
+        || !declaration.name || !ts.isSourceFile(declaration.parent)) return;
+      const source = declaration.parent;
+      references.push([source.fileName, source.statements.indexOf(declaration)]);
+    }
+    return references;
+  }
+
+  private restoreFile(references: MapOwner[], program: ts.Program) {
+    const symbols: ts.Symbol[] = [];
+    const checker = program.getTypeChecker();
+    for (const [path, index] of references) {
+      const declaration = program.getSourceFile(path)?.statements[index];
+      if (!declaration || !(ts.isClassDeclaration(declaration) || ts.isInterfaceDeclaration(declaration)) || !declaration.name) return false;
+      const symbol = checker.getSymbolAtLocation(declaration.name);
+      if (!symbol) return false;
+      symbols.push(symbol);
+    }
+    for (const symbol of symbols) this.dynamicOwners.add(symbol);
+    return true;
+  }
+
   observe(node: ts.Node, checker: ts.TypeChecker) {
+    if (this.restoredOwners) return;
     const type = getEscapingType(node, checker);
     if (type) this.markDynamic(checker.getBaseConstraintOfType(type) ?? type);
   }
@@ -43,7 +92,8 @@ export class PrivateMapIteration {
     }
     if (type.getConstructSignatures().length) return;
     const owner = type.getSymbol();
-    if (!owner || !(owner.flags & (ts.SymbolFlags.Class | ts.SymbolFlags.Interface)) || this.dynamicOwners.has(owner)) return;
+    if (!owner || !(owner.flags & (ts.SymbolFlags.Class | ts.SymbolFlags.Interface)) || (this.fileOwners ?? this.dynamicOwners).has(owner)) return;
+    this.fileOwners?.add(owner);
     this.dynamicOwners.add(owner);
     for (const base of type.getBaseTypes() ?? []) this.markDynamic(base);
   }
@@ -55,6 +105,7 @@ export class PrivateMapIteration {
     const receiver = method.expression;
     if (!ts.isPropertyAccessExpression(receiver) || receiver.expression.kind !== ts.SyntaxKind.ThisKeyword) return false;
 
+    this.consumers.add(call.getSourceFile());
     const field = checker.getSymbolAtLocation(receiver.name)?.valueDeclaration;
     if (!field || !ts.isPropertyDeclaration(field) || !ts.isIdentifier(field.name)) return false;
     const owner = ts.findAncestor(call, ts.isFunctionLike);

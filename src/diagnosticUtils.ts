@@ -777,6 +777,7 @@ export function addTranspileDiagnostic(diagnostic: HsDiagnostic, state: Transpil
     }
   }
   if (file) {
+    if (state?.file && state.file !== file) state.file.reportsOtherFiles = true;
     file.addDiagnostic(diagnostic as any);
   } else {
     console.error(

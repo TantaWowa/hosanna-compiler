@@ -34,6 +34,7 @@
     "check:bridge-data": "node scripts/check-hs-bridge-data-neutral.mjs",
     "build": "npm run check:bridge-data && node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\" && tsc --project tsconfig-build.json && node scripts/generateBuildInfo.js && node scripts/generateEmbeddedBrsFiles.js",
     "start": "node dist/cli.js",
+    "verify:incremental": "node scripts/verify-incremental.mjs",
     "sync-version": "node scripts/sync-version.mjs",
     "sync-version:dry": "node scripts/sync-version.mjs --dry-run",
     "_test": "TZ=UTC HS_LOG_LEVEL=debug HS_ECHO_BRS_OUTPUT=true HS_PRINT_CODE=true NODE_OPTIONS='--max-old-space-size=16000' vitest --no-coverage --run",

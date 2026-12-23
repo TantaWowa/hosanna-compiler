@@ -1,0 +1,350 @@
+import { afterEach, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+let cwd: string;
+const write = (file: string, text: string) => writeFileSync(path.join(cwd, file), text);
+const read = (file: string) => readFileSync(path.join(cwd, file), 'utf8');
+
+function project() {
+  cwd = mkdtempSync(path.join(tmpdir(), 'hsc-modules-'));
+  write('hsconfig.json', JSON.stringify({
+    cwd: '.', rootDir: '.', outDir: 'output/components', files: ['*.ts'], tsConfig: './tsconfig.json',
+    sourceGenerationOptions: { sourceMode: 'bundle', bundlePath: '../source', xmlScriptTemplates: [] },
+  }));
+  write('tsconfig.json', JSON.stringify({ compilerOptions: { noEmit: true, skipLibCheck: true, types: [] }, include: ['*.ts'] }));
+  write('main.ts', 'export function count(): number { return 100; }');
+  write('other.ts', "import { count } from './main'; export function other() { return count(); }");
+  write('test.xml', '<component name="Test" extends="Group" />');
+}
+
+afterEach(() => {
+  if (cwd) rmSync(cwd, { recursive: true, force: true });
+});
+
+function run(script = 'dist/cli.js', ...args: string[]) {
+  const result = spawnSync(process.execPath, [path.resolve(script), '--project', 'hsconfig.json', ...args], {
+    cwd, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' },
+  });
+  return { status: result.status, output: result.stdout + result.stderr };
+}
+
+it('sanity: compares emitted bundles outside outDir, maps, runtime files, XML and diagnostics against a clean build', () => {
+  project();
+  expect(run().status).toBe(0);
+  write('main.ts', 'export function count(): number { return 200; }');
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(verified.output).toContain('Reused 1 of 2 BrightScript modules');
+  expect(verified.output).toContain('Verified 6 outputs and 0 diagnostics');
+  expect(read('output/source/source-0.brs')).toContain('return 200');
+  expect(JSON.parse(read('output/source/source-0.brs.map')).sourcesContent).toContain(read('main.ts'));
+}, 30000);
+
+it('sanity: reuses an unchanged module across CLI processes when an explicitly typed body changes', () => {
+  project();
+  expect(run().status).toBe(0);
+  write('main.ts', 'export function count(): number {\n  return 200 + 3;\n}');
+  const edited = run();
+  expect(edited.status, edited.output).toBe(0);
+  expect(edited.output).toContain('Reused 1 of 2 BrightScript modules');
+  const code = read('output/source/source-0.brs');
+  const map = read('output/source/source-0.brs.map');
+  expect(code).toContain('return 200');
+  expect(code).toContain('module.other = function');
+  const forced = run('dist/cli.js', '--forceRebuild');
+  expect(forced.status, forced.output).toBe(0);
+  expect(forced.output).not.toContain('Reused 1 of');
+  expect(read('output/source/source-0.brs')).toEqual(code);
+  expect(read('output/source/source-0.brs.map')).toEqual(map);
+}, 30000);
+
+it.each(['base', 'derived'])('sanity: keeps inherited constructor parameters and positions after a %s edit', edited => {
+  project();
+  const base = (value: string) => `export class Base {
+    size(): number { return ${value}; }
+    constructor(public n: number = 10) {}
+  }`;
+  const derived = (value: string) => `import { Base } from './main';
+    export class Derived extends Base { width(): number { return ${value}; } }`;
+  write('main.ts', base('1'));
+  write('other.ts', derived('2'));
+  const clean = run();
+  expect(clean.status, clean.output).toBe(0);
+  if (edited === 'base') write('main.ts', base('12 +\n 13'));
+  else write('other.ts', derived('25'));
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(read('output/source/source-0.brs')).not.toContain('REPLACE ME');
+}, 30000);
+
+it('sanity: skips unchanged function bodies while preserving diagnostics and later temporary names', () => {
+  project();
+  write('alpha.ts', 'export function firstValue(xs: number[]): number { return xs[0] ?? 0; }');
+  write('other.ts', 'export function last(xs: number[]): number { return xs[1] ?? 1; }');
+  write('warning.ts', 'export function get(value: any): string { return value.text; }');
+  const config = JSON.parse(read('hsconfig.json'));
+  config.diagnosticSeverityOverrides = { 'HS-1163': 'warn' };
+  write('hsconfig.json', JSON.stringify(config));
+  const initial = run();
+  expect(initial.status, initial.output).toBe(0);
+  write('main.ts', 'export function count(): number { let n = 0; switch (n) { case 0: return 2; } return 3; }');
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(verified.output).toMatch(/Skipped body analysis for [1-9]/);
+  expect(verified.output).toContain('HS-1163');
+  expect(verified.output).toContain('Verified 6 outputs and 1 diagnostics');
+}, 30000);
+
+it('sanity: regenerates a private Map loop when a different module starts exposing the Map', () => {
+  project();
+  write('tsconfig.json', JSON.stringify({ compilerOptions: { target: 'ES2020', noEmit: true, skipLibCheck: true, types: [] }, include: ['*.ts'] }));
+  write('other.ts', `export class Store {
+    private items = new Map<number, number>();
+    read(): number {
+      let sum = 0;
+      for (const item of this.items.values()) sum += item;
+      return sum;
+    }
+  }`);
+  const user = (body: string) => `import { Store } from './other';
+    export function read(store: Store): number { ${body} return store.read(); }`;
+  write('main.ts', user(''));
+  const clean = run();
+  expect(clean.status, clean.output).toBe(0);
+  expect(read('output/source/source-0.brs')).toContain('valuesArray()');
+  write('main.ts', user("const alias = store['items']; alias.values = alias.keys;"));
+  const edited = run();
+  expect(edited.status, edited.output).toBe(0);
+  expect(read('output/source/source-0.brs')).toContain('hs_iterable_toArray(');
+  write('alpha.ts', 'export function offset(): number { return 1; }');
+  expect(run().status).toBe(0);
+  write('alpha.ts', 'export function offset(): number { return 2; }');
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(verified.output).toContain('Reused 1 of 3 BrightScript modules');
+}, 30000);
+
+it('sanity: reuses structural interface reads until a getter or its type changes', () => {
+  project();
+  write('other.ts', `export interface Size { width: number }
+    export class Dimensions { get width(): number { return 3; } }`);
+  const main = (scale: number) => `import { Size } from './other';
+    export function measure(size: Size): number { return size.width * ${scale}; }`;
+  write('main.ts', main(2));
+  expect(run().status).toBe(0);
+  write('main.ts', main(4));
+  const edited = run();
+  expect(edited.status, edited.output).toBe(0);
+  expect(edited.output).toContain('Reused 1 structural interface read');
+  expect(read('output/source/source-0.brs')).toContain('hs_read_interface_field(size, "width")');
+  write('other.ts', `export interface Size { width: number }
+    export class Dimensions { get width(): string { return 'a'; } }`);
+  const changed = run('scripts/verify-incremental.mjs');
+  expect(changed.status, changed.output).toBe(0);
+  expect(changed.output).not.toContain('Reused 1 structural interface read');
+  expect(read('output/source/source-0.brs')).not.toContain('hs_read_interface_field(size, "width")');
+}, 30000);
+
+it('sanity: preserves shared Map escape information when one of two consumers stops exposing an instance', () => {
+  project();
+  write('tsconfig.json', JSON.stringify({ compilerOptions: { target: 'ES2020', noEmit: true, skipLibCheck: true, types: [] }, include: ['*.ts'] }));
+  write('store.ts', `export class Store {
+    private items = new Map<number, number>();
+    read(): number {
+      let sum = 0;
+      for (const item of this.items.values()) sum += item;
+      return sum;
+    }
+  }`);
+  const consumer = (exposed: boolean) => `import { Store } from './store';
+    export function useStore(store: Store): number {
+      ${exposed ? "const exposedItems = store['items'];" : ''}
+      return store.read();
+    }`;
+  write('main.ts', consumer(true));
+  write('other.ts', consumer(true));
+  const clean = run();
+  expect(clean.status, clean.output).toBe(0);
+  write('main.ts', consumer(false));
+  const edit = run('scripts/verify-incremental.mjs');
+  expect(edit.status, edit.output).toBe(0);
+  expect(edit.output).toContain('Reused 1 of 3 BrightScript modules');
+  expect(read('output/source/source-0.brs')).toContain('hs_iterable_toArray(');
+  write('other.ts', consumer(false));
+  const last = run('scripts/verify-incremental.mjs');
+  expect(last.status, last.output).toBe(0);
+  expect(read('output/source/source-0.brs')).toContain('valuesArray()');
+}, 30000);
+
+it('sanity: falls back to a clean emission if the module cache is damaged, missing or unwritable', () => {
+  project();
+  const folder = 'node_modules/.cache/hosanna-compiler';
+  const dir = path.join(cwd, folder);
+  expect(run().status).toBe(0);
+  const [cache] = readdirSync(dir);
+  write(path.join(folder, cache), 'truncated');
+  const edit = (value: number) => {
+    write('main.ts', `export function count(): number { return ${value}; }`);
+    const result = run();
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).not.toContain('Reused 1 of 2');
+    expect(read('output/source/source-0.brs')).toContain(`return ${value}`);
+  };
+  edit(12);
+  rmSync(dir, { recursive: true });
+  edit(13);
+  rmSync(path.join(cwd, 'node_modules/.cache'), { recursive: true });
+  write('node_modules/.cache', 'reserved');
+  edit(14);
+  expect(read('node_modules/.cache')).toEqual('reserved');
+}, 30000);
+
+it('sanity: rebuilds after an output path setting changes even without source edits', () => {
+  project();
+  expect(run().status).toBe(0);
+  const config = JSON.parse(read('hsconfig.json'));
+  write('hsconfig.json', JSON.stringify({ ...config, emitFullPaths: true }));
+  const changed = run();
+  expect(changed.status, changed.output).toBe(0);
+  expect(changed.output).not.toContain('Build cache hit');
+  expect(changed.output).toContain('Reused 0 of 2 BrightScript modules');
+  expect(read('output/components/hs_bridge_data.brs')).toContain('hsc-modules-');
+}, 30000);
+
+it('sanity: fails verification and identifies an external bundle, its map and changed diagnostics', () => {
+  project();
+  const config = JSON.parse(read('hsconfig.json'));
+  config.diagnosticSeverityOverrides = { 'HS-1163': 'warn' };
+  write('hsconfig.json', JSON.stringify(config));
+  expect(run().status).toBe(0);
+  write('between.cjs', `
+    if (process.argv.includes('--clean')) {
+      require('node:fs').writeFileSync('main.ts', 'export function count(value?: any): number { return value.amount; }');
+    }
+  `);
+  const result = spawnSync(process.execPath, [path.resolve('scripts/verify-incremental.mjs')], {
+    cwd, encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '--require=./between.cjs', FORCE_COLOR: '0' },
+  });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('Incremental build differs from clean build');
+  expect(result.stderr).toContain('source-0.brs,');
+  expect(result.stderr).toContain('source-0.brs.map');
+  expect(result.stderr).toContain('diagnostics');
+  expect(result.stderr).toContain('HS-1163');
+}, 30000);
+
+it('sanity: repacks cached modules when an edit moves a bundle boundary', () => {
+  project();
+  const config = JSON.parse(read('hsconfig.json'));
+  config.sourceGenerationOptions.maxLines = 5;
+  config.staticFiles = [{ src: 'test.xml', dest: 'copied.xml' }];
+  write('hsconfig.json', JSON.stringify(config));
+  expect(run().status).toBe(0);
+  expect(read('output/source/source-0.brs')).toContain('module.other = function');
+  write('main.ts', 'export function count(): number {\n  return 200;\n}');
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(verified.output).toContain('Reused 1 of 2 BrightScript modules');
+  expect(verified.output).toContain('Verified 9 outputs');
+  expect(read('output/source/source-0.brs')).not.toContain('module.other = function');
+  expect(read('output/source/source-1.brs')).toContain('module.other = function');
+  expect(JSON.parse(read('output/source/source-1.brs.map')).sourcesContent).toEqual([read('other.ts')]);
+  expect(read('output/components/copied.xml')).toBe(read('test.xml'));
+}, 30000);
+
+it('sanity: invalidates shared closure assignments that can alter calls in another module', () => {
+  project();
+  write('main.ts', 'export let callback: () => number; export function set(): void {}');
+  write('other.ts', "import { callback } from './main'; export function call(): number { return callback(); }");
+  const initial = run();
+  expect(initial.status, initial.output).toBe(0);
+  write('main.ts', 'export let callback: () => number; export function set(): void { callback = () => 100; }');
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(verified.output).not.toContain('Reused 1 of 2 BrightScript modules');
+}, 30000);
+
+it('sanity: reuses a parent constructor when the files inheriting it are unchanged', () => {
+  project();
+  write('base.ts', 'export class Base { constructor(public value: number = 42) {} }');
+  write('other.ts', "import { Base } from './base'; export class Derived extends Base {}");
+  expect(run().status).toBe(0);
+  write('main.ts', 'export function count(): number { return 7; }');
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(verified.output).toContain('Reused 2 of 3 BrightScript modules');
+  expect(read('output/source/source-0.brs')).not.toContain('REPLACE ME');
+}, 30000);
+
+it('sanity: clears the module cache even after removing output, and never publishes a failed build', () => {
+  project();
+  const dir = path.join(cwd, 'node_modules/.cache/hosanna-compiler');
+  expect(run().status).toBe(0);
+  const [cache] = readdirSync(dir);
+  expect(cache).toBeTruthy();
+  rmSync(path.join(cwd, 'output'), { recursive: true });
+  write('main.ts', 'export function count(): number { return "oops"; }');
+  const failed = run('dist/cli.js', '--clearCache');
+  expect(failed.status).toBe(1);
+  expect(failed.output).toContain('TS2322');
+  expect(readdirSync(dir)).toEqual([]);
+  write('main.ts', 'export function count(): number { return 14; }');
+  const fixed = run();
+  expect(fixed.status, fixed.output).toBe(0);
+  expect(fixed.output).toContain('Reused 0 of 2 BrightScript modules');
+  expect(readdirSync(dir)).toEqual([cache]);
+}, 30000);
+
+it('sanity: verifies unchanged individual output without maps and reports timing for both passes', () => {
+  project();
+  const config = JSON.parse(read('hsconfig.json'));
+  config.sourceMap = false;
+  config.sourceGenerationOptions.sourceMode = 'individual';
+  write('hsconfig.json', JSON.stringify(config));
+  expect(run().status).toBe(0);
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(verified.output).toContain('Reused 2 of 2 BrightScript modules');
+  expect(verified.output).toMatch(/Incremental \d+ ms, clean \d+ ms/);
+  expect(verified.output).toContain('Verified 6 outputs');
+  expect(readdirSync(path.join(cwd, 'output/components')).some(file => file.endsWith('.map'))).toBe(false);
+}, 30000);
+
+it('sanity: distinguishes modules with the same normalized name across edits', () => {
+  project();
+  const config = JSON.parse(read('hsconfig.json'));
+  config.sourceGenerationOptions.sourceMode = 'individual';
+  write('hsconfig.json', JSON.stringify(config));
+  write('hs-date.ts', 'export class FirstDate { stamp(): number { return 11; } }');
+  write('hs_date.ts', 'export class SecondDate { stamp(): number { return 22; } }');
+  const initial = run();
+  expect(initial.status, initial.output).toBe(0);
+  const unchanged = read('output/components/hs_date.brs');
+  write('hs-date.ts', 'export class FirstDate { stamp(): number { return 33; } }');
+  const verified = run('scripts/verify-incremental.mjs');
+  expect(verified.status, verified.output).toBe(0);
+  expect(verified.output).toContain('Reused 3 of 4 BrightScript modules');
+  expect(read('output/components/hs-date.brs')).toContain('return 33');
+  expect(read('output/components/hs_date.brs')).toBe(unchanged);
+}, 30000);
+
+it('sanity: reuses importers for stable inferred primitives and invalidates when the return type changes', () => {
+  project();
+  write('main.ts', 'export function count() { return 10; }');
+  write('other.ts', "import { count } from './main'; export function other() { return 'value=' + count(); }");
+  const first = run();
+  expect(first.status, first.output).toBe(0);
+  write('main.ts', 'export function count() { return 12 + 1; }');
+  const local = run('scripts/verify-incremental.mjs');
+  expect(local.status, local.output).toBe(0);
+  expect(local.output).toContain('Reused 1 of 2 BrightScript modules');
+  const before = read('output/source/source-0.brs');
+  write('main.ts', "export function count() { return 'new'; }");
+  const changed = run('scripts/verify-incremental.mjs');
+  expect(changed.status, changed.output).toBe(0);
+  expect(changed.output).not.toContain('Reused 1 of 2 BrightScript modules');
+  expect(read('output/source/source-0.brs')).not.toBe(before);
+}, 30000);

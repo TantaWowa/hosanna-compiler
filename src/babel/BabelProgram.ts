@@ -321,7 +321,7 @@ export class BabelProgram {
   }
 
 
-  preprocessAST(file: HsFile, transpileState: TranspileState) {
+  preprocessAST(file: HsFile, transpileState: TranspileState, declarationsOnly = false) {
     // const transpileState = new TranspileState(this.program);
     transpileState.file = file;
     transpileState.config = this.config;
@@ -339,6 +339,10 @@ export class BabelProgram {
         }
       },
       enter(path: NodePath<any>) {
+        if (declarationsOnly && path.isBlockStatement() && path.parentPath.isFunction()) {
+          path.skip();
+          return;
+        }
         const node = path.node;
         transpileState.nodePath = path;
         // console.info(`zzzz ${node?.type}`);
