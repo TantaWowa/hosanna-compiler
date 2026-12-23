@@ -352,15 +352,15 @@ ${bigBody}
     ], /.*computed property keys in destructured parameters are not supported in async functions.*/, false, ASYNC_ON);
   });
 
-  it('destructuring declaration on the async spine is rejected with HS-1155', async () => {
+  it('destructuring without a direct awaited initializer on the async spine is rejected with HS-1155', async () => {
     await transpileAndExpectBrsErrors([
       getPromisesCode(),
       new HsTestFile('source/main.ts', `
         // hs:no-module
         import { HsPromise } from './promises';
         async function f() {
-          const data: any = { a: 5 };
-          const { a } = await data;
+          const data = await { a: 5 };
+          const { a } = data;
           return a;
         }
         function _main() {
@@ -368,7 +368,7 @@ ${bigBody}
           ht_return([ht_testResult(1, 1)]);
         }
       `),
-    ], /.*destructuring declarations are not supported in async function bodies.*/, false, ASYNC_ON);
+    ], /.*destructured locals require a single const or let with an awaited initializer.*/, false, ASYNC_ON);
   });
 
   it('static async method is rejected with HS-1155', async () => {

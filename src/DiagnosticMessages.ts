@@ -667,7 +667,9 @@ export const DiagnosticMessages = {
   awaitInUnsupportedPosition(position?: string): HsDiagnostic {
     const detail = position === 'OptionalCallExpression'
       ? 'An optional call may skip this await. Use an if/else branch, e.g. `if (callback) { callback(await read()); }`.'
-      : 'This expression cannot suspend. Use a temporary where the await should run, e.g. `const value = await read(); return value + 1;`.';
+      : position === 'AssignmentPattern'
+        ? 'A binding default cannot suspend. Use a temporary and an explicit check, e.g. `let { value } = await read(); if (value === undefined) value = await fallback();`.'
+        : 'This expression cannot suspend. Use a temporary where the await should run, e.g. `const value = await read(); return value + 1;`.';
     return createDiagnosticHelper(
       `AwaitInUnsupportedPosition: ${detail}`,
       HsDiagnosticCode.AwaitInUnsupportedPosition,

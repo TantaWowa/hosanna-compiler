@@ -345,8 +345,8 @@ describe('async/await: Promise statics, PortPromise ticking and caller-side chai
 
         async function allRejects() {
           try {
-            const r = await Promise.all([plainResolved(1), failSoon('all-fail')]);
-            return 'bad:' + r[0];
+            const [first] = await Promise.all([plainResolved(1), failSoon('all-fail')]);
+            return 'bad:' + first;
           } catch (e: any) {
             // hs:disable-next-line HS-1163
             return 'caught:' + e.message;
@@ -400,8 +400,10 @@ describe('async/await: Promise statics, PortPromise ticking and caller-side chai
         }
 
         async function waitAll(holder: Deferred) {
-          const r = await Promise.all([makeDeferred(holder), 'now']);
-          return r[0] + '|' + r[1];
+          const [late, immediate] = await Promise.all([makeDeferred(holder), 'now']);
+          const capture = () => late + '|' + immediate;
+          await 0;
+          return capture();
         }
 
         async function waitRace(holder: Deferred) {

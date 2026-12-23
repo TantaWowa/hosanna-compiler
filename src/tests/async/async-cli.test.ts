@@ -29,7 +29,7 @@ function expectError(output: string, source: string, token: string, code: string
   expect(offset).toBeGreaterThanOrEqual(0);
   const line = source.slice(0, offset).split('\n').length;
   const col = offset - source.lastIndexOf('\n', offset) - 1;
-  const width = token.split(/\W/)[0].length;
+  const width = token.split(/\W/)[0].length || token.length;
   const location = `lines ${line}-${line}, cols ${col}-${col + width}`;
   // The CLI groups three or more identical errors on one line.
   const diagnostic = output.split('\n').find(row => row.includes('main.ts') && row.includes(location) && row.includes(` - error ${code}:`));
@@ -117,7 +117,7 @@ function cleanup() {}`;
       expectError(output, source, token, 'HS-1151', 'loop body');
     }
     expectError(output, source, 'index =', 'HS-1155', 'let/const');
-    expect(output).toMatch(/error HS-1155: .*Assign to a const/);
+    expectError(output, source, '[n]', 'HS-1155', 'suspending loop headers');
     expect(output).toContain('Errors: 5');
   });
 
@@ -126,7 +126,7 @@ function cleanup() {}`;
   const rest = async (...items: number[]) => await items;
   const spread = async (items: number[]) => Math.max(...items, await 1);
   const spreadArray = async (items: number[]) => [...items, await 3];
-  const destructured = async () => { const [first] = await [1]; return first; };
+  const destructured = async () => { const [first] = [1]; return await first; };
   const nested = async () => { if (true) { var localValue = 1; } return await localValue; };
   const optional = async (callback?: (value: number) => void) => callback?.(await 2);
   const syncCapture = async () => {
@@ -141,7 +141,7 @@ function cleanup() {}`;
     expect(output, output).toMatch(/error HS-1155: .*Pass an array/);
     expectError(output, source, 'await 1', 'HS-1150', 'temporary');
     expectError(output, source, 'await 3', 'HS-1150', 'temporary');
-    expect(output).toMatch(/error HS-1155: .*Assign to a const/);
+    expectError(output, source, '[first]', 'HS-1155', 'awaited initializer');
     expectError(output, source, 'localValue =', 'HS-1155', 'let/const');
     expectError(output, source, 'await 2', 'HS-1150', 'if/else');
     expectError(output, source, 'amount;', 'HS-1155', 'const object');
@@ -226,6 +226,49 @@ export function load(source: Promise<number>) { return source.then(value => valu
     expect(status).toBe(1);
     expectError(output, source, 'await (source', 'HS-1032', 'transpileOptions.enableAsyncAwait');
     expect(output).not.toMatch(/HS-1154|HS-1155/);
+  });
+
+  it('accepts flat awaited locals only when async is enabled', () => {
+    const source = `export async function read(source: Promise<{ data: number; error?: string }>) {
+  const { data: value, error = 'ok' } = (await source)!;
+  let [first, , third = value] = await Promise.all([value, 0, 1]);
+  first += third;
+  return error + first;
+}`;
+    const enabled = compile(source, true);
+    expect(enabled.status, enabled.output).toBe(0);
+    for (const flag of [undefined, false]) {
+      const disabled = compile(source, flag);
+      expect(disabled.status).toBe(1);
+      expectError(disabled.output, source, 'await source', 'HS-1032', 'transpileOptions.enableAsyncAwait');
+      expectError(disabled.output, source, 'await Promise', 'HS-1032', 'transpileOptions.enableAsyncAwait');
+      expect(disabled.output).toContain('Errors: 2');
+    }
+  });
+
+  it('points to unsupported binding patterns and suspension sites without duplicate diagnostics', () => {
+    const source = `export async function read(key: string, values: number[], data: Record<string, number>) {
+  const { inner: { nested } } = await { inner: { nested: 1 } };
+  const [[item]] = await [values];
+  const { ...rest } = await data;
+  const [...tail] = await values;
+  const { [key]: selected } = await data;
+  const [first = await 9] = await values;
+  const { value = await 8 } = await data;
+  const [second] = await Promise.resolve(values), other = 1;
+  const [third] = key ? await values : values;
+}`;
+    const { status, output } = compile(source, true);
+    expect(status, output).toBe(1);
+    for (const token of ['{ nested }', '[item]', '...rest', '...tail', '[key]: selected']) {
+      expectError(output, source, token, 'HS-1155', 'temporary');
+    }
+    for (const token of ['await 9', 'await 8']) {
+      expectError(output, source, token, 'HS-1150', 'if (value === undefined)');
+    }
+    expectError(output, source, 'await Promise', 'HS-1150', 'temporary');
+    expectError(output, source, '[third]', 'HS-1155', 'awaited initializer');
+    expect(output).toContain('Errors: 9');
   });
 
   it('compiles flat object destructured async callbacks and diagnoses unsupported patterns at the parameter', () => {

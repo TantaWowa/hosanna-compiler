@@ -36,7 +36,7 @@ import { evaluateConditionalFlagExpression, containsFlagIdentifier } from './Con
 import { logLevelByName } from './TranspileState.js'
 import { handleFunctionDeclaration, handleNestedFunctionDeclaration, handleReturnStatement } from './FunctionDeclaration-utils.js'
 import { handleVariableDeclarator } from './VariableDeclaratorHandler.js'
-import { checkForAwait, isAsyncAwaitEnabled, onAsyncClassMethodExit, onAsyncFunctionDeclarationExit, onAsyncFunctionEnter, onAwaitExpressionExit, onYieldExpressionExit } from './AsyncFunction-utils.js'
+import { checkForAwait, isAsyncAwaitEnabled, onAsyncClassMethodExit, onAsyncFunctionDeclarationExit, onAsyncFunctionEnter, onAwaitExpressionExit, onYieldExpressionExit, renderAsyncLocalBindings } from './AsyncFunction-utils.js'
 import { MAX_ROKU_SAFE_INT } from '../utils.js'
 
 function reportGeneratorNotSupported(node: { generator?: boolean; _hsGeneratorDiagnosticAdded?: boolean }, state: TranspileState) {
@@ -370,7 +370,7 @@ export const traverseExitHandlers: Record<string, (node: any, state?: TranspileS
   },
 
   VariableDeclarator: (node: VariableDeclarator, state: TranspileState) => {
-    return handleVariableDeclarator(node, state);
+    return renderAsyncLocalBindings(node) ?? handleVariableDeclarator(node, state);
   },
   VariableDeclaration: (node: VariableDeclaration, state: TranspileState) => {
     // BrightScript has no multi-declarator statement: each declarator must be
@@ -506,7 +506,7 @@ export const traverseExitHandlers: Record<string, (node: any, state?: TranspileS
   },
 
   ObjectPattern: (node: ObjectPattern, state: TranspileState) => {
-    if ((node as any)._hsAsyncParamPattern) {
+    if ((node as any)._hsAsyncPattern) {
       return createSourceNode(node, '');
     }
     //is this a function parameter?
@@ -565,7 +565,7 @@ export const traverseExitHandlers: Record<string, (node: any, state?: TranspileS
   },
 
   ArrayPattern: (node: ArrayPattern, state: TranspileState) => {
-    if ((node as any)._hsAsyncParamPattern) {
+    if ((node as any)._hsAsyncPattern) {
       return createSourceNode(node, '');
     }
     // Check if this is a function parameter
