@@ -612,6 +612,7 @@ function _main() {
                ht_testResult(true, true)
              ]);
            }
+           // eslint-disable-next-line no-await-expression
            async function someFunction() { return 42; }
           `)
       ]);
@@ -629,7 +630,7 @@ function _main() {
                ht_testResult(true, true)
              ]);
            }
-           async function someFunction() { return 42; }
+           function someFunction() { return 42; }
           `)
       ], undefined, true, /Await expressions are not supported/);  // Assert diagnostic is present
     });
@@ -648,7 +649,7 @@ function _main() {
                ht_testResult(true, true)
              ]);
            }
-           async function someFunction() { return 42; }
+           function someFunction() { return 42; }
           `)
       ], undefined, true, /Await expressions are not supported/);  // Assert only one diagnostic (the unsuppressed one)
     });

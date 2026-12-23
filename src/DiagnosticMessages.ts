@@ -656,6 +656,15 @@ export const DiagnosticMessages = {
     );
   },
 
+  asyncFunctionDisabled(): HsDiagnostic {
+    return createDiagnosticHelper(
+      'AsyncFunctionDisabled: An async function must return a promise even without await. Set transpileOptions.enableAsyncAwait to true or remove async and return a promise explicitly.',
+      HsDiagnosticCode.AwaitExpressionNotSupported,
+      DiagnosticSeverity.Error,
+      createGenericLoc()
+    );
+  },
+
   awaitInUnsupportedPosition(position?: string): HsDiagnostic {
     const conditional = position === 'LogicalExpression' || position === 'ConditionalExpression' || position === 'OptionalCallExpression';
     const detail = conditional

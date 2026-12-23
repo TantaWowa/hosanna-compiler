@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ProgramBuilder } from '../../ProgramBuilder.js';
 import { HsTestFile } from '../../HsFile.js';
+import type { HsConfig } from '../../HsConfig.js';
 import {
   getBridgeFiles,
   transpileAndExpectBrsErrors,
@@ -19,9 +20,11 @@ function reuseClosures(target?: unknown): unknown {
 }
 `;
 
-async function transpileMainResult(snippet: string): Promise<{ brs: string; diagnostics: Array<{ severity: number; code: unknown; message: string }> }> {
+const ASYNC_ON = { transpileOptions: { enableAsyncAwait: true } };
+
+async function transpileMainResult(snippet: string, config: Partial<HsConfig> = {}): Promise<{ brs: string; diagnostics: Array<{ severity: number; code: unknown; message: string }> }> {
   const builder = new ProgramBuilder();
-  await builder.runTestFiles([...getBridgeFiles(), new HsTestFile('source/main.ts', snippet)], false);
+  await builder.runTestFiles([...getBridgeFiles(), new HsTestFile('source/main.ts', snippet)], false, config);
   const diagnostics = builder.program.getDiagnostics().map((d) => ({
     severity: d.severity,
     code: d.code,
@@ -500,9 +503,9 @@ class PropertyReleaseOnly {
       /ReuseClosuresRequiresRelease.*MissingReleaseClass/,
       /ReuseClosuresRequiresRelease.*AsyncReleaseOnly\.render/,
       /ReuseClosuresRequiresRelease.*PropertyReleaseOnly\.render/,
-    ]);
+    ], false, ASYNC_ON);
 
-    const { brs, diagnostics } = await transpileMainResult(snippet);
+    const { brs, diagnostics } = await transpileMainResult(snippet, ASYNC_ON);
     const errors = diagnostics.filter((d) => d.severity === 1);
     expect(errors).toHaveLength(0);
     expect(brs).not.toContain('hs_closure_slot_get');
@@ -538,7 +541,7 @@ class BadModifiers {
       /ReuseClosuresInvalidMethod.*BadModifiers\.handlerProp/,
       /ReuseClosuresInvalidMethod.*BadModifiers\.makeStatic/,
       /ReuseClosuresInvalidMethod.*BadModifiers\.loadAsync/,
-    ]);
+    ], false, ASYNC_ON);
   });
 
   it('sanity: non-annotated getViews() is not special-cased; annotated methods emit slot, arena, and elided bind helpers', async () => {

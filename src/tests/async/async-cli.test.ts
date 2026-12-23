@@ -37,6 +37,19 @@ function expectError(output: string, source: string, token: string, code: string
 }
 
 describe('hsc async diagnostics', () => {
+  it.each([undefined, false])('rejects async functions without await with enableAsyncAwait=%s', enabled => {
+    const source = `export async function getLabel() { return 'ok'; }
+export class Labels { public async read() { return 'method'; } }
+export const arrow = async () => 'arrow';
+export const expression = async function () { return 'expression'; };`;
+    const { status, output } = compile(source, enabled);
+    expect(status, output).toBe(1);
+    for (const token of ['async function getLabel', 'async read', 'async ()', 'async function ()']) {
+      expectError(output, source, token, 'HS-1032', 'transpileOptions.enableAsyncAwait');
+    }
+    expect(output).toContain('Errors: 4');
+  });
+
   it.each([undefined, false])('keeps every await opt-in with enableAsyncAwait=%s', enabled => {
     const source = `export async function load() { return await 1; }
 export function register() { return async () => await 2; }
@@ -47,6 +60,7 @@ function use(value: number) {}`;
     expectError(output, source, 'await 1', 'HS-1032', 'transpileOptions.enableAsyncAwait');
     expectError(output, source, 'await 2', 'HS-1032', '.then(');
     expectError(output, source, 'await (const', 'HS-1032', '.then(');
+    expect(output).toContain('Errors: 3');
     expect(output).not.toContain('HS-1154');
   });
 
@@ -160,8 +174,9 @@ function read() { return Promise.resolve(1); }`;
     expect(output).toContain('Build succeeded');
   });
 
-  it('compiles a .then workaround with the default settings', () => {
-    const result = compile('export function load(source: Promise<number>) { return source.then(value => value + 1); }');
+  it.each([undefined, false])('compiles synchronous code and .then with enableAsyncAwait=%s', enabled => {
+    const result = compile(`export class Labels { async() { return 'ok'; } }
+export function load(source: Promise<number>) { return source.then(value => value + 1); }`, enabled);
     expect(result.status, result.output).toBe(0);
   });
 

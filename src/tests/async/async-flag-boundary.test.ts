@@ -22,6 +22,16 @@ async function transpile(files: HsTestFile[], config: Partial<HsConfig> = {}) {
 }
 
 describe('async/await: feature-flag boundary', () => {
+  it('reports async and await once each when only the nested callback awaits', async () => {
+    const { errors } = await transpile([new HsTestFile('source/main.ts', `export async function makeTask() {
+  return async () => await 1;
+}`)]);
+    expect(errors.map(error => [error.code, error.range.start.line, error.range.start.character])).toEqual([
+      ['HS-1032', 1, 7],
+      ['HS-1032', 2, 21],
+    ]);
+  });
+
   it('strips the async runtime section without changing the legacy pointer resolver', () => {
     const core = readFileSync(path.resolve(__dirname, '../../hs_bridge_core.brs'), 'utf8');
     const stripped = stripAsyncRuntimeFromBridgeCore(core);
