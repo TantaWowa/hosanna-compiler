@@ -1,0 +1,60 @@
+name: Runtime benchmarks
+description: Compare the generated BrightScript with the base compiler.
+inputs:
+  mode:
+    description: Canary or in-depth comparison
+    required: true
+  group:
+    description: Workload group to compare
+    default: core
+runs:
+  using: composite
+  steps:
+    - name: Select benchmark base
+      shell: bash
+      id: base
+      env:
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+      run: |
+        sha="${PR_BASE:-$(git rev-list --first-parent -2 HEAD | tail -1)}"
+        echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+    - name: Cache compiled benchmark base
+      id: compiler
+      uses: actions/cache@v4
+      with:
+        path: |
+          .benchmark-base/dist
+          .benchmark-base/package.json
+        key: hsc-benchmark-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.base.outputs.sha }}
+
+    - name: Compile benchmark base on cache miss
+      shell: bash
+      if: steps.compiler.outputs.cache-hit != 'true'
+      env:
+        BASE_SHA: ${{ steps.base.outputs.sha }}
+      run: |
+        mkdir -p .benchmark-base
+        git archive "$BASE_SHA" | tar -x -C .benchmark-base
+        ln -s "$GITHUB_WORKSPACE/node_modules" .benchmark-base/node_modules
+        npm --prefix .benchmark-base run build
+        cp .benchmark-base/src/hs_bridge_core.brs .benchmark-base/dist/
+
+    - name: Run runtime performance benchmarks
+      shell: bash
+      env:
+        BASE_SHA: ${{ steps.base.outputs.sha }}
+        MODE: ${{ inputs.mode }}
+        GROUP: ${{ inputs.group }}
+        TZ: UTC
+      run: |
+        node scripts/benchmark-ci.mjs .benchmark-base "$BASE_SHA" --mode "$MODE" --group "$GROUP" \
+          --markdown-out "$RUNNER_TEMP/perf-bench-report.md"
+
+    - name: Report runtime comparison
+      shell: bash
+      if: always()
+      run: |
+        if [[ -f "$RUNNER_TEMP/perf-bench-report.md" ]]; then
+          cat "$RUNNER_TEMP/perf-bench-report.md" >> "$GITHUB_STEP_SUMMARY"
+        fi

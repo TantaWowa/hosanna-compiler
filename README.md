@@ -102,6 +102,11 @@ all three batches of `npm test` in parallel regardless of label, including
 `ci:full` and `ci:fast`. Merging requires both `build` and `Full regression`
 from GitHub Actions. Every batch must pass.
 
+Adding labels does not restart or replace either required check. On a ready
+PR to `main`, adding `bench:in-depth` requests a separate runtime comparison.
+Scheduled and manual benchmarks also use the Runtime benchmarks workflow
+(`benchmarks.yml`).
+
 The tests load `brs-engine` version `1.8.9`. Keep the exact pin until the
 `ParseJson` regression described in [brs-engine.md](brs-engine.md) is resolved
 and verified. See [debugging the transpiler](docs/developing/developer-tips.md)
