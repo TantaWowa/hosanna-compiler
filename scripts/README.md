@@ -14,3 +14,25 @@ macOS or Linux development machines.
 
 Use `npm run test:sanity` for the routine compiler check. `npm test` runs the full
 sharded suite and takes substantially longer.
+
+## Standalone CLI regression cases
+
+Build the TypeScript candidate in its own checkout, then run
+`node scripts/standalone-cli/verify.mjs ../candidate` from this checkout.
+The argument selects the checkout containing `dist/cli.js` and its installed
+dependencies. Each of the eight fixtures starts a fresh CLI with an empty
+output directory and no project cache.
+
+The five rejections must each return exit 1, record one error and write no
+output files. The checks preserve the exact messages and ranges, including
+one-based TypeScript columns and zero-based Hosanna columns. They also check
+both copies of the diagnostic header currently printed by the CLI.
+
+The three successful builds must return exit 0 without diagnostics. The
+checks compare every generated BrightScript and map file by SHA-256, verify
+embedded source and token positions, and run the generated code in
+`brs-engine`. The cache filename is checked separately because its contents
+include build timestamps and local paths.
+
+These expectations describe the TypeScript candidate. Running the command
+against the original compiler at `7a7fae4` should report all eight differences.
