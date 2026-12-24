@@ -8,7 +8,7 @@ import { HsFile } from '../HsFile.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
 import { TranspileState } from '../babel/TranspileState.js';
 import { DiagnosticSeverity } from 'vscode-languageserver-protocol';
-import { getCachedType, getCachedTypeOfSymbolAtLocation, getCachedTypeSymbol, isNullableType, isStrictBooleanType } from '../TypeUtils.js';
+import { clearTypeCaches, getCachedType, getCachedTypeOfSymbolAtLocation, getCachedTypeSymbol, isNullableType, isStrictBooleanType } from '../TypeUtils.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
 import path from 'path';
 import { readFileSync } from 'fs';
@@ -334,7 +334,7 @@ export class TSProgram {
     }
   }
   createProgramForVirtualBuild() {
-
+    clearTypeCaches();
     const tsConfig = getVirtualTsConfig() as any;
     // Align rootDir and allow overrides similar to real builds
     tsConfig.compilerOptions.rootDir = this.config.rootDir;
@@ -345,10 +345,10 @@ export class TSProgram {
       };
     }
     const parsedConfig = ts.parseJsonConfigFileContent(tsConfig, ts.sys, this.config.cwd);
-    getCompilerHost().setCompilerOptions(parsedConfig.options);
+    const rootNames = getVirtualFileNames();
 
     this.includedFiles = {};
-    getVirtualFileNames().forEach((fileName) => {
+    rootNames.forEach((fileName) => {
       this.includedFiles[fileName] = true;
     });
 
@@ -359,11 +359,7 @@ export class TSProgram {
     console.warn('using virtualized files for ts program');
     try {
 
-      this.tsProgram = ts.createProgram({
-        rootNames: getVirtualFileNames(),
-        options: parsedConfig.options,
-        host: getCompilerHost()
-      });
+      this.tsProgram = getCompilerHost().createProgram(rootNames, parsedConfig.options);
     } catch (e: any) {
       console.error(`Error creating program ${e}`);
       throw new Error('Failed to create the TypeScript Program. Please fix the errors and try again.');
