@@ -106,7 +106,8 @@ async function main() {
   if (!fs.existsSync(options.project)) {
     console.error(`Error: Project file '${options.project}' not found.`);
     yargs.showHelp();
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
   if (options.clearCache) {
@@ -120,7 +121,8 @@ async function main() {
       // fall through to the build below - clearCache clears, then builds
     } catch (err: any) {
       console.error(`Error clearing cache: ${err?.message || err}`);
-      process.exit(1);
+      process.exitCode = 1;
+      return;
     }
   }
 
@@ -131,7 +133,7 @@ async function main() {
     console.info('Build succeeded');
   } catch (err) {
     console.error(formatCliError(err));
-    process.exit(1);
+    process.exitCode = 1;
   }
 }
 
