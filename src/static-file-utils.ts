@@ -18,16 +18,18 @@ interface StaticCopyOperation {
   dest: string;
 }
 
+type BeforeWrite = (dest: string) => void;
 type CopyLogger = (src: string, dest: string) => void;
 
-export function copyConfiguredStaticFiles(config: FinalizedHsConfig, logger?: CopyLogger): void {
+export function copyConfiguredStaticFiles(config: FinalizedHsConfig, logger?: CopyLogger, beforeWrite?: BeforeWrite): void {
   for (const rule of getStaticFileRules(config.staticFiles)) {
     if (rule.useExactCopy) {
-      copyExactStaticRule(config, rule, logger);
+      copyExactStaticRule(config, rule, logger, beforeWrite);
       continue;
     }
     for (const operation of getStaticCopyOperations(config, rule)) {
       logger?.(operation.src, operation.dest);
+      beforeWrite?.(operation.dest);
       fsExtra.copySync(operation.src, operation.dest);
     }
   }
@@ -85,7 +87,7 @@ function getStaticFileRules(staticFiles: StaticFileEntry[] | undefined): StaticF
   return rules;
 }
 
-function copyExactStaticRule(config: FinalizedHsConfig, rule: StaticFileRule, logger?: CopyLogger): void {
+function copyExactStaticRule(config: FinalizedHsConfig, rule: StaticFileRule, logger?: CopyLogger, beforeWrite?: BeforeWrite): void {
   const src = path.resolve(config.rootDir, rule.sources[0]);
   if (isStaticPathExcluded(config, src, rule.excludes)) {
     return;
@@ -93,7 +95,11 @@ function copyExactStaticRule(config: FinalizedHsConfig, rule: StaticFileRule, lo
   const dest = path.resolve(config.outDir, rule.dest || rule.sources[0]);
   logger?.(src, dest);
   fsExtra.copySync(src, dest, {
-    filter: (srcPath) => !isStaticPathExcluded(config, srcPath, rule.excludes),
+    filter: (srcPath, destPath) => {
+      if (isStaticPathExcluded(config, srcPath, rule.excludes)) return false;
+      beforeWrite?.(destPath);
+      return true;
+    },
   });
 }
 

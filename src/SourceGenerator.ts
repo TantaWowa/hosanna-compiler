@@ -169,7 +169,7 @@ export class SourceGenerator {
     this.currentBundleFile = undefined;
   }
 
-  async writeFiles() {
+  async writeFiles(beforeWrite?: (file: string) => void) {
     console.info('--------------------');
     console.info('Writing files to disk');
     console.info('--------------------');
@@ -191,6 +191,8 @@ export class SourceGenerator {
         console.info(`Not writing parse-only file: ${filePath}`);
         continue;
       }
+      beforeWrite?.(file.outPath);
+      if (this.config.sourceMap && file.isTextFile) beforeWrite?.(file.sourceMapPath);
       await file.writeTranspiledCode(
         this.config.outDir,
         this.config.sourceMap,
@@ -200,17 +202,18 @@ export class SourceGenerator {
       );
 
       if (this.config.isWritingSourceFiles && this.shouldWriteOriginalSource(file)) {
-        await file.writeSource(this.config.sourceOutputFolder);
+        await file.writeSource(this.config.sourceOutputFolder, beforeWrite);
       }
     }
-    await this.writeNonTranspiledFiles();
+    await this.writeNonTranspiledFiles(beforeWrite);
   }
 
-  async writeNonTranspiledFiles() {
+  async writeNonTranspiledFiles(beforeWrite?: (file: string) => void) {
     console.info('Writing non-transpiled files to disk');
     for (const filePath of Object.keys(this.nonTranspiledFilesByPath)) {
       const file = this.nonTranspiledFilesByPath[filePath];
       file.transpiledCode = file.fileContents;
+      beforeWrite?.(file.outPath);
       await file.writeTranspiledCode(
         this.config.outDir,
         null,
@@ -220,7 +223,7 @@ export class SourceGenerator {
       );
 
       if (this.config.isWritingSourceFiles && this.shouldWriteOriginalSource(file)) {
-        await file.writeSource(this.config.sourceOutputFolder);
+        await file.writeSource(this.config.sourceOutputFolder, beforeWrite);
       }
     }
   }

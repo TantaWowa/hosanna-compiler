@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -42,6 +42,227 @@ it('sanity: compares emitted bundles outside outDir, maps, runtime files, XML an
   expect(verified.output).toContain('Verified 6 outputs and 0 diagnostics');
   expect(read('output/source/source-0.brs')).toContain('return 200');
   expect(JSON.parse(read('output/source/source-0.brs.map')).sourcesContent).toContain(read('main.ts'));
+}, 30000);
+
+it('sanity: removes stale package files after a failed edit and recovers with clean output', () => {
+  project();
+  const config = JSON.parse(read('hsconfig.json'));
+  config.files.push('test.xml');
+  config.staticFiles = [{ src: 'art', dest: '../assets' }, { src: ['art/*.txt'], dest: '../copies' }];
+  write('hsconfig.json', JSON.stringify(config));
+  mkdirSync(path.join(cwd, 'art'));
+  write('art/label.txt', 'asset');
+  const snapshot = () => {
+    const root = path.join(cwd, 'output');
+    const files = readdirSync(root, { recursive: true, withFileTypes: true });
+    return Object.fromEntries(files.filter(file => file.isFile() && file.name !== '.hosanna-build-cache')
+      .map(file => [path.relative(root, path.join(file.parentPath, file.name)), readFileSync(path.join(file.parentPath, file.name), 'utf8')]));
+  };
+  const seed = read('main.ts');
+  const invalid = seed.replace('100', '"bad"');
+  write('main.ts', invalid);
+  const cleanFailure = run();
+  expect(cleanFailure.status).toBe(1);
+  const diagnostics = (output: string) => output.split('\n').filter(line => / - (error|warning) (TS|HS-)\d+/.test(line));
+  expect(diagnostics(cleanFailure.output).join('\n')).toContain('TS2322');
+  expect(snapshot()).toEqual({});
+  write('main.ts', seed);
+  expect(run().status).toBe(0);
+  const good = snapshot();
+  expect(good['source/source-0.brs']).toContain('return 100');
+  expect(good['source/source-0.brs.map']).toBeTruthy();
+  expect(good['components/test.xml']).toContain('<component');
+  expect(good['assets/label.txt']).toBe('asset');
+  expect(good['copies/label.txt']).toBe('asset');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    write('main.ts', invalid);
+    const failed = run();
+    expect(failed.status).toBe(1);
+    expect(diagnostics(failed.output)).toEqual(diagnostics(cleanFailure.output));
+    expect(snapshot()).toEqual({});
+    expect(existsSync(path.join(cwd, 'output/components/.hosanna-build-cache'))).toBe(false);
+    write('main.ts', seed);
+    const recovered = run();
+    expect(recovered.status, recovered.output).toBe(0);
+    expect(recovered.output).toContain('Reused 0 of 2 BrightScript modules');
+    expect(snapshot()).toEqual(good);
+  }
+  write('main.ts', seed.replace('100', '101'));
+  expect(run().status).toBe(0);
+  const edited = snapshot();
+  expect(edited['source/source-0.brs']).toContain('return 101');
+  rmSync(path.join(cwd, 'output'), { recursive: true });
+  expect(run('dist/cli.js', '--forceRebuild').status).toBe(0);
+  expect(snapshot()).toEqual(edited);
+}, 30000);
+
+it('sanity: protects pre-existing, modified and newly tracked files inside and beside outDir', () => {
+  project();
+  execFileSync('git', ['init', '-q'], { cwd });
+  const config = JSON.parse(read('hsconfig.json'));
+  config.staticFiles = [{ src: 'test.xml', dest: '../assets/copy.xml' }];
+  write('hsconfig.json', JSON.stringify(config));
+  mkdirSync(path.join(cwd, 'output/components'), { recursive: true });
+  mkdirSync(path.join(cwd, 'output/assets'));
+  write('output/components/owned.xml', 'keep me');
+  write('output/assets/copy.xml', read('test.xml'));
+  expect(run().status).toBe(0);
+  write('output/components/hs_bridge_core.brs', 'locally edited');
+  write('output/source/source-0.brs.map', 'changed map');
+  const bundle = read('output/source/source-0.brs');
+  execFileSync('git', ['add', 'output/source/source-0.brs'], { cwd });
+  write('main.ts', 'export function count(): number { return "bad"; }');
+  const failed = run();
+  expect(failed.status).toBe(1);
+  expect(failed.output).toContain('TS2322');
+  expect(read('output/components/owned.xml')).toBe('keep me');
+  expect(read('output/components/hs_bridge_core.brs')).toBe('locally edited');
+  expect(read('output/assets/copy.xml')).toBe(read('test.xml'));
+  expect(read('output/source/source-0.brs')).toBe(bundle);
+  expect(read('output/source/source-0.brs.map')).toBe('changed map');
+  expect(existsSync(path.join(cwd, 'output/components/hs_bridge_data.brs'))).toBe(false);
+}, 30000);
+
+it('sanity: rejects tampered output paths and preserves links without following them', () => {
+  project();
+  expect(run().status).toBe(0);
+  const cachePath = 'output/components/.hosanna-build-cache';
+  const cache = JSON.parse(read(cachePath));
+  const bundle = 'source/source-0.brs';
+  const value = read('output/' + bundle);
+  const digest = cache.outputs.files[bundle];
+  expect(digest).toBeTruthy();
+  write('user.brs', value);
+  write('output/components/user.brs', value);
+  cache.outputs.files['../user.brs'] = digest;
+  cache.outputs.files[path.join(cwd, 'user.brs')] = digest;
+  cache.outputs.files['components/user.brs'] = digest;
+  cache.outputs.files['components/' + 'a'.repeat(300)] = digest;
+  cache.outputs.files['invalid\0path'] = digest;
+  cache.outputs.files['components/missing'] = null;
+  write(cachePath, JSON.stringify(cache));
+  renameSync(path.join(cwd, 'output/source'), path.join(cwd, 'source'));
+  symlinkSync(path.join(cwd, 'source'), path.join(cwd, 'output/source'), 'dir');
+  const bridge = 'output/components/hs_bridge_core.brs';
+  write('original.brs', read(bridge));
+  rmSync(path.join(cwd, bridge));
+  symlinkSync(path.join(cwd, 'original.brs'), path.join(cwd, bridge));
+  write('main.ts', 'export function count(): number { return "bad"; }');
+  const failed = run('dist/cli.js', '--forceRebuild');
+  expect(failed.status).toBe(1);
+  expect(failed.output).toContain('TS2322');
+  expect(read('user.brs')).toBe(value);
+  expect(read('output/components/user.brs')).toBe(value);
+  expect(read('output/' + bundle)).toBe(value);
+  expect(lstatSync(path.join(cwd, bridge)).isSymbolicLink()).toBe(true);
+  expect(read(bridge)).toBe(read('original.brs'));
+  expect(existsSync(path.join(cwd, 'output/components/hs_bridge_data.brs'))).toBe(false);
+}, 30000);
+
+it('sanity: never removes a cache through a symlinked output directory', () => {
+  project();
+  expect(run().status).toBe(0);
+  const cache = read('output/components/.hosanna-build-cache');
+  renameSync(path.join(cwd, 'output/components'), path.join(cwd, 'original'));
+  symlinkSync(path.join(cwd, 'original'), path.join(cwd, 'output/components'), 'dir');
+  write('main.ts', 'export function count(): number { return "bad"; }');
+  const failed = run('dist/cli.js', '--clearCache');
+  expect(failed.status).toBe(1);
+  expect(failed.output).toContain('TS2322');
+  expect(read('original/.hosanna-build-cache')).toBe(cache);
+}, 30000);
+
+it('sanity: rolls back partial output on a failed copy without overwriting pre-existing data', () => {
+  project();
+  const config = JSON.parse(read('hsconfig.json'));
+  config.isWritingSourceFiles = true;
+  config.sourceOutputFolder = 'preserved';
+  config.staticFiles = [{ src: 'test.xml', dest: '../copy.xml' }, { src: 'absent.txt', dest: '../missing.txt' }];
+  write('hsconfig.json', JSON.stringify(config));
+  mkdirSync(path.join(cwd, 'output'));
+  write('output/copy.xml', 'user content');
+  mkdirSync(path.join(cwd, 'preserved'));
+  write('preserved/other.ts', 'user source');
+  const failed = run();
+  expect(failed.status).toBe(1);
+  expect(failed.output).toContain('absent.txt');
+  expect(read('output/copy.xml')).toBe('user content');
+  expect(read('preserved/other.ts')).toBe('user source');
+  expect(existsSync(path.join(cwd, 'preserved/main.ts'))).toBe(false);
+  expect(existsSync(path.join(cwd, 'output/source/source-0.brs'))).toBe(false);
+  expect(existsSync(path.join(cwd, 'output/components/hs_bridge_data.brs'))).toBe(false);
+}, 30000);
+
+it('sanity: keeps ownership across compiler upgrades without reusing stale analysis', () => {
+  project();
+  const config = JSON.parse(read('hsconfig.json'));
+  config.isWritingSourceFiles = true;
+  config.sourceOutputFolder = 'preserved';
+  config.files.push('test.xml');
+  write('hsconfig.json', JSON.stringify(config));
+  mkdirSync(path.join(cwd, 'preserved'));
+  write('preserved/other.ts', read('other.ts'));
+  expect(run().status).toBe(0);
+  const cachePath = 'output/components/.hosanna-build-cache';
+  const cache = JSON.parse(read(cachePath));
+  write(cachePath, JSON.stringify({ ...cache, version: '1.0.0', buildDate: '2020-01-01' }));
+  const upgraded = run();
+  expect(upgraded.status, upgraded.output).toBe(0);
+  expect(upgraded.output).not.toContain('Build cache hit');
+  expect(upgraded.output).toContain('Reused 0 of 2 BrightScript modules');
+  expect(read('preserved/main.ts')).toBe(read('main.ts'));
+  expect(read('preserved/test.xml')).toBe(read('test.xml'));
+  write('main.ts', 'export function count(): number { return "bad"; }');
+  const failed = run();
+  expect(failed.status).toBe(1);
+  expect(failed.output).toContain('TS2322');
+  expect(read('preserved/other.ts')).toBe(read('other.ts'));
+  expect(existsSync(path.join(cwd, 'preserved/main.ts'))).toBe(false);
+  expect(existsSync(path.join(cwd, 'preserved/test.xml'))).toBe(false);
+  expect(existsSync(path.join(cwd, 'output/source/source-0.brs'))).toBe(false);
+  expect(existsSync(path.join(cwd, 'output/components/hs_bridge_core.brs'))).toBe(false);
+}, 30000);
+
+it('sanity: does not infer ownership from a legacy cache without a manifest', () => {
+  project();
+  expect(run().status).toBe(0);
+  const cachePath = 'output/components/.hosanna-build-cache';
+  const cache = JSON.parse(read(cachePath));
+  delete cache.outputs;
+  write(cachePath, JSON.stringify({ ...cache, version: '1.0.0' }));
+  const bundle = read('output/source/source-0.brs');
+  write('output/components/user.xml', 'keep');
+  const config = JSON.parse(read('hsconfig.json'));
+  config.staticFiles = [{ src: 'test.xml', dest: '../new.xml' }];
+  write('hsconfig.json', JSON.stringify(config));
+  expect(run().status).toBe(0);
+  expect(read('output/new.xml')).toBe(read('test.xml'));
+  write('main.ts', 'export function count(): number { return "bad"; }');
+  const failed = run();
+  expect(failed.status).toBe(1);
+  expect(failed.output).toContain('TS2322');
+  expect(read('output/components/user.xml')).toBe('keep');
+  expect(read('output/source/source-0.brs')).toBe(bundle);
+  expect(existsSync(path.join(cwd, 'output/new.xml'))).toBe(false);
+  expect(existsSync(path.join(cwd, cachePath))).toBe(false);
+}, 30000);
+
+it('sanity: rejects a valid ownership record copied from a sibling target', () => {
+  project();
+  expect(run().status).toBe(0);
+  const bundle = read('output/source/source-0.brs');
+  const bridge = read('output/components/hs_bridge_core.brs');
+  const config = JSON.parse(read('hsconfig.json'));
+  config.outDir = 'output/second';
+  write('hsconfig.json', JSON.stringify(config));
+  mkdirSync(path.join(cwd, config.outDir));
+  write('output/second/.hosanna-build-cache', read('output/components/.hosanna-build-cache'));
+  write('main.ts', 'export function count(): number { return "bad"; }');
+  const failed = run();
+  expect(failed.status).toBe(1);
+  expect(failed.output).toContain('TS2322');
+  expect(read('output/components/hs_bridge_core.brs')).toBe(bridge);
+  expect(read('output/source/source-0.brs')).toBe(bundle);
 }, 30000);
 
 it('sanity: reuses an unchanged module across CLI processes when an explicitly typed body changes', () => {
