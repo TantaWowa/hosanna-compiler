@@ -1,60 +1,27 @@
 name: CI
 
 on:
-  schedule:
-    - cron: '23 3 * * *'
   pull_request:
     branches: [main]
-    types:
-      - opened
-      - synchronize
-      - reopened
-      - edited
-      - ready_for_review
-      - converted_to_draft
-      - labeled
-  workflow_dispatch:
-    inputs:
-      benchmark_mode:
-        description: 'Runtime benchmark mode'
-        required: false
-        default: 'canary'
-        type: choice
-        options:
-          - canary
-          - in-depth
-      benchmark_group:
-        description: 'Runtime benchmark workload group'
-        required: false
-        default: 'core'
-        type: choice
-        options:
-          - core
-          - all
-          - opt-in
+    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'labeled' && 'benchmark' || 'build' }}
+  group: ci-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: ${{ github.event.pull_request.draft && 'Draft build' || (github.event_name != 'pull_request' || github.event.action == 'labeled') && 'Benchmarks' || 'build' }}
+    name: ${{ github.event.pull_request.draft && 'Draft build' || 'build' }}
     runs-on: [self-hosted, mac-studio, hosanna-member-ci]
-    if: >-
-      github.event_name != 'pull_request' ||
-      (!github.event.pull_request.draft &&
-        (github.event.action != 'labeled' || github.event.label.name == 'bench:in-depth'))
-
+    if: ${{ !github.event.pull_request.draft }}
     steps:
       - name: Use job-scoped temporary storage
         shell: bash
         working-directory: ${{ runner.temp }}
         run: |
-          # GitHub clears this runner-owned directory before and after each job.
           : "${RUNNER_TEMP:?RUNNER_TEMP must be set}"
           for key in TMPDIR TMP TEMP BRS_TEST_TMP_FOLDER; do
             printf '%s=%s\n' "$key" "$RUNNER_TEMP"
@@ -74,54 +41,11 @@ jobs:
         run: npm ci --no-audit --no-fund --prefer-offline
 
       - name: Run linter
-        if: github.event_name == 'pull_request' && github.event.action != 'labeled'
         run: npm run lint
 
       - name: Type check
-        if: github.event_name == 'pull_request' && github.event.action != 'labeled'
         run: npm run type-check
 
-      - name: Select benchmark base
-        id: base
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          sha="${PR_BASE:-$(git rev-list --first-parent -2 HEAD | tail -1)}"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-
-      - name: Cache compiled benchmark base
-        id: compiler
-        uses: actions/cache@v4
+      - uses: ./.github/actions/runtime-benchmarks
         with:
-          path: |
-            .benchmark-base/dist
-            .benchmark-base/package.json
-          key: hsc-benchmark-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.base.outputs.sha }}
-
-      - name: Compile benchmark base on cache miss
-        if: steps.compiler.outputs.cache-hit != 'true'
-        env:
-          BASE_SHA: ${{ steps.base.outputs.sha }}
-        run: |
-          mkdir -p .benchmark-base
-          git archive "$BASE_SHA" | tar -x -C .benchmark-base
-          ln -s "$GITHUB_WORKSPACE/node_modules" .benchmark-base/node_modules
-          npm --prefix .benchmark-base run build
-          cp .benchmark-base/src/hs_bridge_core.brs .benchmark-base/dist/
-
-      - name: Run runtime performance benchmarks
-        env:
-          BASE_SHA: ${{ steps.base.outputs.sha }}
-          MODE: ${{ (github.event_name == 'schedule' || contains(github.event.pull_request.labels.*.name, 'bench:in-depth')) && 'in-depth' || inputs.benchmark_mode || 'canary' }}
-          GROUP: ${{ github.event_name == 'schedule' && 'all' || inputs.benchmark_group || 'core' }}
-          TZ: UTC
-        run: |
-          node scripts/benchmark-ci.mjs .benchmark-base "$BASE_SHA" --mode "$MODE" --group "$GROUP" \
-            --markdown-out "$RUNNER_TEMP/perf-bench-report.md"
-
-      - name: Report runtime comparison
-        if: always()
-        run: |
-          if [[ -f "$RUNNER_TEMP/perf-bench-report.md" ]]; then
-            cat "$RUNNER_TEMP/perf-bench-report.md" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          mode: ${{ contains(github.event.pull_request.labels.*.name, 'bench:in-depth') && 'in-depth' || 'canary' }}

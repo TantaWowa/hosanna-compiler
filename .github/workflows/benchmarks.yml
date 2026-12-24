@@ -1,0 +1,69 @@
+name: Runtime benchmarks
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  pull_request:
+    branches: [main]
+    types: [labeled, converted_to_draft]
+  workflow_dispatch:
+    inputs:
+      benchmark_mode:
+        description: 'Runtime benchmark mode'
+        required: false
+        default: 'canary'
+        type: choice
+        options:
+          - canary
+          - in-depth
+      benchmark_group:
+        description: 'Runtime benchmark workload group'
+        required: false
+        default: 'core'
+        type: choice
+        options:
+          - core
+          - all
+          - opt-in
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmarks-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.label.name || 'bench:in-depth' }}
+  cancel-in-progress: true
+
+jobs:
+  benchmarks:
+    name: Benchmarks
+    runs-on: [self-hosted, mac-studio, hosanna-member-ci]
+    if: >-
+      github.event_name != 'pull_request' ||
+      (!github.event.pull_request.draft && github.event.label.name == 'bench:in-depth')
+    steps:
+      - name: Use job-scoped temporary storage
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          : "${RUNNER_TEMP:?RUNNER_TEMP must be set}"
+          for key in TMPDIR TMP TEMP BRS_TEST_TMP_FOLDER; do
+            printf '%s=%s\n' "$key" "$RUNNER_TEMP"
+          done >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - uses: ./.github/actions/runtime-benchmarks
+        with:
+          mode: ${{ inputs.benchmark_mode || 'in-depth' }}
+          group: ${{ github.event_name == 'schedule' && 'all' || inputs.benchmark_group || 'core' }}
