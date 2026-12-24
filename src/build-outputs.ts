@@ -2,12 +2,29 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import fastGlob from 'fast-glob';
+import ts from 'typescript';
+import type { FinalizedHsConfig } from './HsConfig.js';
 import { getTestTmpFolder } from './utils.js';
 
 type Fingerprints = Record<string, string>;
 export interface OutputManifest {
   files: Fingerprints;
   sources: Fingerprints;
+}
+
+function excludedOutput({ outDir, rootDir }: FinalizedHsConfig) {
+  return outDir === rootDir || rootDir.startsWith(outDir + path.sep) ? [] : [outDir];
+}
+
+export function sourceGlobIgnores(config: FinalizedHsConfig) {
+  return ['**/node_modules/**', ...excludedOutput(config).map(dir => fastGlob.convertPathToPattern(dir) + '/**')];
+}
+
+export function sourceReadDirectory(config: FinalizedHsConfig): typeof ts.sys.readDirectory {
+  const dirs = excludedOutput(config);
+  return (root, extensions, excludes, includes, depth) =>
+    ts.sys.readDirectory(root, extensions, [...(excludes ?? []), ...dirs], includes, depth);
 }
 
 function trackedFiles(root: string): Set<string> | undefined {

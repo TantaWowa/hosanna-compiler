@@ -2,6 +2,7 @@ import { existsSync, statSync } from 'fs';
 import * as path from 'path';
 import fastGlob from 'fast-glob';
 import minimatch from 'minimatch';
+import { sourceGlobIgnores } from './build-outputs.js';
 import * as fsExtra from 'fs-extra';
 import type { FinalizedHsConfig, StaticFileEntry } from './HsConfig.js';
 
@@ -134,7 +135,7 @@ function getGlobbedSourceFiles(config: FinalizedHsConfig, sources: string[]): st
     cwd: config.rootDir,
     absolute: true,
     onlyFiles: true,
-    ignore: ['**/node_modules/**'],
+    ignore: sourceGlobIgnores(config),
   }));
 }
 
@@ -155,7 +156,7 @@ function getLiteralSourceFiles(config: FinalizedHsConfig, sources: string[]): st
         cwd: srcPath,
         absolute: true,
         onlyFiles: true,
-        ignore: ['**/node_modules/**'],
+        ignore: sourceGlobIgnores(config),
       }));
     }
   }

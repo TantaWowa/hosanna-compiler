@@ -6,7 +6,7 @@ import fastGlob from 'fast-glob';
 import ts from 'typescript';
 import * as fsExtra from 'fs-extra';
 import { getStaticSourceFilePaths } from './static-file-utils.js';
-import { BuildOutputs, isLinkedOutput, OutputManifest } from './build-outputs.js';
+import { BuildOutputs, isLinkedOutput, OutputManifest, sourceGlobIgnores, sourceReadDirectory } from './build-outputs.js';
 import { VERSION, BUILD_DATE } from './build-flags.js';
 
 interface BuildCache {
@@ -162,7 +162,7 @@ function getTsConfigInputs(config: FinalizedHsConfig) {
   const { fileNames } = ts.parseJsonConfigFileContent({
     ...tsConfig,
     compilerOptions: { ...tsConfig?.compilerOptions, ...config.tsCompilerOptions },
-  }, { ...ts.sys, readFile }, config.cwd);
+  }, { ...ts.sys, readFile, readDirectory: sourceReadDirectory(config) }, config.cwd);
   return { inputs, fileNames };
 }
 
@@ -206,7 +206,7 @@ function getFilePathsFromConfig(config: FinalizedHsConfig): string[] {
   const globconfig: fastGlob.Options = {
     cwd: config.rootDir,
     absolute: true,
-    ignore: ['**/node_modules/**'],
+    ignore: sourceGlobIgnores(config),
     onlyFiles: true,
   };
 

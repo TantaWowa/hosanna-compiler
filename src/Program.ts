@@ -28,7 +28,7 @@ import { clearEnumMap } from './babel/enumMap.js';
 import { clearTypeCaches } from './TypeUtils.js';
 import { clearVirtualFiles } from './typescript/im-memory-compiler-host.js';
 import { ModuleCache } from './module-cache.js';
-import type { BuildOutputs } from './build-outputs.js';
+import { type BuildOutputs, sourceGlobIgnores } from './build-outputs.js';
 import { ModuleCacheInfo, invalidateBuild, computeBuildHash, getCachedBuildHash, readBuildCache, getTranspilerBuildIdentity, saveBuildHash } from './build-cache.js';
 import { generateNodeLibraryWrappers } from './node-library/NodeLibraryGenerator.js';
 import { validateCoreRuntimeClasses } from './CoreCompletenessCheck.js';
@@ -457,6 +457,7 @@ export class Program implements IProgram {
           continue;
         }
         const fullPath = path.join(directory, entry.name);
+        if (fullPath === this.config.outDir) continue;
         // resolve symlinks with stat (follows links), everything else is free
         const isDirectory = entry.isSymbolicLink() ? statSync(fullPath).isDirectory() : entry.isDirectory();
         if (isDirectory) {
@@ -717,7 +718,7 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
     const globconfig: fastGlob.Options = {
       cwd: this.config.rootDir,
       absolute: true,
-      ignore: ['**/node_modules/**'],
+      ignore: sourceGlobIgnores(this.config),
       onlyFiles: true,
     };
 

@@ -32,6 +32,13 @@ function run(script = 'dist/cli.js', ...args: string[]) {
   return { status: result.status, output: result.stdout + result.stderr };
 }
 
+function snapshot() {
+  const root = path.join(cwd, 'output');
+  const files = readdirSync(root, { recursive: true, withFileTypes: true });
+  return Object.fromEntries(files.filter(file => file.isFile() && file.name !== '.hosanna-build-cache')
+    .map(file => [path.relative(root, path.join(file.parentPath, file.name)), readFileSync(path.join(file.parentPath, file.name), 'utf8')]));
+}
+
 it('sanity: compares emitted bundles outside outDir, maps, runtime files, XML and diagnostics against a clean build', () => {
   project();
   expect(run().status).toBe(0);
@@ -52,12 +59,6 @@ it('sanity: removes stale package files after a failed edit and recovers with cl
   write('hsconfig.json', JSON.stringify(config));
   mkdirSync(path.join(cwd, 'art'));
   write('art/label.txt', 'asset');
-  const snapshot = () => {
-    const root = path.join(cwd, 'output');
-    const files = readdirSync(root, { recursive: true, withFileTypes: true });
-    return Object.fromEntries(files.filter(file => file.isFile() && file.name !== '.hosanna-build-cache')
-      .map(file => [path.relative(root, path.join(file.parentPath, file.name)), readFileSync(path.join(file.parentPath, file.name), 'utf8')]));
-  };
   const seed = read('main.ts');
   const invalid = seed.replace('100', '"bad"');
   write('main.ts', invalid);
@@ -245,6 +246,106 @@ it('sanity: does not infer ownership from a legacy cache without a manifest', ()
   expect(read('output/source/source-0.brs')).toBe(bundle);
   expect(existsSync(path.join(cwd, 'output/new.xml'))).toBe(false);
   expect(existsSync(path.join(cwd, cachePath))).toBe(false);
+}, 30000);
+
+it.each([false, true])('sanity: keeps legacy XML out of recovery with an intervening rebuild %s', rewrite => {
+  project();
+  const config = JSON.parse(read('hsconfig.json'));
+  config.files.push('test.xml');
+  write('hsconfig.json', JSON.stringify(config));
+  const seed = read('main.ts');
+  expect(run().status).toBe(0);
+  const clean = snapshot();
+  expect(clean['components/test.xml']).toContain('<component');
+  const cachePath = 'output/components/.hosanna-build-cache';
+  const cache = JSON.parse(read(cachePath));
+  delete cache.outputs;
+  write(cachePath, JSON.stringify({ ...cache, version: '1.0.0' }));
+  if (rewrite) {
+    write('main.ts', seed.replace('100', '101'));
+    expect(run().status).toBe(0);
+    expect(Object.keys(snapshot()).sort()).toEqual(Object.keys(clean).sort());
+  }
+  const beforeFailure = snapshot();
+  write('main.ts', seed.replace('100', '"bad"'));
+  const failed = run();
+  expect(failed.status).toBe(1);
+  expect(failed.output).toContain('TS2322');
+  expect(snapshot()).toEqual(beforeFailure);
+  write('main.ts', seed);
+  expect(run().status).toBe(0);
+  expect(snapshot()).toEqual(clean);
+}, 30000);
+
+it('sanity: excludes the output subtree from source globs without hiding adjacent inputs', () => {
+  project();
+  const config = JSON.parse(read('hsconfig.json'));
+  config.files = ['**/*.ts', '**/*.xml'];
+  config.staticFiles = ['**/*.txt'];
+  write('hsconfig.json', JSON.stringify(config));
+  const tsconfig = JSON.parse(read('tsconfig.json'));
+  write('tsconfig.json', JSON.stringify({ ...tsconfig, include: ['**/*.ts'] }));
+  const invalid = 'export function stale(): number { return "bad"; }';
+  mkdirSync(path.join(cwd, config.outDir), { recursive: true });
+  write('output/components/stale.ts', invalid);
+  write('output/components/old.xml', '<component name="Old" extends="Group" />');
+  write('output/components/old.txt', 'keep');
+  mkdirSync(path.join(cwd, 'output/components-extra'));
+  write('output/components-extra/peer.ts', 'export function peer(): number { return 7; }');
+  write('output/components-extra/peer.xml', '<component name="Peer" extends="Group" />');
+  write('output/components-extra/peer.txt', 'peer');
+  const built = run();
+  expect(built.status, built.output).toBe(0);
+  expect(read('output/source/source-0.brs')).toContain('module.peer = function');
+  expect(read('output/components/output/components-extra/peer.xml')).toContain('Peer');
+  expect(read('output/components/output/components-extra/peer.txt')).toBe('peer');
+  expect(existsSync(path.join(cwd, 'output/components/output/components'))).toBe(false);
+  write('output/components/stale.ts', invalid + '\n');
+  write('output/components/old.txt', 'edited');
+  const cached = run();
+  expect(cached.status, cached.output).toBe(0);
+  expect(cached.output).toContain('Build cache hit');
+  write('output/components-extra/peer.ts', invalid);
+  const failed = run();
+  expect(failed.status).toBe(1);
+  expect(failed.output).toContain('TS2322');
+  expect(failed.output).toContain('peer.ts');
+  expect(failed.output).not.toContain('stale.ts');
+  expect(read('output/components/stale.ts')).toBe(invalid + '\n');
+  expect(read('output/components/old.txt')).toBe('edited');
+  expect(read('output/components/old.xml')).toContain('Old');
+}, 30000);
+
+it.each([false, true])('sanity: preserves source-copy inputs and diagnostics with explicit files %s', explicit => {
+  project();
+  const config = JSON.parse(read('hsconfig.json'));
+  const file = 'source-copies/copy.ts';
+  config.files = explicit ? ['main.ts', 'other.ts', file] : ['**/*.ts'];
+  config.staticFiles = ['**/*.txt'];
+  config.isWritingSourceFiles = true;
+  config.sourceOutputFolder = 'source-copies';
+  write('hsconfig.json', JSON.stringify(config));
+  const { compilerOptions } = JSON.parse(read('tsconfig.json'));
+  const inputs = explicit ? { files: config.files } : { include: config.files };
+  write('tsconfig.json', JSON.stringify({ compilerOptions, ...inputs }));
+  mkdirSync(path.join(cwd, 'source-copies'));
+  const valid = 'export function copy(): number { return 2; }';
+  write(file, valid);
+  write('source-copies/label.txt', 'copy');
+  write('source-copies/info.xml', '<component name="Info" extends="Group" />');
+  const built = run();
+  expect(built.status, built.output).toBe(0);
+  expect(read('output/source/source-0.brs')).toContain('module.copy = function');
+  expect(JSON.parse(read('output/source/source-0.brs.map')).sources).toContain(file);
+  expect(read('output/components/source-copies/label.txt')).toBe('copy');
+  expect(read('output/components/source-copies/info.xml')).toContain('Info');
+  const invalid = valid.replace('2', '"bad"');
+  write(file, invalid);
+  const failed = run();
+  expect(failed.status).toBe(1);
+  const error = "source-copies/copy.ts lines 1-1, cols 34-40 - error TS2322: Type 'string' is not assignable to type 'number'.";
+  expect(failed.output.split(/\r?\n/).filter(line => line.includes(' - error '))).toEqual([error, error]);
+  expect(read(file)).toBe(invalid);
 }, 30000);
 
 it('sanity: rejects a valid ownership record copied from a sibling target', () => {
