@@ -41,14 +41,10 @@ result with `source-map` for individual modules and multi-source bundles.
 
 ## Running tests
 
-The following command runs one test file. Substitute a test for the affected feature.
-
-```sh
-TZ=UTC npx vitest --run src/tests/path/to/example.test.ts
-```
-
-Use `npm run test:sanity` for routine validation. Do not use `npm test` for this
-check. It runs the full sharded suite.
+Use the [focused Vitest commands](../../AGENTS.md#focused-tests) for a file
+or a named example. Keep the file path when filtering by name and check
+which examples ran. Use `npm run test:sanity` for routine validation.
+Reserve the full local suite (`npm test`) for an explicit request.
 
 Tests transpile TypeScript and execute the generated BrightScript in-process.
 Use `undefined` in TypeScript snippets. It lowers to BrightScript `invalid`.

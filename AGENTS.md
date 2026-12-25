@@ -21,10 +21,41 @@ Treat Roku as the only supported Hosanna UI application platform. Browser toolin
 | Build | `npm run build` |
 | Lint | `npm run lint` |
 | Sanity tests | `npm run test:sanity` |
-| Specific test | `npx vitest --run path/to/test.ts` |
-| Test by pattern | `npx vitest --run --testNamePattern="pattern"` |
+| Test file or named example | [Focused tests](#focused-tests) |
 | Type check | `npm run type-check` |
 | CLI help | `hsc --help` (after `npm link`) |
+
+### Focused tests
+
+Start with the affected file or a failing example. Run one of these commands
+from the repository root. Both use the sanity script's heap limit and cap
+Vitest at two workers.
+
+Run the whole diagnostics file.
+
+```sh
+TZ=UTC NODE_OPTIONS=--max-old-space-size=16000 npx --no-install vitest --run \
+  src/tests/diagnostics/typescript-validation-diagnostics.test.ts \
+  --minWorkers=1 --maxWorkers=2 --silent --reporter=verbose
+```
+
+Run just the TS1109 range example in that file.
+
+```sh
+TZ=UTC NODE_OPTIONS=--max-old-space-size=16000 npx --no-install vitest --run \
+  src/tests/diagnostics/typescript-validation-diagnostics.test.ts \
+  --minWorkers=1 --maxWorkers=2 --silent --reporter=verbose -t 'keeps the TypeScript range for TS1109'
+```
+
+Keep the file path with `-t` so Vitest collects only the intended file.
+Check the reported names and counts. Never count an empty, skipped-only or
+interrupted run as a pass. After a fix, run nearby cases. Include affected
+callers when changing shared behavior or when the impact is unclear.
+
+Reuse a passing result while its code, inputs, dependencies and settings
+are unchanged. Rerun affected checks after a change. Before testing the CLI,
+run `npm run build` if `dist` is missing or stale. A normal `npm ci` already
+builds the compiler through `prepare`.
 
 ### Pull request readiness workflow
 
@@ -35,7 +66,7 @@ When the user asks an agent to make, create, open, publish, or prepare a PR, the
 3. `npm run build`
 4. `npm run test:sanity`
 
-Do not substitute full `npm test` for `npm run test:sanity` unless the user explicitly asks for the full sharded suite.
+Focused runs do not replace these checks, consumer validation or required CI on the PR head.
 
 For compiler, source-map, code generation, diagnostic, or runtime-emission changes, also validate a consumer project. Run `npm run install-local-hsc -- ../app`, then invoke `hsc` through npm in that project using its Roku build config. Inspect the changed TypeScript against generated BrightScript and source maps before committing, pushing, or opening the PR.
 
@@ -43,7 +74,7 @@ If any command fails, fix the issue or report the blocker before creating the PR
 
 ### Critical warnings
 
-- Do not run `npm test`. It runs the full sharded suite. Use `npm run test:sanity` or specific test files unless the user asks for the full suite.
+- Run the full local suite (`npm test` or all three batches) only on explicit request.
 - The `canvas` native module (transitive dependency of `brs-engine`) requires system libraries: `libcairo2-dev libjpeg-dev libpango1.0-dev libgif-dev librsvg2-dev libpixman-1-dev`. These are pre-installed in the VM snapshot.
 - **`brs-engine` is pinned** for the in-process BrightScript test runner; see [`brs-engine.md`](brs-engine.md) (includes upstream [brs-engine#916](https://github.com/lvcabral/brs-engine/issues/916)).
 
