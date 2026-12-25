@@ -404,7 +404,7 @@ export class TSProgram {
 
     const sourceTextLength = diagnostic.file.getFullText().length;
     const startPosition = diagnostic.start;
-    const endPosition = Math.min(startPosition + Math.max(diagnostic.length ?? 1, 1), sourceTextLength);
+    const endPosition = Math.min(startPosition + (diagnostic.length ?? 0), sourceTextLength);
     const start = diagnostic.file.getLineAndCharacterOfPosition(startPosition);
     const end = diagnostic.file.getLineAndCharacterOfPosition(endPosition);
 
@@ -412,7 +412,7 @@ export class TSProgram {
       start.line + 1,
       start.character + 1,
       end.line + 1,
-      Math.max(end.character + 1, start.character + 2)
+      endPosition === startPosition ? start.character + 2 : end.character + 1
     );
   }
 
