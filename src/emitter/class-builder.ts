@@ -97,14 +97,15 @@ export function generateClassFunction(node: ClassDeclaration, className: string,
   // Normal constructor flow
   const constructorReturnTarget = (constructor?.body as any)?.length > 0 ? getSourceNodeAtEndOfBlockStatement(constructor.body) : node;
   // const paramSourcenodes = getParamNodesAsSourceNodes(constructorParams);
+  const emittedName = state.moduleManager.emittedClassName(className);
   const classFunction: any = [
-    node['isModuleItem'] ? 'function(' : `function ${className}(`,
+    node['isModuleItem'] ? 'function(' : `function ${emittedName}(`,
     // joinSourceNodes(constructorParams.map((param: any) => chunks(param))),
     // ...paramSourcenodes,
     declarationParamChunks,
     `)\n`,
     HsIndent,
-    indentNode(constructor, `instance = __${className}_builder()\n`),
+    indentNode(constructor, `instance = __${emittedName}_builder()\n`),
     indentNode(constructor, `instance.constructor(`),
     // constructor['isGenerated'] ? constructorParamNames.join(', ') : childChunks(constructorParams, ', '),
     invokeParamChunks,
@@ -121,14 +122,14 @@ export function generateClassFunction(node: ClassDeclaration, className: string,
 export function generateClassBuilder(node: ClassDeclaration, className: string, superClassName: string | null, state: TranspileState): HsSourceNode {
 
   const classChunks: Chunks = [
-    node['isModuleItem'] ? `function()\n` : `function __${className}_builder()\n`,
+    node['isModuleItem'] ? `function()\n` : `function __${state.moduleManager.emittedClassName(className)}_builder()\n`,
     HsIndent
   ];
 
   const fieldInitializers: Chunks[] = [];
   if (superClassName) {
     classChunks.push(
-      indentNode(node, `instance = __${superClassName}_builder()\n`),
+      indentNode(node, `instance = __${state.moduleManager.emittedClassName(superClassName)}_builder()\n`),
     );
   } else {
     classChunks.push(indentNode(node, `instance = {}\n`));

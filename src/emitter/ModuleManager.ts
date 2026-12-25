@@ -16,6 +16,7 @@ import { EmissionNode, ModuleItem, IProgram } from '../interfaces.js';
 import { HsSourceNode } from './HsSourceNode.js';
 import { createSourceNode, chunks, childChunks, Chunks, HsIndent, HsOutdent, addIndentationToStatements } from './EmitUtils.js';
 import { FinalizedHsConfig } from '../HsConfig.js';
+import { getCachedType, getCachedTypeSymbol } from '../TypeUtils.js';
 import { getAllEnums } from './enumMap.js';
 import { getImportPathRelativeToSource, getRangeFromLoc } from '../utils.js';
 import { indentNode } from '../lib/SourceIndentationUtil.js';
@@ -63,6 +64,8 @@ export class ModuleManager {
   private readonly importNames = new WeakMap<ModuleDependency, string>();
   private initializerModules?: Set<HsFile>;
   private moduleIndex: number = 0;
+  private readonly classAliases = new Map<string, string>();
+  private readonly classCollisions = new Set<string>();
   importMap: Map<string, Map<string, string>> = new Map(); // Keep as Map - strings are lightweight
   moduleclassMap: Map<string, Map<string, ClassDeclaration>> = new Map(); // Keep as Map - strings are lightweight
   //note - these can collide!
@@ -214,12 +217,67 @@ export class ModuleManager {
     }
   }
 
+  prepareClassNames() {
+    for (const entries of this.globalClasses.values()) {
+      for (const { classDeclaration } of entries) {
+        const base = classDeclaration.superClass;
+        if (!isIdentifier(base)) continue;
+        const name = this.referencedClassName(base, classDeclaration['file'].typeChecker);
+        if (name) base.name = name;
+      }
+    }
+
+    const names = [...this.globalClasses.keys()];
+    const occupied = new Set(names.map(name => name.toLowerCase()));
+    if (occupied.size === names.length) return;
+
+    for (const file of this.program.getFiles()) {
+      for (const declaration of [...file.moduleDeclarations, ...file.moduleOtherStatements]) {
+        if (isFunctionDeclaration(declaration) && declaration.id) occupied.add(declaration.id.name.toLowerCase());
+        if (isVariableDeclaration(declaration)) {
+          for (const { id } of declaration.declarations) {
+            if (isIdentifier(id)) occupied.add(id.name.toLowerCase());
+          }
+        }
+      }
+    }
+    const seen = new Set<string>();
+    for (const name of names.sort()) {
+      const key = name.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        continue;
+      }
+      this.classCollisions.add(key);
+      let suffix = 2;
+      while (occupied.has(`${key}_${suffix}`) || occupied.has(`__${key}_${suffix}_builder`)) suffix++;
+      occupied.add(key + '_' + suffix);
+      this.classAliases.set(name, name + '_' + suffix);
+    }
+  }
+
+  referencedClassName(node: Node, checker: ts.TypeChecker): string | undefined {
+    if (!node.tsNode) return;
+    const symbol = ts.isElementAccessExpression(node.tsNode)
+      ? getCachedType(checker, node.tsNode)?.symbol
+      : getCachedTypeSymbol(checker, node.tsNode);
+    const target = symbol?.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+    const declaration = target?.valueDeclaration;
+    if (declaration && ts.isClassDeclaration(declaration)) return declaration.name?.text;
+  }
+
+  emittedClassName(name: string, moduleName?: string): string {
+    const alias = this.classAliases.get(name);
+    if (!alias || (moduleName && !this.moduleclassMap.get(moduleName)?.has(name))) return name;
+    return alias;
+  }
+
   getClassConstructorFunctionText(className: string) {
     //we look this up in the global classes
     const classArray = this.globalClasses.get(className);
     if (classArray && classArray.length > 0) {
       // Return the first match (for backward compatibility)
-      return `__hs_m_${classArray[0].classDeclaration['hs_moduleName']}().${className}`;
+      return `__hs_m_${classArray[0].classDeclaration['hs_moduleName']}().${this.emittedClassName(className)}`;
     }
   }
 
@@ -241,12 +299,12 @@ export class ModuleManager {
       if (validClasses.length === 1) {
         // Unique class name - store as simple string
         const entry = validClasses[0];
-        constructors[className] = `${entry.moduleName}.${className}`;
+        constructors[className] = `${entry.moduleName}.${this.emittedClassName(className)}`;
       } else {
         // Duplicate class names - store as object with paths as keys
         const constructorObj: Record<string, string> = {};
         for (const entry of validClasses) {
-          constructorObj[entry.filePath] = `${entry.moduleName}.${className}`;
+          constructorObj[entry.filePath] = `${entry.moduleName}.${this.emittedClassName(className)}`;
         }
         constructors[className] = constructorObj;
       }
@@ -391,11 +449,20 @@ export class ModuleManager {
         ${enumEntries}
       }` : '{}';
 
+    type ReflectionRecord = { [key: string]: string | boolean | ReflectionRecord };
+    const classRecord = (record: ReflectionRecord): string => {
+      if (!this.classCollisions.size || !Object.keys(record).some(name => this.classCollisions.has(name.toLowerCase()))) {
+        return JSON.stringify(record, null, 2);
+      }
+      const pairs = Object.entries(record).map(([key, value]) => {
+        const entry = typeof value === 'object' ? classRecord(value) : JSON.stringify(value);
+        return `${JSON.stringify(key)}, ${entry}`;
+      });
+      return `hs_create_record([\n${pairs.join(',\n')}\n])`;
+    };
     const dataLiteral = `{
-        "hierarchy": ${JSON.stringify(hierarchy, null, 2)
-        .replace(/"([^"]+)":/g, (match, key) => `"${key}":`)},
-        "constructors": ${JSON.stringify(constructors, null, 2)
-        .replace(/"([^"]+)":/g, (match, key) => `"${key}":`)},
+        "hierarchy": ${classRecord(hierarchy)},
+        "constructors": ${classRecord(constructors)},
         "modules": ${modulesDict},
         "enums": ${enumsDict}
       }`;
@@ -780,19 +847,20 @@ export class ModuleManager {
 
       } else if (isClassDeclaration(decl)) {
         id = decl.id;
+        const className = this.emittedClassName(id.name);
         console.debug(`Creating initializer for Class ${id.name}`);
         valueChunks = [
-          indentNode(node, `module.__${id.name}_builder = `),
+          indentNode(node, `module.__${className}_builder = `),
           decl['classBuilder'],
           state.newline,
-          indentNode(node, `module.${id.name} = `),
+          indentNode(node, `module.${className} = `),
           decl['classFunction'],
           state.newline,
         ];
         bodyStatements.push(`\n`);
-        bodyStatements.push(indentNode(node, `function __${id.name}_builder()\n`));
+        bodyStatements.push(indentNode(node, `function __${className}_builder()\n`));
         bodyStatements.push(HsIndent);
-        bodyStatements.push(indentNode(node, `return __hs_m_${moduleName}().__${id.name}_builder()\n`));
+        bodyStatements.push(indentNode(node, `return __hs_m_${moduleName}().__${className}_builder()\n`));
         bodyStatements.push(HsOutdent);
         bodyStatements.push(indentNode(node, `end function`));
         //TODO add the builder fuction to the body for this file
@@ -988,6 +1056,8 @@ export class ModuleManager {
       HsIndent,
       indentNode(node, `module = hs_core_module_create("${moduleName}")`),
       state.newline,
+      ...(moduleStaticStatements.some(member => this.classAliases.has(member['className']))
+        ? [indentNode(node, 'module.hs_staticMembers.SetModeCaseSensitive()'), state.newline] : []),
       indentNode(node, `module.__hs_getFunctionPointer = function(name as string)`),
       state.newline,
       HsIndent,
@@ -1245,7 +1315,10 @@ export class ModuleManager {
 
   // Function to get the resolved module reference using the source path and item name
   getModuleReferenceText(sourcePath: string, itemName: string): string {
-    return this.getFinalImplementation(sourcePath, itemName);
+    const resolved = this.getFinalImplementation(sourcePath, itemName);
+    if (!this.classAliases.size) return resolved;
+    const [moduleName, name] = resolved.split('.');
+    return moduleName + '.' + this.emittedClassName(name, moduleName);
   }
 
   // Function to get the resolved module reference using the source path and item name
@@ -1316,6 +1389,8 @@ export class ModuleManager {
     this.files.clear();
     this.filePathToModuleName.clear();
     this.globalClasses.clear();
+    this.classAliases.clear();
+    this.classCollisions.clear();
     this.moduleclassMap.clear();
     this.importMap.clear();
     this.initializerModules = undefined;

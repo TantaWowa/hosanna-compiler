@@ -901,6 +901,7 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
       this.moduleCache?.finishFile(file);
     }
     if (!hasMissingExplicitInput) {
+      this.moduleManager.prepareClassNames();
       this.classUtil.validateAndFinishProcessingClassesAndInterfaces(transpileState, this.moduleCache?.structuralReads);
     }
 
