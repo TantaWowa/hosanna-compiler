@@ -3,31 +3,23 @@ import { sourceReadDirectory } from '../build-outputs.js';
 import { createHash } from 'crypto';
 import type { TypeScriptBuildInfo } from '../build-cache.js';
 import { FinalizedHsConfig } from '../HsConfig.js';
-import { ExtendedNode, HsDiagnostic, IProgram } from '../interfaces.js';
+import { HsDiagnostic, IProgram } from '../interfaces.js';
 import { getCompilerHost, getVirtualFileNames, getVirtualTsConfig } from './im-memory-compiler-host.js';
 import { HsFile } from '../HsFile.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
-import { TranspileState } from '../babel/TranspileState.js';
+import { TranspileState } from '../emitter/TranspileState.js';
 import { DiagnosticSeverity } from 'vscode-languageserver-protocol';
-import { getCachedType, getCachedTypeOfSymbolAtLocation, getCachedTypeSymbol, isNullableType, isStrictBooleanType } from '../TypeUtils.js';
+import { clearTypeCaches, getObjectContext, isNestedType, getCachedType, getCachedTypeOfSymbolAtLocation, getCachedTypeSymbol, isNullableType, isStrictBooleanType } from '../TypeUtils.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
 import path from 'path';
 import { readFileSync } from 'fs';
-import { HSDATE_SUPPORTED_STATIC_METHODS } from '../babel/date-utils.js';
-import { HSPROMISE_SUPPORTED_STATIC_METHODS } from '../babel/promise-utils.js';
+import { HSDATE_SUPPORTED_STATIC_METHODS } from '../emitter/date-utils.js';
+import { HSPROMISE_SUPPORTED_STATIC_METHODS } from '../emitter/promise-utils.js';
 import { createRange } from '../utils.js';
 import {
   SUPPORTED_ARRAY_STATIC_METHODS,
   SUPPORTED_JSON_METHODS,
 } from '@tantawowa/hosanna-supported-apis';
-// import { isClosureTypeFunction } from '../babel/BabelUtils.js';
-
-export type NodeByKindMap = Map<number | string, ts.Node>;
-
-export function nodeRangeKey(file: ts.SourceFile, start: number, end: number): number | string {
-  const key = start * (file.text.length + 1) + end;
-  return Number.isSafeInteger(key) ? key : `${start}.${end}`;
-}
 
 export class TypeScriptValidationError extends Error {
   constructor(public readonly diagnosticCount: number) {
@@ -39,7 +31,7 @@ export class TypeScriptValidationError extends Error {
 export enum ClosureInfoFlag {
   /**
    * Indicates that this node represents an inline function (e.g., `() => {}` or `function () {}`)
-   * that must be immediately wrapped in `hs_function_create` during transpilation in Babel.
+   * that must be immediately wrapped in `hs_function_create` during emission.
    * Used for nodes that define a function body, not just reference one.
    */
   IsTranspiledAsClosure = "isTranspiledAsClosure",
@@ -53,7 +45,7 @@ export enum ClosureInfoFlag {
 
   /**
    * Marks a `CallExpression` node (e.g., `instance.add(10)`) that should have `.call(invalid, [args])`
-   * appended during transpilation in Babel. Set on the invocation itself, based on the callee’s
+   * appended during emission. Set on the invocation itself, based on the callee’s
    * `RequiresClosureCall` status.
    */
   IsTranspiledAsFunctionCall = "isTranspiledAsFunctionCall",
@@ -68,31 +60,10 @@ export enum ClosureInfoFlag {
 
   /**
    * Set<string> of variable names that this closure (and any nested closure) needs from enclosing scopes.
-   * Computed during TS pre-parse; used by Babel when building closure scopes.
+   * Computed during TS pre-parse; used by IR when building closure scopes.
    */
   ClosureRequiredScopeVars = "closureRequiredScopeVars"
 }
-
-//IDEALLY - I would like to drive all the logic from this.
-// What I would like to happen is that whenever we get a potential node that might be a closure, we
-// Can get this object, and then work out what we are doing base don it
-// Sadly we are not quite there yet; but we will be.
-export interface FunctionInfo {
-  declaration?: ts.Node; // The declaration node of the function (if available)
-  isArrowFunction: boolean; // Is it an arrow function (lexical this)
-  isGlobalFunction: boolean; // Is it a top-level function in the global scope
-  isExportedFunction: boolean; // Is it exported from a module
-  isClassMethod: boolean; // Is it a method within a class
-  isDeclaredLocally: boolean; // Is it declared locally (e.g., within a function scope)
-  requiresFunctionWrapper: boolean; // Needs hs_function_create wrapping
-  requiresCallInvocation: boolean; // Needs .call() in BrightScript
-  requiresInstanceThisArg: boolean; // Needs instance thisArg for binding
-  isSpecialBindCall: boolean; // Is a special .bind() call (e.g., this.method.bind(this))
-  isTranspiledAsClosure: boolean; // Transpiled as a closure object
-  isTranspiledAsFunctionCall: boolean; // CallExpression needs .call()
-}
-
-const FUNCTION_INFO_KEY = Symbol('FunctionInfo');
 
 const SUPPORTED_NATIVE_STATIC_METHODS: Record<string, Set<string>> = {
   Math: new Set([
@@ -162,11 +133,12 @@ const SUPPORTED_NATIVE_STATIC_METHODS: Record<string, Set<string>> = {
   HsPromise: HSPROMISE_SUPPORTED_STATIC_METHODS,
 };
 
-function getNativeStaticFunctionReference(node: ts.PropertyAccessExpression, sourceFile: ts.SourceFile): string | undefined {
-  if (!isNativeStaticFunctionValueContext(node)) return;
-  const objectName = node.expression.getText(sourceFile);
-  const methodName = node.name.getText(sourceFile);
-  if (!SUPPORTED_NATIVE_STATIC_METHODS[objectName]?.has(methodName)) {
+function getNativeStaticFunctionReference(node: ts.PropertyAccessExpression): string | undefined {
+  if (!ts.isIdentifier(node.expression)) return;
+  const objectName = node.expression.text;
+  const methodName = node.name.text;
+  if (!SUPPORTED_NATIVE_STATIC_METHODS[objectName]?.has(methodName) || !isNativeStaticFunctionValueContext(node) ||
+      node.expression.getText() !== objectName || node.name.getText() !== methodName) {
     return undefined;
   }
   return `${objectName}.${methodName}`;
@@ -203,12 +175,6 @@ function isNativeStaticFunctionValueContext(node: ts.PropertyAccessExpression): 
   return false;
 }
 
-function assignFunctionInfo(node: ts.Node, info: FunctionInfo) {
-  (node as any)[FUNCTION_INFO_KEY] = info;
-  // console.info(`Assigned FunctionInfo to ${ts.SyntaxKind[node.kind]} - "${node.getText()}":`, info);
-}
-
-let typeChecker!: ts.TypeChecker;
 export class TSProgram {
 
   checker: ts.TypeChecker;
@@ -230,7 +196,6 @@ export class TSProgram {
 
 
     this.checker = this.tsProgram.getTypeChecker();
-    typeChecker = this.checker;
 
     //Check for TypeScript compilation errors
     const ignoreSet = new Set((this.config.ignoreErrorCodes ?? []).map(c => c.toString()));
@@ -265,6 +230,20 @@ export class TSProgram {
     }
   }
 
+  private preserveSourceByteOrderMarks(host: ts.CompilerHost): ts.CompilerHost {
+    const marked = new Map<string, string>();
+    for (const file of this.program.getFiles()) {
+      if (file.needsTranpsile && file.fileContents?.startsWith('\uFEFF')) {
+        marked.set(host.getCanonicalFileName(path.resolve(file.resolvedSourcePath)), file.fileContents);
+      }
+    }
+    if (marked.size) {
+      const readFile = host.readFile;
+      host.readFile = name => marked.get(host.getCanonicalFileName(path.resolve(name))) ?? readFile(name);
+    }
+    return host;
+  }
+
   createProgramForRealBuild() {
     const tsConfig = this.getTsConfig() as any;
     tsConfig.compilerOptions.rootDir = this.config.rootDir;
@@ -287,7 +266,8 @@ export class TSProgram {
     this.program.moduleManager.discoverAliasedFiles(parsedConfig);
     const { fileNames, options } = parsedConfig;
     if (options.incremental !== undefined || options.composite || options.tsBuildInfoFile) {
-      this.tsProgram = ts.createProgram(fileNames, options);
+      const host = this.preserveSourceByteOrderMarks(ts.createCompilerHost(options));
+      this.tsProgram = ts.createProgram(fileNames, options, host);
       this.buildInfo = undefined;
       return;
     }
@@ -297,7 +277,7 @@ export class TSProgram {
       assumeChangesOnlyAffectDirectDependencies: false,
       tsBuildInfoFile: path.join(this.config.outDir, '.hosanna.tsbuildinfo'),
     };
-    const host = ts.createIncrementalCompilerHost(compilerOptions);
+    const host = this.preserveSourceByteOrderMarks(ts.createIncrementalCompilerHost(compilerOptions));
     const cached = this.buildInfo;
     this.buildInfo = undefined;
     let previous: ts.EmitAndSemanticDiagnosticsBuilderProgram | undefined;
@@ -337,7 +317,7 @@ export class TSProgram {
     }
   }
   createProgramForVirtualBuild() {
-
+    clearTypeCaches();
     const tsConfig = getVirtualTsConfig() as any;
     // Align rootDir and allow overrides similar to real builds
     tsConfig.compilerOptions.rootDir = this.config.rootDir;
@@ -348,10 +328,10 @@ export class TSProgram {
       };
     }
     const parsedConfig = ts.parseJsonConfigFileContent(tsConfig, ts.sys, this.config.cwd);
-    getCompilerHost().setCompilerOptions(parsedConfig.options);
+    const rootNames = getVirtualFileNames();
 
     this.includedFiles = {};
-    getVirtualFileNames().forEach((fileName) => {
+    rootNames.forEach((fileName) => {
       this.includedFiles[fileName] = true;
     });
 
@@ -362,11 +342,7 @@ export class TSProgram {
     console.warn('using virtualized files for ts program');
     try {
 
-      this.tsProgram = ts.createProgram({
-        rootNames: getVirtualFileNames(),
-        options: parsedConfig.options,
-        host: getCompilerHost()
-      });
+      this.tsProgram = getCompilerHost().createProgram(rootNames, parsedConfig.options);
     } catch (e: any) {
       console.error(`Error creating program ${e}`);
       throw new Error('Failed to create the TypeScript Program. Please fix the errors and try again.');
@@ -484,29 +460,24 @@ export class TSProgram {
   }
 
 
-  createTsNodeMap(sourceFile: ts.SourceFile, file: HsFile, state: TranspileState, declarationsRegistered = false): [NodeByKindMap, NodeByKindMap] {
+  analyzeFile(sourceFile: ts.SourceFile, file: HsFile, state: TranspileState, declarationsRegistered = false): void {
 
-    // Capture for nested visit callback - ts.forEachChild does not preserve 'this' context
-    // eslint-disable-next-line @typescript-eslint/no-this-alias
-    const tsProgramInstance = this;
+    const typeChecker = this.checker;
     const moduleManager = this.program.moduleManager;
     const callsAndLiterals: (ts.CallExpression | ts.ObjectLiteralExpression)[] = [];
     const functions: ts.FunctionLikeDeclaration[] = [];
-    const nodeMap: NodeByKindMap = new Map();
-    const nodeMapByEndLocation: NodeByKindMap = new Map();
     const currentModuleName = moduleManager.getModuleName(file.srcPath);
     const config = this.program.config;
-    //add comments
     createDirectiveMap(file);
 
     const resolveSourceFileForModulePath = (moduleFilePath: string): ts.SourceFile | undefined => {
       const ext = moduleFilePath.endsWith('.ts') ? '' : '.ts';
       const normalizedPath = (moduleFilePath + ext).replace(/\.ts$/, '');
       let importedSourceFile =
-        tsProgramInstance.getSourceFile(path.resolve(config.rootDir, moduleFilePath + ext)) ??
-        tsProgramInstance.getSourceFile(moduleFilePath + ext);
-      if (!importedSourceFile && tsProgramInstance.tsProgram) {
-        for (const sf of tsProgramInstance.tsProgram.getSourceFiles()) {
+        this.getSourceFile(path.resolve(config.rootDir, moduleFilePath + ext)) ??
+        this.getSourceFile(moduleFilePath + ext);
+      if (!importedSourceFile && this.tsProgram) {
+        for (const sf of this.tsProgram.getSourceFiles()) {
           if (sf.fileName.replace(/\.ts$/, '') === normalizedPath || sf.fileName.endsWith(moduleFilePath + ext)) {
             importedSourceFile = sf;
             break;
@@ -564,22 +535,20 @@ export class TSProgram {
       return [...exportNames];
     };
 
-    function visit(node: ts.Node, parentChainKey?: string) {
-      //do not include block comments in the map, as they can collide!
-      if (ts.isJSDoc(node)) {
-        //continue
+    file.hasNestedTypes = false;
+    const visit = (node: ts.Node): void => {
+      if (ts.isJSDoc(node)) return;
+      if (node.kind <= ts.SyntaxKind.LastToken && !ts.isIdentifier(node) && node.kind !== ts.SyntaxKind.ThisKeyword) {
+        state.tsNode = node;
         return;
       }
 
-      const position = node.getStart(sourceFile, false);
-
-      // Early diagnostics for disallowed globals so tests don't depend on Babel pass
       try {
         if (ts.isIdentifier(node)) {
-          const name = sourceFile.text.slice(position, node.end);
-          if (name === 'Buffer') {
+          const name = node.text;
+          if (name === 'Buffer' && node.getText(sourceFile) === name) {
             addTranspileDiagnostic(DiagnosticMessages.bufferApiNotSupported(), state, false, node);
-          } else if (name === 'crypto' || name === 'Crypto') {
+          } else if ((name === 'crypto' || name === 'Crypto') && node.getText(sourceFile) === name) {
             addTranspileDiagnostic(DiagnosticMessages.cryptoApiNotSupported(), state, false, node);
           }
         } else if (ts.isPropertyAccessExpression(node)) {
@@ -588,15 +557,14 @@ export class TSProgram {
           while (ts.isAsExpression(leftExpr) || ts.isParenthesizedExpression(leftExpr)) {
             leftExpr = (leftExpr as any).expression as ts.Expression;
           }
-          const left = leftExpr.getText(sourceFile);
-          const prop = node.name.getText(sourceFile);
-          if (left === 'Buffer') {
+          const left = ts.isIdentifier(leftExpr) ? leftExpr.text : undefined;
+          if (left === 'Buffer' && leftExpr.getText(sourceFile) === left) {
             addTranspileDiagnostic(DiagnosticMessages.bufferApiNotSupported(), state, false, node);
-          } else if (left === 'crypto' || left === 'Crypto') {
-            addTranspileDiagnostic(DiagnosticMessages.cryptoApiNotSupported(prop), state, false, node);
+          } else if ((left === 'crypto' || left === 'Crypto') && leftExpr.getText(sourceFile) === left) {
+            addTranspileDiagnostic(DiagnosticMessages.cryptoApiNotSupported(node.name.getText(sourceFile)), state, false, node);
           }
 
-          const nativeStaticReference = getNativeStaticFunctionReference(node, sourceFile);
+          const nativeStaticReference = getNativeStaticFunctionReference(node);
           if (nativeStaticReference) {
             addTranspileDiagnostic(
               DiagnosticMessages.nativeStaticFunctionReferenceNotSupported(nativeStaticReference),
@@ -606,24 +574,28 @@ export class TSProgram {
             );
           }
         } else if (ts.isNewExpression(node)) {
-          const callee = node.expression.getText(sourceFile);
-          if (callee === 'Buffer') {
+          if (ts.isIdentifier(node.expression) && node.expression.text === 'Buffer' && node.expression.getText(sourceFile) === 'Buffer') {
             addTranspileDiagnostic(DiagnosticMessages.bufferApiNotSupported(), state, false, node);
           }
         }
       } catch { /* ignore diagnostics errors */ }
 
       state.tsNode = node;
-      if (!declarationsRegistered) state.privateMapIteration.observe(node, file.typeChecker);
+      if (!declarationsRegistered) state.privateMapIteration.observe(node, typeChecker);
+      if (ts.isIdentifier(node)) {
+        assignClosureFlags(node, state, typeChecker);
+        return;
+      }
+      if (isNestedType(node)) file.hasNestedTypes = true;
+      switch (node.kind) {
+        case ts.SyntaxKind.CallExpression:
+        case ts.SyntaxKind.PropertyAccessExpression:
+        case ts.SyntaxKind.BinaryExpression:
+        case ts.SyntaxKind.Parameter:
+        case ts.SyntaxKind.VariableDeclaration:
+          assignClosureFlags(node, state, typeChecker);
+      }
 
-      //DO some useful preparsing and set some flags on the nodes for later tracking
-      assignClosureFlags(node, state, typeChecker);
-
-      //TODO - we can put code in here to mark all classes that are views as such
-      //and to identify all of the fields in a class that are state
-      //and other useful optimizations to speed up the parser
-
-      // Detect Import Declarations
       if (!declarationsRegistered && ts.isImportDeclaration(node)) {
         const moduleSpecifier = node.moduleSpecifier.getText(sourceFile).replace(/['"]/g, ''); // Get module name without quotes
 
@@ -648,7 +620,7 @@ export class TSProgram {
           let defaultExportName = (targetFile as any)?.defaultExportClassName;
           if (defaultExportName === undefined) {
             const importedSourceFile = resolveSourceFileForModulePath(moduleFilePath);
-            defaultExportName = importedSourceFile ? tsProgramInstance.getDefaultExportClassName(importedSourceFile) : undefined;
+            defaultExportName = importedSourceFile ? this.getDefaultExportClassName(importedSourceFile) : undefined;
           }
           if (defaultExportName === undefined) {
             defaultExportName = path.basename(moduleFilePath, path.extname(moduleFilePath));
@@ -707,27 +679,16 @@ export class TSProgram {
       }
 
       if (ts.isCallExpression(node) || ts.isObjectLiteralExpression(node)) callsAndLiterals.push(node);
-      const key = nodeRangeKey(sourceFile, position, node.end);
-      if (!nodeMap.has(key)) {
-        nodeMap.set(key, node);
-        nodeMapByEndLocation.set(node.end, node);
-      }
-
-      // Recurse into children with the updated chain key
-      const metadata = node['logicalChainMetadata'];
-      const nextChainKey = metadata?.isLogicalChain ? metadata.chainKey : undefined;
-      ts.forEachChild(node, (child) => visit(child, nextChainKey));
+      ts.forEachChild(node, visit);
       if (ts.isArrowFunction(node) || ts.isFunctionExpression(node) ||
-          ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) {
+          (ts.isFunctionDeclaration(node) && !ts.isSourceFile(node.parent))) {
         functions.push(node);
       }
-    }
+    };
 
     visit(sourceFile);
     doPostProcessing(callsAndLiterals, state.file.typeChecker, state);
     computeClosureRequiredScopeVars(functions, state.file.typeChecker);
-
-    return [nodeMap, nodeMapByEndLocation];
   }
 
   // Add cleanup method to prevent memory leaks
@@ -857,72 +818,18 @@ function doPostProcessing(nodes: (ts.CallExpression | ts.ObjectLiteralExpression
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
 
-      function isSpecialMethodCall(node: ts.Node): boolean {
-        if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-          const methodName = node.expression.name.getText().toLowerCase();
-          return ['bind', 'call', 'apply'].includes(methodName);
-        }
-        return false;
-      }
+      const methodName = ts.isPropertyAccessExpression(callee) ? callee.name.getText().toLowerCase() : undefined;
+      const specialCall = methodName === 'bind' || methodName === 'call' || methodName === 'apply';
 
       // IIFE: callee may be ParenthesizedExpression(ArrowFunction|FunctionExpression)
       let innerCallee: ts.Expression = callee;
       while (ts.isParenthesizedExpression(innerCallee)) {
         innerCallee = innerCallee.expression;
       }
-      if ((ts.isArrowFunction(innerCallee) || ts.isFunctionExpression(innerCallee)) && !isSpecialMethodCall(node)) {
+      if ((ts.isArrowFunction(innerCallee) || ts.isFunctionExpression(innerCallee)) && !specialCall) {
         assignClosureFlagToNode(node, ClosureInfoFlag.IsTranspiledAsFunctionCall, true);
         assignClosureFlagToNode(innerCallee, ClosureInfoFlag.RequiresClosureCall, true);
       }
-
-      // Augment non-special calls with FunctionInfo if flags are set
-      // FIX: Only flag calls where the callee was already flagged as needing closure wrapping
-      // Direct invocations shouldn't be wrapped unless the callee itself is a closure
-
-      // Helper to check if callee is a variable pointing to module function declarations
-      const isCalleeVariablePointingToModuleFunction = (callee: ts.Expression): boolean => {
-        if (!ts.isIdentifier(callee)) return false;
-
-        const symbol = typeChecker.getSymbolAtLocation(callee);
-        if (!symbol) return false;
-
-        const declarations = symbol.getDeclarations();
-        for (const decl of declarations || []) {
-          if (ts.isVariableDeclaration(decl) && ts.isIdentifier(decl.name) && decl.initializer) {
-            if (ts.isConditionalExpression(decl.initializer)) {
-              const trueBranch = decl.initializer.whenTrue;
-              const falseBranch = decl.initializer.whenFalse;
-
-              // Helper to check if a branch is a module function declaration
-              const isModuleFuncBranch = (branch: ts.Expression): boolean => {
-                if (!ts.isIdentifier(branch)) return false;
-                let branchSymbol = getCachedTypeSymbol(typeChecker, branch);
-                if (!branchSymbol) return false;
-
-                if (branchSymbol.flags & ts.SymbolFlags.Alias) {
-                  branchSymbol = typeChecker.getAliasedSymbol(branchSymbol);
-                }
-
-                if (!branchSymbol || !branchSymbol.declarations) return false;
-
-                return branchSymbol.declarations.some(d => {
-                  if (ts.isFunctionDeclaration(d)) {
-                    const parent = d.parent;
-                    return parent && ts.isSourceFile(parent);
-                  }
-                  return false;
-                });
-              };
-
-              // If both branches are module functions, this variable points to a module function
-              if (isModuleFuncBranch(trueBranch) && isModuleFuncBranch(falseBranch)) {
-                return true;
-              }
-            }
-          }
-        }
-        return false;
-      };
 
       // Check if callee is a variable that was flagged in its declaration (even if isFunctionReference returns false)
       const unwrappedCallee = unwrapInnerTransparentExpressions(callee);
@@ -932,48 +839,22 @@ function doPostProcessing(nodes: (ts.CallExpression | ts.ObjectLiteralExpression
         unwrappedCallee[ClosureInfoFlag.RequiresClosureCall] ||
         unwrappedCallee[ClosureInfoFlag.IsTranspiledAsClosure];
 
-      // Don't flag if callee is a variable pointing to module function declarations
-      const isModuleFunctionCall = isCalleeVariablePointingToModuleFunction(callee);
-      if (isModuleFunctionCall) {
-        // Don't flag calls to variables pointing to module functions, but continue processing
-      }
-
-      // If callee doesn't have flag directly, check if it's a variable that was flagged in its declaration
-      if (!calleeRequiresClosureCall && ts.isIdentifier(unwrappedCallee) && !isSpecialMethodCall(node)) {
-        if (hasDeclaredClosureCallFlag(unwrappedCallee, typeChecker)) {
-          calleeRequiresClosureCall = true;
+      if (!specialCall) {
+        if (!calleeRequiresClosureCall && ts.isIdentifier(unwrappedCallee)) {
+          calleeRequiresClosureCall = hasDeclaredClosureCallFlag(unwrappedCallee, typeChecker);
         }
-      }
-
-      // Flag the call if we found the flag on the VariableDeclaration, even if isFunctionReference returns false
-      if (calleeRequiresClosureCall && !isSpecialMethodCall(node)) {
-        assignClosureFlagToNode(node, ClosureInfoFlag.IsTranspiledAsFunctionCall, true);
-        assignClosureFlagToNode(callee, ClosureInfoFlag.RequiresClosureCall, true);
-      }
-
-      if (!isModuleFunctionCall && isFunctionReference(callee, typeChecker) && !isSpecialMethodCall(node)) {
-        // Only flag if callee was already marked as needing closure call (not a direct invocation)
         if (calleeRequiresClosureCall) {
-
           assignClosureFlagToNode(node, ClosureInfoFlag.IsTranspiledAsFunctionCall, true);
-          // Check if any flags are set on callee or node
-          const funcInfo = computeFunctionInfoForTarget(callee, typeChecker);
-          if (funcInfo) {
-            assignFunctionInfo(callee, funcInfo);
-            //TODO this might be a mistake.
-            assignFunctionInfo(node, funcInfo);
-          }
+          assignClosureFlagToNode(callee, ClosureInfoFlag.RequiresClosureCall, true);
         }
       }
 
-      // Augment special method calls with FunctionInfo if flags are set
-      if (isSpecialMethodCall(node)) {
+      if (specialCall) {
         const method = (node.expression as ts.PropertyAccessExpression).expression;
         const isArrow = getIsArrowFunctionForBindCall(node, typeChecker);
         if ((node.expression as any).name) {
           (node.expression as any).name[ClosureInfoFlag.IsSpecialBindCall] = true;
           (node.expression as any).name[ClosureInfoFlag.IsArrowFunction] = isArrow;
-
         }
 
         if (ts.isPropertyAccessExpression(method)) {
@@ -983,27 +864,8 @@ function doPostProcessing(nodes: (ts.CallExpression | ts.ObjectLiteralExpression
           } else {
             assignClosureFlagToNode(node, ClosureInfoFlag.RequiresClosureCall, true);
           }
-          // Check if any flags are set on method or node
-          if (method[ClosureInfoFlag.RequiresClosureCall] ||
-            method[ClosureInfoFlag.IsTranspiledAsClosure] ||
-            node[ClosureInfoFlag.RequiresInstanceThisArg] ||
-            node[ClosureInfoFlag.RequiresClosureCall] ||
-            node[ClosureInfoFlag.IsSpecialBindCall]) {
-            const funcInfo = computeFunctionInfoForTarget(method, typeChecker);
-            if (funcInfo) {
-              assignFunctionInfo(method, funcInfo);
-            }
-          }
         } else {
           assignClosureFlagToNode(node, ClosureInfoFlag.RequiresClosureCall, true);
-          // Check flags on node (non-PropertyAccessExpression case)
-          if (node[ClosureInfoFlag.RequiresClosureCall] ||
-            node[ClosureInfoFlag.IsSpecialBindCall]) {
-            const funcInfo = computeFunctionInfoForTarget(callee, typeChecker); // Fallback to callee
-            if (funcInfo) {
-              assignFunctionInfo(callee, funcInfo);
-            }
-          }
         }
       }
     }
@@ -1018,12 +880,12 @@ function doPostProcessing(nodes: (ts.CallExpression | ts.ObjectLiteralExpression
     // resolves to a same-file `const make = () => ...` declaration (same closure-object value);
     // plus literal computed keys (`['make']`, `[0]`) which are statically resolvable.
     if (ts.isObjectLiteralExpression(node)) {
-      const contextualType = typeChecker.getContextualType(node);
+      const contextualType = getObjectContext(typeChecker, node);
       if (contextualType) {
         const resolveToArrowOrFuncExpr = (
           id: ts.Identifier
         ): ts.ArrowFunction | ts.FunctionExpression | undefined => {
-          const symbol = typeChecker.getSymbolAtLocation(id);
+          const symbol = getCachedTypeSymbol(typeChecker, id);
           const decl = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
           if (decl && ts.isVariableDeclaration(decl) && decl.initializer) {
             if (ts.isArrowFunction(decl.initializer) || ts.isFunctionExpression(decl.initializer)) {
@@ -1095,66 +957,6 @@ function doPostProcessing(nodes: (ts.CallExpression | ts.ObjectLiteralExpression
   }
 }
 
-// Helper to get type info from a node
-function getTypeInfo(node: ts.Node): { typeName: string; declaration?: ts.Declaration } | undefined {
-  const type = getCachedType(typeChecker, node);
-  if (!type) return undefined;
-
-  const typeName = typeChecker.typeToString(type);
-  const symbol = type.getSymbol();
-  const declaration = symbol?.declarations?.[0];
-
-  return { typeName, declaration };
-}
-
-// Visitor for member expressions
-// eslint-disable-next-line @typescript-eslint/no-unused-vars, unused-imports/no-unused-vars
-function printDebugInfoForMemberExpressions(node: ts.Node) {
-  if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
-    const parent = node.expression as ExtendedNode;
-
-    // If parent has type info, use it to resolve the current node's type
-    if (parent.__typeDeclaration) {
-      const parentType = getCachedType(typeChecker, parent);
-      const propertyName = ts.isPropertyAccessExpression(node)
-        ? node.name.text
-        : ts.isElementAccessExpression(node) && ts.isStringLiteral(node.argumentExpression)
-          ? node.argumentExpression.text
-          : undefined;
-
-      if (propertyName && parentType) {
-        const properties = parentType.getProperties();
-        const property = properties.find(p => p.name === propertyName);
-        if (property && property.declarations?.[0]) {
-          const propType = getCachedTypeOfSymbolAtLocation(typeChecker, property, node);
-          (node as ExtendedNode).__typeName = typeChecker.typeToString(propType);
-          (node as ExtendedNode).__typeDeclaration = property.declarations[0];
-        }
-      }
-    }
-
-    // If no parent info or resolution failed, fall back to direct type info
-    if (!(node as ExtendedNode).__typeName) {
-      const typeInfo = getTypeInfo(node);
-      if (typeInfo) {
-        (node as ExtendedNode).__typeName = typeInfo.typeName;
-        (node as ExtendedNode).__typeDeclaration = typeInfo.declaration;
-      }
-    }
-  }
-
-  // Set type info on base nodes (like identifiers or variables)
-  if (ts.isIdentifier(node) || ts.isVariableDeclaration(node)) {
-    const typeInfo = getTypeInfo(node);
-    if (typeInfo) {
-      (node as ExtendedNode).__typeName = typeInfo.typeName;
-      (node as ExtendedNode).__typeDeclaration = typeInfo.declaration;
-    }
-  }
-
-  ts.forEachChild(node, printDebugInfoForMemberExpressions);
-}
-
 function isExternalDiagnostic(diagnostic: ts.Diagnostic, includedFiles: Record<string, boolean>): boolean {
   if (diagnostic.file) {
     const filePath = diagnostic.file.fileName;
@@ -1191,6 +993,37 @@ function flagArgumentsForTruthyDefaultHandling(callNode: ts.CallExpression, type
   }
 }
 
+function isModuleFunctionDeclaration(node: ts.Expression, checker: ts.TypeChecker): boolean {
+  if (!ts.isIdentifier(node)) return false;
+  let symbol = getCachedTypeSymbol(checker, node);
+  if (!symbol) return false;
+  if (symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  return !!symbol?.declarations?.some(d => ts.isFunctionDeclaration(d) && ts.isSourceFile(d.parent));
+}
+
+function requiresClosureBranch(node: ts.Expression, checker: ts.TypeChecker): boolean {
+  return ts.isIdentifier(node) && !isModuleFunctionDeclaration(node, checker) && hasCallSignature(node, checker);
+}
+
+function selectsModuleFunction(node: ts.Expression, checker: ts.TypeChecker): boolean {
+  if (!ts.isIdentifier(node)) return false;
+  const symbol = getCachedTypeSymbol(checker, node);
+  return !!symbol?.declarations?.some(decl => {
+    if (!ts.isVariableDeclaration(decl) || !ts.isIdentifier(decl.name) || !decl.initializer) return false;
+    const value = decl.initializer;
+    return ts.isConditionalExpression(value) && isModuleFunctionDeclaration(value.whenTrue, checker)
+      && isModuleFunctionDeclaration(value.whenFalse, checker);
+  });
+}
+
+function readsClosureCallFlag(parent: ts.Node): boolean {
+  return ts.isVariableDeclaration(parent) || ts.isCallExpression(parent) || ts.isConditionalExpression(parent) ||
+    isTransparentExpressionWrapper(parent) ||
+    (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) ||
+    (ts.isPropertyAccessExpression(parent) &&
+      (parent.name.text === 'bind' || parent.name.text === 'call' || parent.name.text === 'apply'));
+}
+
 function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: ts.TypeChecker) {
 
   // Handle VariableDeclaration (e.g., const runner = condition ? func1 : func2)
@@ -1202,54 +1035,7 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
       const trueBranch = initializer.whenTrue;
       const falseBranch = initializer.whenFalse;
 
-      // Helper to check if an identifier is a module function declaration (should NOT be wrapped)
-      const isModuleFunctionDeclaration = (identifier: ts.Identifier): boolean => {
-        if (!ts.isIdentifier(identifier)) return false;
-        let symbol = getCachedTypeSymbol(typeChecker, identifier);
-        if (!symbol) return false;
-
-        // Resolve import alias if needed (same as isRealFunction)
-        if (symbol.flags & ts.SymbolFlags.Alias) {
-          symbol = typeChecker.getAliasedSymbol(symbol);
-        }
-
-        if (!symbol || !symbol.declarations) return false;
-
-        // Check if it's a function declaration in a module (SourceFile parent)
-        return symbol.declarations.some(d => {
-          if (ts.isFunctionDeclaration(d)) {
-            const parent = d.parent;
-            return parent && ts.isSourceFile(parent);
-          }
-          return false;
-        });
-      };
-
-      // Check if branches are function references that need closure wrapping
-      // Module function declarations should NOT be flagged
-      let trueBranchNeedsClosure = false;
-      let falseBranchNeedsClosure = false;
-
-      if (ts.isIdentifier(trueBranch)) {
-        // Don't flag module function declarations
-        if (!isModuleFunctionDeclaration(trueBranch)) {
-          const trueType = getCachedType(typeChecker, trueBranch);
-          const hasCallSignatures = !!(trueType && trueType.getCallSignatures().length > 0);
-          trueBranchNeedsClosure = hasCallSignatures;
-        }
-      }
-
-      if (ts.isIdentifier(falseBranch)) {
-        // Don't flag module function declarations
-        if (!isModuleFunctionDeclaration(falseBranch)) {
-          const falseType = getCachedType(typeChecker, falseBranch);
-          const hasCallSignatures = !!(falseType && falseType.getCallSignatures().length > 0);
-          falseBranchNeedsClosure = hasCallSignatures;
-        }
-      }
-
-      const shouldFlag = trueBranchNeedsClosure || falseBranchNeedsClosure;
-
+      const shouldFlag = requiresClosureBranch(trueBranch, typeChecker) || requiresClosureBranch(falseBranch, typeChecker);
       if (shouldFlag && ts.isIdentifier(node.name)) {
         assignClosureFlagToNode(node.name, ClosureInfoFlag.RequiresClosureCall, true);
       }
@@ -1270,94 +1056,16 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
   if (ts.isCallExpression(node)) {
     const expression = node.expression;
 
-    const funcInfo = computeFunctionInfoForTarget(node, typeChecker);
-    if (funcInfo) {
-      assignFunctionInfo(node, funcInfo);
-    }
-
-    // Helper to check if expression is a variable pointing to module function declarations
-    const isExpressionVariablePointingToModuleFunction = (expr: ts.Expression): boolean => {
-      if (!ts.isIdentifier(expr)) return false;
-
-      const symbol = getCachedTypeSymbol(typeChecker, expr);
-      if (!symbol) return false;
-
-      const declarations = symbol.getDeclarations();
-      for (const decl of declarations || []) {
-        if (ts.isVariableDeclaration(decl) && ts.isIdentifier(decl.name) && decl.initializer) {
-          if (ts.isConditionalExpression(decl.initializer)) {
-            const trueBranch = decl.initializer.whenTrue;
-            const falseBranch = decl.initializer.whenFalse;
-
-            // Helper to check if a branch is a module function declaration
-            const isModuleFuncBranch = (branch: ts.Expression): boolean => {
-              if (!ts.isIdentifier(branch)) return false;
-              let branchSymbol = getCachedTypeSymbol(typeChecker, branch);
-              if (!branchSymbol) return false;
-
-              if (branchSymbol.flags & ts.SymbolFlags.Alias) {
-                branchSymbol = typeChecker.getAliasedSymbol(branchSymbol);
-              }
-
-              if (!branchSymbol || !branchSymbol.declarations) return false;
-
-              return branchSymbol.declarations.some(d => {
-                if (ts.isFunctionDeclaration(d)) {
-                  const parent = d.parent;
-                  return parent && ts.isSourceFile(parent);
-                }
-                return false;
-              });
-            };
-
-            // If both branches are module functions, this variable points to a module function
-            if (isModuleFuncBranch(trueBranch) && isModuleFuncBranch(falseBranch)) {
-              return true;
-            }
-          }
-        }
-      }
-      return false;
-    };
-
-    // Skip flagging if expression is a variable pointing to module function declarations
-    const isModuleFunctionCall = isExpressionVariablePointingToModuleFunction(expression);
-
-    if (isModuleFunctionCall) {
-      // Don't flag calls to variables pointing to module functions, but continue processing for other aspects
-    } else if (isFunctionReference(expression, typeChecker)) {
+    if (!selectsModuleFunction(expression, typeChecker) && (
+      isFunctionReference(expression, typeChecker) ||
+      (ts.isCallExpression(expression) && getCachedType(typeChecker, expression).getCallSignatures().length > 0) ||
+      (ts.isIdentifier(expression) && expression[ClosureInfoFlag.IsTranspiledAsClosure])
+    )) {
       assignClosureFlagToNode(expression, ClosureInfoFlag.RequiresClosureCall, true);
       assignClosureFlagToNode(node, ClosureInfoFlag.RequiresClosureCall, true);
       assignClosureFlagToNode(node, ClosureInfoFlag.IsTranspiledAsFunctionCall, true);
-    } else if (ts.isCallExpression(expression)) {
-      // Handle nested calls (e.g., outer()())
-      const innerType = getCachedType(typeChecker, expression);
-      if (innerType.getCallSignatures().length > 0) {
-        assignClosureFlagToNode(expression, ClosureInfoFlag.RequiresClosureCall, true);
-        assignClosureFlagToNode(node, ClosureInfoFlag.RequiresClosureCall, true);
-        assignClosureFlagToNode(node, ClosureInfoFlag.IsTranspiledAsFunctionCall, true);
-      }
-    } else if (ts.isIdentifier(expression) && expression[ClosureInfoFlag.IsTranspiledAsClosure]) {
-      assignClosureFlagToNode(expression, ClosureInfoFlag.RequiresClosureCall, true);
-      assignClosureFlagToNode(node, ClosureInfoFlag.RequiresClosureCall, true);
-      assignClosureFlagToNode(node, ClosureInfoFlag.IsTranspiledAsFunctionCall, true);
-    } else if (ts.isNonNullExpression(expression) || (ts.isPropertyAccessExpression(node) && ts.isOptionalChain(node))) {
-      // // Handle non-null expressions (e.g., foo!())
-      // const innerType = getCachedType(typeChecker, expression);
-      // if (innerType.getCallSignatures().length > 0) {
-      //   assignClosureFlagToNode(expression, ClosureInfoFlag.RequiresClosureCall, true);
-      //   assignClosureFlagToNode(node, ClosureInfoFlag.RequiresClosureCall, true);
-      //   assignClosureFlagToNode(node, ClosureInfoFlag.IsTranspiledAsFunctionCall, true);
-      // }
-    } else if (ts.isPropertyAccessExpression(expression)) {
-      if (isFunctionReference(expression, typeChecker)) {
-        assignClosureFlagToNode(expression, ClosureInfoFlag.RequiresClosureCall, true);
-        assignClosureFlagToNode(node, ClosureInfoFlag.RequiresClosureCall, true);
-        assignClosureFlagToNode(node, ClosureInfoFlag.IsTranspiledAsFunctionCall, true);
-      }
     }
-    //might not work for non identifier expressions
-    const symbol = getCachedTypeSymbol(typeChecker, node.expression);
+    const symbol = getCachedTypeSymbol(typeChecker, expression);
     if (!symbol) return false;
 
     // Check if the expression is already flagged as a closure (e.g., pointerToF)
@@ -1387,78 +1095,26 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
     const parent = node.parent;
     if (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.left === node) return;
 
-    if (isConditionalContext(node)) {
-      return;
-    }
+    if (isDirectlyInvoked(node) || isConditionalContext(node)) return;
 
     const symbol = getCachedTypeSymbol(typeChecker, node.name);
     const isMethod = symbol?.declarations?.some(d => ts.isMethodDeclaration(d) || ts.isMethodSignature(d));
 
-    // Skip methods when invoked, but not function-typed properties
-    // if (isMethod && ts.isCallExpression(parent) && parent.expression === node) return;
-    if (isMethod && (ts.isNonNullExpression(node.parent) && isDirectlyInvoked(node.parent)) || isDirectlyInvoked(node)) return;
-
-    // Set requiresInstanceThisArg for method pointers passed as call arguments
     if (isMethod && ts.isCallExpression(parent) && parent.expression !== node && parent.arguments.includes(node)) {
       assignClosureFlagToNode(node, ClosureInfoFlag.RequiresInstanceThisArg, true);
-      const funcInfo = computeFunctionInfoForTarget(node, typeChecker);
-      if (funcInfo) {
-        assignFunctionInfo(node, funcInfo);
-      }
-
     }
-
-    // NEW: Use isFunctionReference to check if this property access is a function reference
-    if (isFunctionReference(node, typeChecker)) {
-      assignClosureFlagToNode(node, ClosureInfoFlag.RequiresClosureCall, true);
-      assignClosureFlagToNode(node.name, ClosureInfoFlag.RequiresClosureCall, true); // Flag the property name (e.g., 'adder')
-      const funcInfo = computeFunctionInfoForTarget(node, typeChecker);
-      if (funcInfo) {
-        assignFunctionInfo(node, funcInfo);
-      }
-    }
-
-    // Fallback: Check if the property has a call signature or its declarations are flagged
-    if (hasCallSignature(node) || (symbol?.declarations?.some(d => d[ClosureInfoFlag.RequiresClosureCall]))) {
+    if (readsClosureCallFlag(parent) && (hasCallSignature(node, typeChecker) ||
+        symbol?.declarations?.some(d => d[ClosureInfoFlag.RequiresClosureCall]) || isFunctionReference(node, typeChecker))) {
       assignClosureFlagToNode(node, ClosureInfoFlag.RequiresClosureCall, true);
       assignClosureFlagToNode(node.name, ClosureInfoFlag.RequiresClosureCall, true);
-      const funcInfo = computeFunctionInfoForTarget(node, typeChecker);
-      if (funcInfo) {
-        assignFunctionInfo(node, funcInfo);
-      }
     }
-
-    if (isMethod) {
-      assignClosureFlagToNode(node, ClosureInfoFlag.IsTranspiledAsClosure, true);
-      const funcInfo = computeFunctionInfoForTarget(node, typeChecker);
-      if (funcInfo) {
-        assignFunctionInfo(node, funcInfo);
-      }
-    }
-
-    return;
-  }
-
-  if (ts.isCallExpression(node)) {
-    const expression = node.expression;
-    if (isFunctionReference(expression, typeChecker)) {
-      assignClosureFlagToNode(expression, ClosureInfoFlag.RequiresClosureCall, true);
-      assignClosureFlagToNode(node, ClosureInfoFlag.RequiresClosureCall, true);
-      const funcInfo = computeFunctionInfoForTarget(node, typeChecker);
-      if (funcInfo) {
-        assignFunctionInfo(node, funcInfo);
-      }
-      const funcInfo2 = computeFunctionInfoForTarget(expression, typeChecker);
-      if (funcInfo2) {
-        assignFunctionInfo(node, funcInfo);
-      }
-    }
+    if (isMethod) assignClosureFlagToNode(node, ClosureInfoFlag.IsTranspiledAsClosure, true);
     return;
   }
 
   if (ts.isParameter(node)) {
     const paramType = getCachedType(typeChecker, node);
-    if (paramType?.getCallSignatures().length > 0 || isFunctionReference(node, typeChecker)) {
+    if (paramType?.getCallSignatures().length > 0) {
       assignClosureFlagToNode(node.name, ClosureInfoFlag.RequiresClosureCall, true);
     }
 
@@ -1472,30 +1128,14 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
         const functionDeclarations = functionSymbol.declarations;
         for (const decl of functionDeclarations) {
           if (ts.isCallExpression(decl.parent)) {
-            const funcInfo = computeFunctionInfoForTarget(node, typeChecker);
             const argument = decl.parent.arguments[paramIndex];
             if (argument && (argument[ClosureInfoFlag.RequiresClosureCall] || isFunctionReference(argument, typeChecker))) {
               assignClosureFlagToNode(node.name, ClosureInfoFlag.RequiresClosureCall, true);
-              if (funcInfo) {
-                assignFunctionInfo(node.name, funcInfo);
-              }
-
             }
           }
         }
       }
     }
-  }
-
-  if (ts.isPropertyDeclaration(node)) {
-    if (hasCallSignature(node) || isFunctionReference(node, typeChecker)) {
-      assignClosureFlagToNode(node.name, ClosureInfoFlag.RequiresClosureCall, true);
-      const funcInfo = computeFunctionInfoForTarget(node, typeChecker);
-      if (funcInfo) {
-        assignFunctionInfo(node, funcInfo);
-      }
-    }
-    return;
   }
 
   if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
@@ -1504,7 +1144,7 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
 
 
     // Handle PropertyAccessExpression assignments (e.g., obj.method = func)
-    if ((right[ClosureInfoFlag.RequiresClosureCall] || isFunctionReference(right, typeChecker)) && ts.isPropertyAccessExpression(left)) {
+    if (ts.isPropertyAccessExpression(left) && (right[ClosureInfoFlag.RequiresClosureCall] || isFunctionReference(right, typeChecker))) {
       assignClosureFlagToNode(left, ClosureInfoFlag.RequiresClosureCall, true);
       // NEW: Also flag the property name (e.g., 'adder') and its symbol
       assignClosureFlagToNode(left.name, ClosureInfoFlag.RequiresClosureCall, true);
@@ -1518,30 +1158,6 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
 
     // Handle Identifier assignments (e.g., const runner = func or const runner = condition ? func1 : func2)
     if (ts.isIdentifier(left)) {
-      // Helper to check if an identifier is a module function declaration (should NOT be wrapped)
-      const isModuleFunctionDeclaration = (identifier: ts.Identifier): boolean => {
-        if (!ts.isIdentifier(identifier)) return false;
-        let symbol = getCachedTypeSymbol(typeChecker, identifier);
-        if (!symbol) return false;
-
-        // Resolve import alias if needed (same as isRealFunction)
-        if (symbol.flags & ts.SymbolFlags.Alias) {
-          symbol = typeChecker.getAliasedSymbol(symbol);
-        }
-
-        if (!symbol || !symbol.declarations) return false;
-
-        // Check if it's a function declaration in a module (SourceFile parent)
-        return symbol.declarations.some(d => {
-          if (ts.isFunctionDeclaration(d)) {
-            const parent = d.parent;
-            return parent && ts.isSourceFile(parent);
-          }
-          return false;
-        });
-      };
-
-      // Check if right side is a function reference or conditional expression with function references
       let shouldFlag = false;
 
       if (ts.isConditionalExpression(right)) {
@@ -1550,8 +1166,8 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
         const falseBranch = right.whenFalse;
 
         // Don't flag if both branches are module function declarations
-        const trueIsModuleFunc = ts.isIdentifier(trueBranch) && isModuleFunctionDeclaration(trueBranch);
-        const falseIsModuleFunc = ts.isIdentifier(falseBranch) && isModuleFunctionDeclaration(falseBranch);
+        const trueIsModuleFunc = isModuleFunctionDeclaration(trueBranch, typeChecker);
+        const falseIsModuleFunc = isModuleFunctionDeclaration(falseBranch, typeChecker);
 
         if (trueIsModuleFunc && falseIsModuleFunc) {
           shouldFlag = false; // Both branches are module functions, don't flag
@@ -1561,7 +1177,7 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
         }
       } else {
         // For non-conditional assignments, check if right side is a module function
-        const rightIsModuleFunc = ts.isIdentifier(right) && isModuleFunctionDeclaration(right);
+        const rightIsModuleFunc = isModuleFunctionDeclaration(right, typeChecker);
         if (!rightIsModuleFunc) {
           shouldFlag =
             right[ClosureInfoFlag.RequiresClosureCall] ||
@@ -1586,73 +1202,26 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
   }
 
   if (ts.isIdentifier(node)) {
-    if (isConditionalContext(node)) {
-      return; // Early exit for cases like if (someFuncPointer)
-    }
-
-    // Helper to check if an identifier references a variable that points to a module function declaration
-    const isVariablePointingToModuleFunction = (identifier: ts.Identifier): boolean => {
-      const symbol = getCachedTypeSymbol(typeChecker, identifier);
-      if (!symbol) return false;
-
-      // Check if this identifier is a variable declaration
-      const declarations = symbol.getDeclarations();
-      for (const decl of declarations || []) {
-        if (ts.isVariableDeclaration(decl) && ts.isIdentifier(decl.name) && decl.initializer) {
-          // Check if the initializer is a conditional expression with module function branches
-          if (ts.isConditionalExpression(decl.initializer)) {
-            const trueBranch = decl.initializer.whenTrue;
-            const falseBranch = decl.initializer.whenFalse;
-
-            // Helper to check if a branch is a module function declaration
-            const isModuleFuncBranch = (branch: ts.Expression): boolean => {
-              if (!ts.isIdentifier(branch)) return false;
-              let branchSymbol = getCachedTypeSymbol(typeChecker, branch);
-              if (!branchSymbol) return false;
-
-              if (branchSymbol.flags & ts.SymbolFlags.Alias) {
-                branchSymbol = typeChecker.getAliasedSymbol(branchSymbol);
-              }
-
-              if (!branchSymbol || !branchSymbol.declarations) return false;
-
-              return branchSymbol.declarations.some(d => {
-                if (ts.isFunctionDeclaration(d)) {
-                  const parent = d.parent;
-                  return parent && ts.isSourceFile(parent);
-                }
-                return false;
-              });
-            };
-
-            // If both branches are module functions, this variable points to a module function
-            if (isModuleFuncBranch(trueBranch) && isModuleFuncBranch(falseBranch)) {
-              return true;
-            }
-          }
-        }
-      }
-      return false;
-    };
+    const direct = node.parent;
+    if (ts.isPropertyAccessExpression(direct) ||
+        (ts.isPropertyAssignment(direct) && direct.initializer !== node) ||
+        (ts.isVariableDeclaration(direct) && direct.initializer !== node) ||
+        (ts.isBinaryExpression(direct) && (direct.right !== node || direct.operatorToken.kind !== ts.SyntaxKind.EqualsToken))) return;
+    const { valueNode, parent } = unwrapOuterTransparentExpressions(node);
+    if (!parent || (!ts.isCallExpression(parent) && !ts.isVariableDeclaration(parent) &&
+        !ts.isBinaryExpression(parent) && !ts.isConditionalExpression(parent) &&
+        !ts.isArrayLiteralExpression(parent) && !ts.isPropertyAssignment(parent) &&
+        !ts.isShorthandPropertyAssignment(parent)) || isConditionalContext(node)) return;
 
     if (isFunctionReference(node, typeChecker)) {
       // Don't flag if this identifier references a variable pointing to a module function
-      if (isVariablePointingToModuleFunction(node)) {
+      if (selectsModuleFunction(node, typeChecker)) {
         return; // Don't flag module function references
       }
 
       assignClosureFlagToNode(node, ClosureInfoFlag.RequiresClosureCall, true);
     }
-    const { valueNode, parent } = unwrapOuterTransparentExpressions(node);
-
-    // Exclude invocation and declaration contexts
-    const isInvokedOrDeclared =
-      (!!parent && ts.isCallExpression(parent) && parent.expression === valueNode) || // e.g., _add(), (_add as any)()
-      (ts.isPropertyAccessExpression(node.parent) &&
-        ts.isCallExpression(node.parent.parent) &&
-        node.parent.parent.expression === node.parent) || // e.g., this.setOnAdd(...)
-      (ts.isFunctionDeclaration(node.parent) && node.parent.name === node) || // e.g., function _add(...)
-      (ts.isMethodDeclaration(node.parent) && node.parent.name === node); // e.g., configure() {...}
+    const isInvokedOrDeclared = ts.isCallExpression(parent) && parent.expression === valueNode;
 
     // Include assignments and argument passing as valid contexts for wrapping
     const isAssignedOrPassed =
@@ -1684,10 +1253,6 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
         if (valueNode !== node) {
           assignClosureFlagToNode(valueNode, ClosureInfoFlag.IsTranspiledAsClosure, true);
         }
-        const funcInfo = computeFunctionInfoForTarget(node, typeChecker);
-        if (funcInfo) {
-          assignFunctionInfo(node, funcInfo);
-        }
         if (parent && ts.isVariableDeclaration(parent) && parent.initializer === valueNode && ts.isIdentifier(parent.name)) {
           assignClosureFlagToNode(parent.name, ClosureInfoFlag.RequiresClosureCall, true);
         } else if (
@@ -1706,18 +1271,8 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
             }
           });
         }
-        // ES6 shorthand `{ add }`: the identifier is simultaneously the property
-        // NAME and VALUE. Babel splits it into separate key/value nodes whose
-        // `tsNode` both back-map to the ShorthandPropertyAssignment (not this
-        // inner identifier), so the emit-side closure wrap keyed on the value's
-        // tsNode never sees the flag. Mirror the flag + function info onto the
-        // ShorthandPropertyAssignment so the value renders as an
-        // hs_function_create closure like the longhand `{ add: add }` form.
         if (ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node) {
           assignClosureFlagToNode(node.parent, ClosureInfoFlag.IsTranspiledAsClosure, true);
-          if (funcInfo) {
-            assignFunctionInfo(node.parent, funcInfo);
-          }
         }
       }
     }
@@ -1855,7 +1410,7 @@ function isConditionalBranchPassedAsCallArgument(node: ts.Node): boolean {
     valueNode.parent.arguments.includes(valueNode as ts.Expression);
 }
 
-function hasCallSignature(node: ts.Node): boolean {
+function hasCallSignature(node: ts.Node, typeChecker: ts.TypeChecker): boolean {
   if (!ts.isIdentifier(node) && !ts.isPropertyAccessExpression(node)) return false;
   const type = getCachedType(typeChecker, node);
   if (!type) return false;
@@ -1897,7 +1452,7 @@ function isFunctionPropertyValueInObjectLiteral(node: ts.Node, typeChecker: ts.T
     }
   }
   if (keyText) {
-    const contextualType = typeChecker.getContextualType(objectLiteral);
+    const contextualType = getObjectContext(typeChecker, objectLiteral);
     const memberSymbol = contextualType ? typeChecker.getPropertyOfType(contextualType, keyText) : undefined;
     const isMethodSignatureMember = !!memberSymbol?.declarations?.some(
       (d) => ts.isMethodSignature(d) || ts.isMethodDeclaration(d)
@@ -1937,14 +1492,14 @@ function isFunctionReference(node: ts.Node, typeChecker: ts.TypeChecker): boolea
   const isInvocation = ts.isCallExpression(parent) && parent.expression === reference;
   const isVarAssignmentRHS = (ts.isVariableDeclaration(parent) && parent.initializer === reference) ||
     (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.right === reference && ts.isIdentifier(parent.left));
-  const isPropertyAccessForMethod = ts.isPropertyAccessExpression(node) && isClassMethodOrFunctionPointer(node, typeChecker);
   // Shorthand object-literal property value `{ add }`: the identifier IS the
   // property-name node, so none of the above contexts match. It is still a
   // function reference used as a value (mirrors the longhand `{ add: add }`),
   // so accept it here and rely on the shorthand-aware symbol resolution below.
   const isShorthandPropertyValue = ts.isShorthandPropertyAssignment(parent) && parent.name === node;
 
-  if (!isInvocation && !isVarAssignmentRHS && !isPropertyAccessForMethod && !isShorthandPropertyValue) {
+  if (!isInvocation && !isVarAssignmentRHS && !isShorthandPropertyValue &&
+      (!ts.isPropertyAccessExpression(node) || !isClassMethodOrFunctionPointer(node, typeChecker))) {
     return false;
   }
 
@@ -2126,12 +1681,22 @@ function isImportedFunctionObject(symbol: ts.Symbol, typeChecker: ts.TypeChecker
         return true; // Arrow function or function expression → Wrap in BrightScript function object
       }
       const type = getCachedType(typeChecker, decl);
-      if (type && (typeChecker.typeToString(type) === 'Function' || type.getCallSignatures().length > 0)) {
+      if (type && (type.getCallSignatures().length > 0 || isFunctionType(type, typeChecker))) {
         return true; // Function type or callable → Wrap
       }
     }
   }
   return false;
+}
+
+const functionTypes = new WeakMap<ts.Type, boolean>();
+
+function isFunctionType(type: ts.Type, checker: ts.TypeChecker): boolean {
+  const cached = functionTypes.get(type);
+  if (cached !== undefined) return cached;
+  const result = checker.typeToString(type) === 'Function';
+  functionTypes.set(type, result);
+  return result;
 }
 
 function isFunctionObject(node: ts.Node, typeChecker: ts.TypeChecker): boolean {
@@ -2160,7 +1725,7 @@ function isFunctionObject(node: ts.Node, typeChecker: ts.TypeChecker): boolean {
       return false; // Top-level function declaration
     }
 
-    if (type && (typeChecker.typeToString(type) === 'Function' || type.getCallSignatures().length > 0)) {
+    if (type && (type.getCallSignatures().length > 0 || isFunctionType(type, typeChecker))) {
       return true; // Function type or callable, requires wrapping
     }
 
@@ -2204,7 +1769,7 @@ function isFunctionObjectInModule(symbol: ts.Symbol, typeChecker: ts.TypeChecker
         return true; // Arrow function or function expression → Wrap
       }
       const type = getCachedType(typeChecker, decl);
-      if (type && (typeChecker.typeToString(type) === 'Function' || type.getCallSignatures().length > 0)) {
+      if (type && (type.getCallSignatures().length > 0 || isFunctionType(type, typeChecker))) {
         return true; // Function type or callable → Wrap
       }
     }
@@ -2218,202 +1783,6 @@ function isFunctionObjectInModule(symbol: ts.Symbol, typeChecker: ts.TypeChecker
 ///////////////////
 ///////////////////
 ///////////////////
-
-function getResolvedFunctionDeclaration(node: ts.Node, typeChecker: ts.TypeChecker): ts.Node | null {
-  // Handle common node types that might resolve to a function
-  let symbol: ts.Symbol | undefined;
-
-  if (ts.isIdentifier(node)) {
-    symbol = getCachedTypeSymbol(typeChecker, node);
-  } else if (ts.isPropertyAccessExpression(node)) {
-    symbol = getCachedTypeSymbol(typeChecker, node.name);
-  } else if (ts.isElementAccessExpression(node)) {
-    // Handle array-like access (e.g., arr[0])
-    const type = getCachedType(typeChecker, node);
-    if (type && type.getCallSignatures().length > 0) {
-      // Check the base expression for a declaration
-      const baseSymbol = getCachedTypeSymbol(typeChecker, node.expression); // e.g., "arr"
-      if (baseSymbol && baseSymbol.declarations && baseSymbol.declarations.length > 0) {
-        const baseDecl = baseSymbol.declarations[0];
-        if (ts.isVariableDeclaration(baseDecl) || ts.isPropertyDeclaration(baseDecl)) {
-          return baseDecl.initializer && (ts.isArrowFunction(baseDecl.initializer) || ts.isFunctionExpression(baseDecl.initializer))
-            ? baseDecl.initializer
-            : baseDecl;
-        }
-      }
-      // Fallback to type symbol if no base declaration
-      symbol = type.symbol;
-      if (type.symbol && (type.symbol.escapedName === 'Function' || (type.symbol.flags & ts.SymbolFlags.Function) > 0)) {
-        // Type indicates a function, but no specific declaration—return null and let caller decide
-        return null;
-      }
-    } else {
-      return null; // Not callable
-    }
-  } else if (ts.isNonNullExpression(node)) {
-    // Recursively resolve the inner expression, ignoring the "!" operator
-    return getResolvedFunctionDeclaration(node.expression, typeChecker);
-  } else if (ts.isCallExpression(node)) {
-    // Recursively resolve the callee
-    return getResolvedFunctionDeclaration(node.expression, typeChecker);
-  } else if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
-    // Direct function nodes
-    return node;
-  } else {
-    return null; // Not a function-related node
-  }
-
-  if (!symbol || !symbol.declarations || symbol.declarations.length === 0) {
-    return null;
-  }
-
-  // Resolve aliases (e.g., imports)
-  let resolvedSymbol = symbol;
-  if (symbol.flags & ts.SymbolFlags.Alias) {
-    resolvedSymbol = typeChecker.getAliasedSymbol(symbol);
-  }
-
-  // Find the first function-like declaration
-  for (const decl of resolvedSymbol.declarations) {
-    if (ts.isFunctionDeclaration(decl) || ts.isMethodDeclaration(decl) ||
-      ts.isArrowFunction(decl) || ts.isFunctionExpression(decl)) {
-      return decl;
-    } else if (ts.isPropertyDeclaration(decl) && decl.initializer) {
-      if (ts.isArrowFunction(decl.initializer) || ts.isFunctionExpression(decl.initializer)) {
-        return decl.initializer;
-      }
-    } else if (ts.isVariableDeclaration(decl) && decl.initializer) {
-      if (ts.isArrowFunction(decl.initializer) || ts.isFunctionExpression(decl.initializer)) {
-        return decl.initializer;
-      }
-    }
-  }
-
-  // Leverage existing utilities for validation
-  if (isRealFunction(node, typeChecker) || isFunctionReference(node, typeChecker)) {
-    // If utilities confirm it’s a function but no direct match, use first declaration
-    return resolvedSymbol.declarations[0];
-  }
-
-  return null; // No function declaration found
-}
-
-//Sadly this is not quite working right
-function computeFunctionInfoForTarget(node: ts.Node, typeChecker: ts.TypeChecker): FunctionInfo | null {
-  // console.info(`Computing FunctionInfo for ${ts.SyntaxKind[node.kind]}: "${node.getText()}"`);
-
-  const declaration = getResolvedFunctionDeclaration(node, typeChecker);
-  if (!declaration) {
-    // console.info(`No declaration found for ${ts.SyntaxKind[node.kind]}: "${node.getText()}"`);
-    return null;
-  }
-
-  // console.info(`Found declaration: ${ts.SyntaxKind[declaration.kind]} - "${declaration.getText()}"`);
-
-  let funcNode: ts.Node | null = null;
-  if (ts.isPropertyDeclaration(declaration) && declaration.initializer) {
-    if (ts.isArrowFunction(declaration.initializer) || ts.isFunctionExpression(declaration.initializer)) {
-      funcNode = declaration.initializer;
-      // console.info(`Using initializer: ${ts.SyntaxKind[funcNode.kind]} - "${funcNode.getText()}"`);
-    } else {
-      // console.info(`Initializer is not a function: ${ts.SyntaxKind[declaration.initializer.kind]} - "${declaration.initializer.getText()}"`);
-      return null;
-    }
-  } else if (ts.isFunctionDeclaration(declaration) || ts.isMethodDeclaration(declaration) ||
-    ts.isArrowFunction(declaration) || ts.isFunctionExpression(declaration)) {
-    funcNode = declaration;
-    // console.info(`Direct function node: ${ts.SyntaxKind[funcNode.kind]} - "${funcNode.getText()}"`);
-  } else {
-    // Fallback: Check the declared type to infer function-ness
-    const declaredType = getCachedType(typeChecker, declaration);
-    if (declaredType?.getCallSignatures().length > 0) {
-      funcNode = declaration; // Not a real function node, but enough to assign FunctionInfo
-    } else {
-      return null; // Not callable
-    }
-  }
-
-  if (!funcNode) {
-    // console.info(`No function node resolved`);
-    return null;
-  }
-
-  let isArrowFunction = false;
-  let isGlobalFunction = false;
-  let isExportedFunction = false;
-  let isClassMethod = false;
-  let isDeclaredLocally = false;
-  let requiresFunctionWrapper = false;
-  let requiresCallInvocation = false;
-  let requiresInstanceThisArg = false;
-  let isSpecialBindCall = false;
-  let isTranspiledAsClosure = false;
-  let isTranspiledAsFunctionCall = false;
-
-  // Determine function properties from funcNode
-  if (ts.isFunctionDeclaration(funcNode)) {
-    isGlobalFunction = ts.isSourceFile(funcNode.parent) && !funcNode.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword);
-    isExportedFunction = funcNode.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword);
-    isDeclaredLocally = !isGlobalFunction && !isExportedFunction && funcNode.parent && !ts.isSourceFile(funcNode.parent);
-  } else if (ts.isMethodDeclaration(funcNode)) {
-    isClassMethod = true;
-  } else if (ts.isArrowFunction(funcNode)) {
-    isArrowFunction = true;
-    isDeclaredLocally = true;
-  } else if (ts.isFunctionExpression(funcNode)) {
-    isDeclaredLocally = true;
-  }
-
-  // Use the original node (PropertyAccessExpression) for context-based flags
-  const parent = node.parent;
-
-  // Context-based flags
-  // const isInvocation = ts.isCallExpression(parent) && parent.expression === node;
-  const isInvocation = isDirectlyInvoked(node as any);
-  const isBindCall = ts.isCallExpression(parent) && ts.isPropertyAccessExpression(parent.expression) &&
-    parent.expression.name.getText().toLowerCase() === 'bind';
-
-  if (isArrowFunction || ts.isFunctionExpression(funcNode) || (ts.isFunctionDeclaration(funcNode) && isDeclaredLocally)) {
-    requiresFunctionWrapper = true;
-    requiresCallInvocation = true;
-    isTranspiledAsClosure = true;
-  } else if (isRealFunction(node, typeChecker)) {
-    requiresCallInvocation = true;
-  } else if (isClassMethod) {
-    requiresCallInvocation = true;
-    if (!isInvocation) {
-      requiresFunctionWrapper = true;
-      requiresInstanceThisArg = true;
-      isTranspiledAsClosure = true;
-    }
-  }
-
-  if (isInvocation && isFunctionReference(node, typeChecker)) {
-    isTranspiledAsFunctionCall = true;
-  }
-
-  if (isBindCall) {
-    isSpecialBindCall = true;
-    if (!isArrowFunction && isClassMethod) {
-      requiresInstanceThisArg = true;
-    }
-  }
-
-  return {
-    declaration: funcNode,
-    isArrowFunction,
-    isGlobalFunction,
-    isExportedFunction,
-    isClassMethod,
-    isDeclaredLocally,
-    requiresFunctionWrapper,
-    requiresCallInvocation,
-    requiresInstanceThisArg,
-    isSpecialBindCall,
-    isTranspiledAsClosure,
-    isTranspiledAsFunctionCall
-  };
-}
 
 function isDirectlyInvoked(node: ts.Node): boolean {
   while (ts.isParenthesizedExpression(node.parent) || ts.isAsExpression(node.parent) || ts.isTypeAssertionExpression(node.parent) || ts.isNonNullExpression(node.parent) || ts.isSatisfiesExpression(node.parent)) {

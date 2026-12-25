@@ -1,11 +1,12 @@
 /**
  * File-level exclusion: only true when hs:exclude-from-platform roku appears
  * in the comment-only prefix (before any executable code). Line-level directives
- * (after code starts) are handled by isSkippingNode in BabelProgram.
+ * (after code starts) are handled by isSkippingNode in Emitter.
  */
 export function hasExcludeFromPlatformRokuDirective(content: string): boolean {
-  const lines = content.split(/\r?\n/);
   const directiveRegex = /hs:exclude-from-platform\s+roku/i;
+  if (!directiveRegex.test(content)) return false;
+  const lines = content.split(/\r?\n/);
   let inBlockComment = false;
 
   for (let i = 0; i < lines.length; i++) {

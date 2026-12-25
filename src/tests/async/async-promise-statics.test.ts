@@ -445,7 +445,7 @@ describe('async/await: Promise statics, PortPromise ticking and caller-side chai
   // emits the method with its exact declared arity and the call site with the call-site
   // arity, so BrightScript crashes with:
   //   "Type Mismatch: $anon accepts at most 0 argument(s), but received 1"
-  // See src/babel/FunctionManager.ts:37 (param emission) - there is neither arity
+  // See src/emitter/FunctionManager.ts:37 (param emission) - there is neither arity
   // padding nor a diagnostic for implementations narrower than their interface method.
   it('awaited PortPromise is resolved by TimerService._tick draining a fake port (tier-3 item 29)', async () => {
     const suite = await transpileAndRunBrs([

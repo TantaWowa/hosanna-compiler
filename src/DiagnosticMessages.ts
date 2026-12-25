@@ -1,5 +1,5 @@
 import { type HsDiagnostic } from './interfaces.js';
-import { ClassDeclaration, SourceLocation } from '@babel/types';
+import type { ClassDeclaration, SourceLocation } from './ir/index.js';
 import { getRangeFromLoc, getRangeFromSourceLocation } from './utils.js';
 import { ISourceLocation } from './HsFile.js';
 import { DiagnosticSeverity } from './DiagnosticSeverity.js';
@@ -1397,7 +1397,7 @@ export const DiagnosticMessages = {
       HsDiagnosticCode.TranspileError,
       DiagnosticSeverity.TranspileError,
       loc,
-      false // Use getRangeFromLoc for Babel SourceLocation (start/end); callers pass node.loc
+      false
     );
   },
 

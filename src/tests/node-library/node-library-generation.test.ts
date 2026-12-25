@@ -545,6 +545,31 @@ describe('Roku node library generation', () => {
     ]);
   });
 
+  it('validates decorators on nested classes when inline classes only raise a warning', async () => {
+    const builder = new ProgramBuilder();
+    try {
+      await builder.runTestFiles([
+        new HsTestFile('source/factory.ts', `
+          function sgTop(_target: unknown, _propertyKey: string) {}
+          export function makeItem() {
+            class LocalItem {
+              @sgTop title = '';
+            }
+            return new LocalItem();
+          }
+        `),
+      ], false, { ...generationOptions, diagnosticSeverityOverrides: { 'HS-1062': 'warn' } });
+      const reports = builder.program.getDiagnostics();
+      expect(reports.map(d => d.code)).toEqual([
+        HsDiagnosticCode.InvalidNodeLibraryDecoratorUsage,
+        HsDiagnosticCode.InlineClassNotAllowed,
+      ]);
+      expect(reports[0].message).toContain('@sgTop');
+    } finally {
+      builder.program?.cleanup();
+    }
+  });
+
   it('reports invalid node library decorator usage with HS-1134', async () => {
     const builder = new ProgramBuilder();
 

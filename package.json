@@ -4,7 +4,6 @@
   "private": true,
   "description": "TypeScript to BrightScript compiler and hsc CLI for Roku",
   "keywords": [
-    "babel-plugin",
     "typescript"
   ],
   "engines": {
@@ -67,15 +66,6 @@
   },
   "author": "George Cook",
   "devDependencies": {
-    "@babel/core": "^7.24.7",
-    "@babel/plugin-proposal-decorators": "^7.24.7",
-    "@babel/plugin-proposal-nullish-coalescing-operator": "^7.18.6",
-    "@babel/plugin-proposal-optional-chaining": "^7.21.0",
-    "@babel/plugin-transform-nullish-coalescing-operator": "^7.24.7",
-    "@babel/plugin-transform-optional-chaining": "^7.24.7",
-    "@babel/plugin-transform-typescript": "^7.24.7",
-    "@babel/preset-env": "^7.4.2",
-    "@babel/preset-typescript": "^7.3.3",
     "@eslint/js": "^9.13.0",
     "@release-it/conventional-changelog": "^10.0.6",
     "@rokucommunity/logger": "0.3.9",
@@ -87,7 +77,6 @@
     "@types/yargs": "17.0.32",
     "@typescript-eslint/eslint-plugin": "^8.10.0",
     "@typescript-eslint/parser": "^8.10.0",
-    "babel-plugin-macros": "2.5.1",
     "brightscript-formatter": "1.4.0",
     "brs-engine": "1.8.9",
     "chokidar": "3.6.0",
@@ -118,11 +107,7 @@
     "pkg": "^5.8.1"
   },
   "dependencies": {
-    "@babel/parser": "^7.28.3",
-    "@babel/traverse": "^7.24.7",
-    "@babel/types": "^7.27.1",
     "@tantawowa/hosanna-supported-apis": "2.1.0",
-    "@types/babel__traverse": "^7.28.0",
     "chalk": "^4.1.2",
     "esm": "3.2.25",
     "fast-glob": "^3.3.2",

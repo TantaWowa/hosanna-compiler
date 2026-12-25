@@ -1,8 +1,9 @@
-import { traverseFast, type File, type Node, type Statement } from '@babel/types';
+import { traverseFast, type Node, type Statement } from './ir/index.js';
 import ts from 'typescript';
-import { registerDeclaration } from './babel/BabelProgram.js';
-import { getInlineLiteralForModuleItem } from './babel/module-const-inline.js';
-import type { TranspileState } from './babel/TranspileState.js';
+import { interfaceForDispatch } from './emitter/ClassManager.js';
+import { registerDeclaration } from './emitter/Emitter.js';
+import { getInlineLiteralForModuleItem } from './emitter/module-const-inline.js';
+import type { TranspileState } from './emitter/TranspileState.js';
 import type { HsFile } from './HsFile.js';
 import { ModuleItem } from './interfaces.js';
 import { ClosureInfoFlag } from './typescript/TSProgram.js';
@@ -24,7 +25,7 @@ function declaration(statement: Statement) {
 }
 
 function declarationNodes(file: HsFile, localTypes: boolean) {
-  const program = (file.ast as File).program;
+  const program = file.ast.program;
   const source = file.tsSourceFile;
   if (!localTypes) return { statements: source.statements, body: program.body.map(declaration) };
 
@@ -56,7 +57,7 @@ export function captureDeclarations(file: HsFile, state: TranspileState, localTy
     if (node?.type === 'TSEnumDeclaration') {
       declarations.push([i]);
     } else if (node?.type === 'ClassDeclaration' || node?.type === 'TSInterfaceDeclaration') {
-      const source = node['tsNode'] as ts.ClassDeclaration | ts.InterfaceDeclaration;
+      const source = node.type === 'ClassDeclaration' ? node.tsNode as ts.ClassDeclaration : interfaceForDispatch(node);
       const sourceIndex = statements.indexOf(source);
       if (!source?.members || sourceIndex < 0) return;
       if (node.type === 'ClassDeclaration' && !node['hsImportItem']) return;
@@ -82,13 +83,14 @@ export function captureDeclarations(file: HsFile, state: TranspileState, localTy
 }
 
 function link(node: Node, source: ts.Node) {
-  node['tsNode'] = source;
-  source['babelNode'] = node;
+  node.tsNode = source;
+  source.irNode = node;
 }
 
 export function restoreDeclarations(file: HsFile, state: TranspileState, metadata: DeclarationMetadata) {
-  const program = (file.ast as File).program;
+  const program = file.ast.program;
   const { statements, body } = declarationNodes(file, metadata.localTypes);
+  file.hasNestedTypes = metadata.localTypes;
   file.directiveMap = metadata.directives;
   if (Object.keys(file.directiveMap).length) file.buildSuppressionMap();
   for (const statement of statements) {

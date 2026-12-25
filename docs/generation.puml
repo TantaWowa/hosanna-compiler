@@ -7,10 +7,14 @@ RECTANGLE Program {
   +run(): void
 }
 
-RECTANGLE BabelProgram {
-  +state: any
-  +ast: any
-  +walkAst(): void
+RECTANGLE TSProgram {
+  +load()
+  +analyzeFile()
+}
+
+RECTANGLE Emitter {
+  +prepare()
+  +transpile()
 }
 
 RECTANGLE SourceGenerator {
@@ -27,6 +31,8 @@ RECTANGLE SourceGenerator {
 }
 
 RECTANGLE HsFile {
+  +tsSourceFile: ts.SourceFile
+  +ast: File
   +srcPath: string
   +transpiledCode: string
   +fileContents: string
@@ -34,8 +40,9 @@ RECTANGLE HsFile {
   +transpile(options: HsFileTranspileOptions): void
 }
 
-Program --> "1" BabelProgram
+Program --> "1" TSProgram
+Program --> "1" Emitter
 Program --> "1" SourceGenerator
-BabelProgram --> "many" HsFile
+Emitter --> "many" HsFile
 SourceGenerator --> "many" HsFile
 @enduml

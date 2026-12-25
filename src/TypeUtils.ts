@@ -1,18 +1,23 @@
 import ts, { isIdentifier } from 'typescript';
-import { HSBabelNode, HsTSNode, IteratorType, LogicalExpressionNodeType, ModuleItem } from './interfaces.js';
-import { TranspileState } from './babel/TranspileState';
-import { BOOLEAN_NUMBER_BINARY_OPERATORS, EQUALITY_BINARY_OPERATORS, Expression, ClassDeclaration, Identifier, isBinaryExpression, isCallExpression, isLogicalExpression, isExportDefaultDeclaration, isExportNamedDeclaration, isThisExpression, MemberExpression, isClassDeclaration, isOptionalCallExpression, Declaration } from '@babel/types';
+import { EmissionNode, HsTSNode, IteratorType, LogicalExpressionNodeType, ModuleItem } from './interfaces.js';
+import { TranspileState } from './emitter/TranspileState';
+import {
+  BOOLEAN_NUMBER_BINARY_OPERATORS, EQUALITY_BINARY_OPERATORS, isBinaryExpression, isCallExpression,
+  isClassDeclaration, isExportDefaultDeclaration, isExportNamedDeclaration, isLogicalExpression,
+  isOptionalCallExpression, isThisExpression,
+  type ClassDeclaration, type Declaration, type Expression, type Identifier, type MemberExpression, type NodePath,
+} from './ir/index.js';
 import { HsFile } from './HsFile.js';
-import { chunks } from './babel/BabelUtils.js';
+import { chunks } from './emitter/EmitUtils.js';
+import { isRequiredBrsNodeMethodAccess } from './emitter/brs-node-utils.js';
 import { addTranspileDiagnostic } from './diagnosticUtils.js';
 import { DiagnosticMessages } from './DiagnosticMessages.js';
-import { NodePath } from '@babel/core';
-import { shouldRenderAsEqualsTrue } from './babel/node-rendering-utils.js';
+import { shouldRenderAsEqualsTrue } from './emitter/node-rendering-utils.js';
 
-export function isNodeArrayLike(state: TranspileState, sourceNode?: HSBabelNode): boolean {
-  const babelNode = sourceNode || state.node;
-  if (babelNode.tsNode) {
-    const type = getCachedType(state.file.typeChecker, babelNode.tsNode);
+export function isNodeArrayLike(state: TranspileState, sourceNode?: EmissionNode): boolean {
+  const irNode = sourceNode || state.node;
+  if (irNode.tsNode) {
+    const type = getCachedType(state.file.typeChecker, irNode.tsNode);
     if (state.file.typeChecker.isArrayLikeType(type)) {
       return true;
     }
@@ -25,9 +30,9 @@ export function isNodeArrayLike(state: TranspileState, sourceNode?: HSBabelNode)
   return false;
 }
 
-export function getIteratorTypeForNode(state: TranspileState, fullyResolve = true, sourceNode?: HSBabelNode): IteratorType {
-  const babelNode = sourceNode || state.node;
-  const tsNode = babelNode.tsNode;
+export function getIteratorTypeForNode(state: TranspileState, fullyResolve = true, sourceNode?: EmissionNode): IteratorType {
+  const irNode = sourceNode || state.node;
+  const tsNode = irNode.tsNode;
   let iteratorType = IteratorType.None;
 
   if (!tsNode) {
@@ -85,7 +90,7 @@ function isSceneGraphNodeTypeLabel(name: string): boolean {
   return /ISG\w*Node|ISGN\w+|IBrsNode|ISGROSGNode|roSGNode/i.test(name);
 }
 
-export function isSceneGraphNodeType(state: TranspileState, node: HSBabelNode | undefined): boolean {
+export function isSceneGraphNodeType(state: TranspileState, node: EmissionNode | undefined): boolean {
   if (!node?.tsNode) {
     return false;
   }
@@ -177,7 +182,7 @@ function classifyForInRhsType(checker: ts.TypeChecker, type: ts.Type): ForInRhsC
  * SceneGraph node interfaces may be classified as OtherIterable; detect them before
  * treating OtherIterable as unsupported.
  */
-export function classifyForInRhs(state: TranspileState, right: HSBabelNode, iteratorType: IteratorType): ForInRhsClass {
+export function classifyForInRhs(state: TranspileState, right: EmissionNode, iteratorType: IteratorType): ForInRhsClass {
   const tsNode = right.tsNode;
   if (!tsNode) {
     return 'unsupported';
@@ -209,9 +214,9 @@ export function classifyForInRhs(state: TranspileState, right: HSBabelNode, iter
 }
 
 
-export function isNodeReturnArrayLike(state: TranspileState, node: HSBabelNode): boolean {
-  const babelNode = node || state.node;
-  const tsNode = babelNode.tsNode;
+export function isNodeReturnArrayLike(state: TranspileState, node: EmissionNode): boolean {
+  const irNode = node || state.node;
+  const tsNode = irNode.tsNode;
 
   if (tsNode) {
     const type = getCachedType(state.file.typeChecker, tsNode);
@@ -246,20 +251,20 @@ export function findParentCallExpression(tsNode: ts.Node, state: TranspileState)
   return undefined;
 }
 
-export function isAnyType(state: TranspileState, sourceNode?: HSBabelNode): boolean {
-  const babelNode = sourceNode || state.node;
-  if (babelNode.tsNode) {
-    const type = getCachedType(state.file.typeChecker, babelNode.tsNode);
+export function isAnyType(state: TranspileState, sourceNode?: EmissionNode): boolean {
+  const irNode = sourceNode || state.node;
+  if (irNode.tsNode) {
+    const type = getCachedType(state.file.typeChecker, irNode.tsNode);
     // Use the type flags to check if the type is 'any'
     return (type.flags & ts.TypeFlags.Any) !== 0;
   }
 }
 
 /** True when the expression is typed `unknown` (top type / needs narrowing like `any` for equality codegen). */
-export function isUnknownType(state: TranspileState, sourceNode?: HSBabelNode): boolean {
-  const babelNode = sourceNode || state.node;
-  if (babelNode.tsNode) {
-    const type = getCachedType(state.file.typeChecker, babelNode.tsNode);
+export function isUnknownType(state: TranspileState, sourceNode?: EmissionNode): boolean {
+  const irNode = sourceNode || state.node;
+  if (irNode.tsNode) {
+    const type = getCachedType(state.file.typeChecker, irNode.tsNode);
     return (type.flags & ts.TypeFlags.Unknown) !== 0;
   }
   return false;
@@ -336,8 +341,8 @@ export function isNodeAnyType(node: ts.Node, typeChcker: ts.TypeChecker): boolea
   return (type.flags & ts.TypeFlags.Any) !== 0;
 }
 
-export function isNodeOrReturnArrayLike(node: HSBabelNode, state: TranspileState): boolean {
-  return checkIfArrayLike((node as any).tsNode, state.file.typeChecker) || isNodeReturnArrayLike(state, node as HSBabelNode)
+export function isNodeOrReturnArrayLike(node: EmissionNode, state: TranspileState): boolean {
+  return checkIfArrayLike((node as any).tsNode, state.file.typeChecker) || isNodeReturnArrayLike(state, node as EmissionNode)
 }
 
 function getIteratorTypeForTypeReference(typeReference: ts.TypeReference, state: TranspileState): IteratorType {
@@ -371,8 +376,8 @@ function getIteratorTypeForSymbolName(symbolName: string | undefined, iterableTy
   }
 }
 
-export function checkIfstaticMember(node: MemberExpression & HSBabelNode, state: TranspileState): boolean {
-  const tsNode = node.tsNode;  // Assume you have linked the Babel node to its TypeScript node
+export function checkIfstaticMember(node: MemberExpression & EmissionNode, state: TranspileState): boolean {
+  const tsNode = node.tsNode;
 
   if (!tsNode) {
     return false;
@@ -396,7 +401,7 @@ export function checkIfstaticMember(node: MemberExpression & HSBabelNode, state:
   return false;
 }
 
-export function getHsModuleItemForStaticClassAccess(object: Identifier & HSBabelNode, property: Identifier, state: TranspileState): undefined | ModuleItem {
+export function getHsModuleItemForStaticClassAccess(object: Identifier & EmissionNode, property: Identifier, state: TranspileState): undefined | ModuleItem {
 
   const tsNode = object.tsNode;
 
@@ -406,15 +411,15 @@ export function getHsModuleItemForStaticClassAccess(object: Identifier & HSBabel
   if (isThisExpression(object)) {
     // Traverse up the AST to find the enclosing method or function
     const enclosingFunction = findEnclosingFunctionOrMethod(tsNode, state);
-    if (!(enclosingFunction?.babelNode as any)?.static) {
+    if (!(enclosingFunction?.irNode as any)?.static) {
       return undefined;
     }
-    const parentBabel = (enclosingFunction?.parent as any)?.babelNode;
-    const classNode = (isClassDeclaration(parentBabel)
-      ? parentBabel
-      : (isExportNamedDeclaration(parentBabel) || isExportDefaultDeclaration(parentBabel))
-        ? (parentBabel as any).declaration
-        : undefined) as (HSBabelNode & ClassDeclaration) | undefined;
+    const parentIR = (enclosingFunction?.parent as any)?.irNode;
+    const classNode = (isClassDeclaration(parentIR)
+      ? parentIR
+      : (isExportNamedDeclaration(parentIR) || isExportDefaultDeclaration(parentIR))
+        ? (parentIR as any).declaration
+        : undefined) as (EmissionNode & ClassDeclaration) | undefined;
 
     if (classNode) {
       const className = classNode.id?.name;
@@ -428,7 +433,7 @@ export function getHsModuleItemForStaticClassAccess(object: Identifier & HSBabel
 
   //if we are pointing to a class, we will have the declaration
   // 2. are we a class reference, inside of the same?
-  const classNode = object?.hsImportItem?.nodePath?.node as HSBabelNode;
+  const classNode = object?.hsImportItem?.nodePath?.node as EmissionNode;
   if (isClassDeclaration(classNode)) {
     return classNode.hsImportItem as ModuleItem;
   }
@@ -648,10 +653,10 @@ function resolveTypeToClassDeclaration(type: ts.Type, state: TranspileState): ts
   return undefined;
 }
 
-let stringType: ts.Type;
-let numberType: ts.Type;
+const stringLikeTypes = new WeakMap<ts.Type, boolean>();
+const numberLikeTypes = new WeakMap<ts.Type, boolean>();
 
-export function isStringType(node: HSBabelNode, file: HsFile): boolean {
+export function isStringType(node: EmissionNode, file: HsFile): boolean {
   const type = getCachedType(file.typeChecker, node.tsNode);
   return (type.getFlags() & ts.TypeFlags.String) !== 0;
 }
@@ -662,9 +667,7 @@ export function _isTsTypeNumberLikeType(type: ts.Type, typeChecker: ts.TypeCheck
     return true;
   }
 
-  if (!numberType) {
-    numberType = typeChecker.getBaseTypeOfLiteralType(typeChecker.getNumberType());
-  }
+  const numberType = typeChecker.getNumberType();
   // Check if the type is assignable to the string type
   if (typeChecker.isTypeAssignableTo(type, numberType) && (type.flags & ts.TypeFlags.Any) === 0) {
     return true;
@@ -694,14 +697,20 @@ export function _isTsTypeNumberLikeType(type: ts.Type, typeChecker: ts.TypeCheck
 }
 
 
-export function isTsTypeNumberLikeType(type: ts.Type, typeChecker: ts.TypeChecker) {
+export function isTsTypeNumberLikeType(type: ts.Type, typeChecker: ts.TypeChecker): boolean {
+  const cached = numberLikeTypes.get(type);
+  if (cached !== undefined) return cached;
+  const result = checkNumberLikeType(type, typeChecker);
+  numberLikeTypes.set(type, result);
+  return result;
+}
+
+function checkNumberLikeType(type: ts.Type, typeChecker: ts.TypeChecker): boolean {
   if ((type.flags & ts.TypeFlags.NumberLike) !== 0) {
     return true;
   }
 
-  if (!numberType) {
-    numberType = typeChecker.getBaseTypeOfLiteralType(typeChecker.getNumberType());
-  }
+  const numberType = typeChecker.getNumberType();
 
   // Explicitly check for number type assignability
   if (
@@ -736,10 +745,16 @@ export function isTsTypeNumberLikeType(type: ts.Type, typeChecker: ts.TypeChecke
   return false;
 }
 
-export function isTsTypeStringLikeType(type: ts.Type, typeChecker: ts.TypeChecker) {
-  if (!stringType) {
-    stringType = typeChecker.getBaseTypeOfLiteralType(typeChecker.getStringType());
-  }
+export function isTsTypeStringLikeType(type: ts.Type, typeChecker: ts.TypeChecker): boolean {
+  const cached = stringLikeTypes.get(type);
+  if (cached !== undefined) return cached;
+  const result = checkStringLikeType(type, typeChecker);
+  stringLikeTypes.set(type, result);
+  return result;
+}
+
+function checkStringLikeType(type: ts.Type, typeChecker: ts.TypeChecker): boolean {
+  const stringType = typeChecker.getStringType();
 
   // Check if the type is assignable to the string type
   if (typeChecker.isTypeAssignableTo(type, stringType) && (type.flags & ts.TypeFlags.Any) === 0) {
@@ -788,7 +803,7 @@ export function isAsyncFunctionPointerType(type: ts.Type | undefined, checker: t
   return false;
 }
 
-export function getCallSignaturesForCallExpression(sourceNode: HSBabelNode, tsNode: ts.Node, state: TranspileState): readonly ts.Signature[] {
+export function getCallSignaturesForCallExpression(sourceNode: EmissionNode, tsNode: ts.Node, state: TranspileState): readonly ts.Signature[] {
   if (isCallExpression(sourceNode)) {
     const tsCallexpression = findParentCallExpression(tsNode, state) as HsTSNode;
 
@@ -841,29 +856,13 @@ export function isNullableType(type: ts.Type, typeChecker: ts.TypeChecker, decla
 }
 
 export function getDeclarationNode(node: ts.Node, checker: ts.TypeChecker): ts.Declaration | undefined {
-  // Ensure the node has a symbol (identifiers typically do)
-  let symbol = checker.getSymbolAtLocation(node);
-
-  if (symbol && symbol.declarations && symbol.declarations.length > 0) {
-    // Return the first declaration (usually there's only one for variables/constants)
-    return symbol.declarations[0];
-  }
-
-  const possibleExpressionNode = (node as any).expression;
-  if (possibleExpressionNode) {
-    symbol = checker.getSymbolAtLocation(possibleExpressionNode);
-  }
-
-  if (symbol && symbol.declarations && symbol.declarations.length > 0) {
-    // Return the first declaration (usually there's only one for variables/constants)
-    return symbol.declarations[0];
-  }
-
-
-  return undefined; // If no symbol or declaration is found
+  const symbol = getCachedTypeSymbol(checker, node);
+  if (symbol?.declarations?.length) return symbol.declarations[0];
+  const target = (node as ts.Node & { expression?: ts.Expression }).expression;
+  return target && getCachedTypeSymbol(checker, target)?.declarations?.[0];
 }
 
-export function isStateField(node: Node & HSBabelNode, state: TranspileState): boolean {
+export function isStateField(node: Node & EmissionNode, state: TranspileState): boolean {
   if (node.tsNode) {
     const symbol = getCachedTypeSymbol(state.file.typeChecker, node.tsNode);
     const declaration = symbol?.declarations?.[0];
@@ -1051,12 +1050,11 @@ export function hasOnlyComparisons(node: Expression): boolean {
     (EQUALITY_BINARY_OPERATORS.includes(node.operator) || BOOLEAN_NUMBER_BINARY_OPERATORS.includes(node.operator));
 }
 
-export function getNullSafeTrueValueChunks(node: Node & HSBabelNode, state: TranspileState) {
+export function getNullSafeTrueValueChunks(node: Node & EmissionNode, state: TranspileState) {
   // Required methods on native Roku objects are guaranteed by their interface,
   // but evaluating the method reference itself (e.g. roScreen.GetWidth) can
-  // crash on physical devices. The member-expression pass marks these nodes so
-  // every truthiness context can avoid touching the raw method value.
-  if (node['isRequiredBrsNodeMethodAccess']) {
+  // crash on physical devices.
+  if (node.type === 'MemberExpression' && isRequiredBrsNodeMethodAccess(node, state)) {
     return ['true'];
   }
 
@@ -1083,14 +1081,6 @@ export function getNullSafeTrueValueChunks(node: Node & HSBabelNode, state: Tran
   }
 
   const testType = getCachedType(state.file.typeChecker, node.tsNode);
-  const declaratorType = getDeclarationNode(node.tsNode, state.file.typeChecker);
-
-  // const isBooleanType = isTsTypeBooleanLikeType(testType);
-  const isNullable = isNullableType(testType, state.file.typeChecker, declaratorType);
-
-  // Wrap with hs_truthy if it's a state field (could be unset), not boolean-like,
-  // or originates from a value-preserving logical expression whose runtime value
-  // can be invalid or another non-boolean falsy operand.
   if (
     isStateField(node, state) ||
     !isTsTypeBooleanLikeType(testType) ||
@@ -1108,6 +1098,8 @@ export function getNullSafeTrueValueChunks(node: Node & HSBabelNode, state: Tran
     // absent at runtime even when the checker reports plain `boolean` (e.g. with
     // strictNullChecks:false), so it needs the same (true = ...) coercion —
     // matching TS truthiness exactly for boolean|undefined|null.
+    const checker = state.file.typeChecker;
+    const isNullable = isNullableType(testType, checker, getDeclarationNode(node.tsNode, checker));
     if (isNullable || isOptionalPropertyAccess(node.tsNode, state.file.typeChecker) || isOptionalChained(node.tsNode) || ts.isElementAccessExpression(node.tsNode)) {
       // BRS compares left to right: group a binary operand before comparing it to true.
       const valueChunks = isBinaryExpression(node) ? ['(', ...chunks(node), ')'] : chunks(node);
@@ -1140,6 +1132,30 @@ export function isStrictBooleanType(type: ts.Type | undefined): boolean {
 }
 
 
+export function isNestedType(node: ts.Node): boolean {
+  switch (node.kind) {
+    case ts.SyntaxKind.ClassDeclaration:
+    case ts.SyntaxKind.ClassExpression:
+    case ts.SyntaxKind.InterfaceDeclaration:
+    case ts.SyntaxKind.EnumDeclaration:
+    case ts.SyntaxKind.ModuleDeclaration:
+    case ts.SyntaxKind.TypeAliasDeclaration:
+      return !ts.isSourceFile(node.parent);
+    default:
+      return false;
+  }
+}
+
+const objectContexts = new Map<ts.ObjectLiteralExpression, ts.Type | null>();
+
+export function getObjectContext(checker: ts.TypeChecker, node: ts.ObjectLiteralExpression): ts.Type | undefined {
+  const cached = objectContexts.get(node);
+  if (cached !== undefined) return cached ?? undefined;
+  const type = checker.getContextualType(node);
+  objectContexts.set(node, type ?? null);
+  return type;
+}
+
 const typeCache = new Map<ts.Node | undefined, ts.Type>();
 
 export function getCachedType(typeChecker: ts.TypeChecker, tsNode: ts.Node): ts.Type | undefined {
@@ -1151,14 +1167,20 @@ export function getCachedType(typeChecker: ts.TypeChecker, tsNode: ts.Node): ts.
   return type;
 }
 
-const typeSymbolCache = new Map<ts.Node | undefined, ts.Symbol>();
+const typeSymbolCache = new Map<ts.Node, ts.Symbol | null>();
+
+export function hasCachedClassMember(name: ts.MemberName): boolean {
+  const declaration = typeSymbolCache.get(name)?.valueDeclaration;
+  return !!declaration && ts.isClassLike(declaration.parent);
+}
 
 export function getCachedTypeSymbol(typeChecker: ts.TypeChecker, tsNode: ts.Node): ts.Symbol | undefined {
-  let symbol = typeSymbolCache.get(tsNode);
-  if (!symbol) {
-    symbol = typeChecker.getSymbolAtLocation(tsNode);
-    typeSymbolCache.set(tsNode, symbol);
-  }
+  if (!tsNode) return;
+  const key = ts.isPropertyAccessExpression(tsNode) ? tsNode.name : tsNode;
+  const cached = typeSymbolCache.get(key);
+  if (cached !== undefined) return cached ?? undefined;
+  const symbol = typeChecker.getSymbolAtLocation(key);
+  typeSymbolCache.set(key, symbol ?? null);
   return symbol;
 }
 
@@ -1245,6 +1267,7 @@ export function isArrayType(type: ts.Type, checker: ts.TypeChecker): boolean {
 
 // Add cleanup functions to prevent memory leaks
 export function clearTypeCaches() {
+  objectContexts.clear();
   typeCache.clear();
   typeSymbolCache.clear();
   typeSymbolAtLocationCache.clear();
@@ -1570,10 +1593,9 @@ export function getObjectExpressionPropertyType(
     return undefined;
   }
 
-  // Prefer contextual type for object literals (e.g., interface/Record annotations)
-  const contextualType = (ts as any).isExpression && (ts as any).isExpression(objectExpressionTsNode)
-    ? (typeChecker as any).getContextualType(objectExpressionTsNode as any)
-    : undefined;
+  const contextualType = ts.isObjectLiteralExpression(objectExpressionTsNode)
+    ? getObjectContext(typeChecker, objectExpressionTsNode)
+    : ts.isExpression(objectExpressionTsNode) ? typeChecker.getContextualType(objectExpressionTsNode) : undefined;
   const objectType = contextualType || getCachedType(typeChecker, objectExpressionTsNode);
 
   if (!objectType) {
@@ -1597,8 +1619,8 @@ export function isAnnotatedWith(declaration: Declaration, name: string) {
     return false;
   }
   if (declaration['is_decorator_' + name]) return true;
-  if ((declaration as any).babelNode) {
-    if ((declaration as any).babelNode.decorators?.some((d) =>
+  if ((declaration as any).irNode) {
+    if ((declaration as any).irNode.decorators?.some((d) =>
       (isIdentifier(d.expression) && d.expression.name === name) ||
       (isCallExpression(d.expression) && isIdentifier(d.expression.callee) && d.expression.callee.name === name))) {
       declaration['is_decorator_' + name] = true;
@@ -1616,7 +1638,7 @@ export function isOptionalChained(tsNode: ts.Node): boolean {
       ts.isPropertyAccessChain(current) ||
       ts.isElementAccessChain(current) ||
       (ts.isCallExpression(current) && current.questionDotToken)
-      || isOptionalCallExpression(current.babelNode)
+      || isOptionalCallExpression(current.irNode)
     ) {
       return true; // Found optional chain in this access path
     }
@@ -1640,10 +1662,8 @@ export function getValueRenderModeForAssignment(
   const targetType = typeChecker.getTypeOfSymbolAtLocation(targetSymbol, targetTsNode);
 
   // Get source type (e.g., s: any)
-  const sourceType = typeChecker.getTypeAtLocation(sourceTsNode);
-
-  // Boolean scalar
   if (isStrictBooleanType(targetType)) {
+    const sourceType = getCachedType(typeChecker, sourceTsNode);
     if (isStrictBooleanType(sourceType)) {
       return shouldRenderAsEqualsTrue(sourceTsNode, sourceType, state)
         ? LogicalExpressionNodeType.EqualsTrue

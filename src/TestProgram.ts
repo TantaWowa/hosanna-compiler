@@ -10,16 +10,12 @@ export class TestProgram extends Program {
   }
 
   override async run() {
-    this.parseFiles();
+    this.loadInputs();
     await this.execute();
   }
 
-  // override addNonCodeFilesToBuild() {
-  //   //do nothing
-  // }
-
-  override parseFiles() {
-    console.info("loading ASTs for virtualized files...");
+  override loadInputs() {
+    console.info("loading virtual source files...");
 
     for (const file of this.config.files as HsTestFile[]) {
       const hsFile = new HsFile(file.path, file.contents);
@@ -28,11 +24,8 @@ export class TestProgram extends Program {
       if (!hsFile.destinationPkgPath) {
         hsFile.setDestinationPkgPath(hsFile.srcPath);
       }
-      // hsFile.setOutPath(path.resolve(this.config.outDir, file.destinationPkgPath || hsFile.srcPath).replace('.ts', hsFile.destinationExtension));
       hsFile.setOutPath(path.resolve(this.config.outDir, hsFile.destinationPkgPath || hsFile.srcPath).replace('.ts', hsFile.destinationExtension));
       if (hsFile.extension === '.ts') {
-        // hsFile.outPath = replaceExtension(path.resolve(this.config.outDir, hsFile.srcPath), '.ts', hsFile.destinationExtension);
-        // hsFile.setOutPath(hsFile.outPath.replace('.ts', hsFile.destinationExtension));
         hsFile.setDestinationPkgPath(hsFile.destinationPkgPath.replace('.ts', hsFile.destinationExtension));
       } else {
         hsFile.setOutPath(path.resolve(this.config.outDir, hsFile.srcPath));
@@ -40,10 +33,9 @@ export class TestProgram extends Program {
       hsFile.resolvedSourcePath = path.resolve(this.config.rootDir, hsFile.srcPath)
       file.setHsFile(hsFile);
 
-      // this.files[file.path] = hsFile;
       this.files[file.destinationPkgPath || file.path] = hsFile;
       if (hsFile.extension === '.ts') {
-        this.parser.parse(hsFile);
+        this.registerInput(hsFile);
       }
     }
   }

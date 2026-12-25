@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { HsTestFile } from '../../HsFile';
 import { ProgramBuilder } from '../../ProgramBuilder';
-import { ClassManager } from '../../babel/ClassManager';
-import { TranspileState } from '../../babel/TranspileState';
+import { ClassManager } from '../../emitter/ClassManager';
+import { TranspileState } from '../../emitter/TranspileState';
 import type { HsTSNode } from '../../interfaces';
 import { isSceneGraphNodeType } from '../../TypeUtils';
 import { transpileAndExpectBrsErrors, transpileAndRunBrs } from '../../test-utils/test-utils';
@@ -17,7 +17,7 @@ describe('interface tests', async () => {
     const state = new TranspileState(builder.program);
     state.file = test.hsFile;
     const [view, scene, other] = state.file.tsSourceFile.statements;
-    const node = (view as HsTSNode).babelNode;
+    const node = (view as HsTSNode).irNode;
     const stringify = vi.spyOn(state.file.typeChecker, 'typeToString');
     try {
       const classify = () => isSceneGraphNodeType(state, node);

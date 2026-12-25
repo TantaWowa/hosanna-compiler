@@ -1,6 +1,7 @@
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { RawSourceMap, SourceNode } from 'source-map';
 import { MappedSourceNode, type Span, walkSpans } from './lib/MappedSourceNode.js';
+import { decodeSpans, encodeSpans } from './lib/span-cache.js';
 import type { HsFile } from './HsFile.js';
 
 type Block = [start: number, end: number];
@@ -9,6 +10,7 @@ export interface Fragment {
   sources: string[];
   code: Block;
   spans: Block;
+  packed?: boolean;
 }
 
 export interface BundleMap {
@@ -94,10 +96,15 @@ export class EmissionCache {
 
   capture(node: SourceNode, previous?: Fragment): Fragment {
     if (previous) {
-      return { sources: previous.sources, code: this.copy(previous.code), spans: this.copy(previous.spans) };
+      return { ...previous, code: this.copy(previous.code), spans: this.copy(previous.spans) };
     }
     const mapped = node instanceof MappedSourceNode ? node : MappedSourceNode.from(node);
-    return { sources: mapped.sources, code: this.append(pack(mapped.toString())), spans: this.append(pack(mapped.spans)) };
+    const code = this.append(pack(mapped.toString()));
+    const packed = mapped.packedSpans;
+    if (packed) {
+      return { sources: mapped.sources, code, spans: this.append(encodeSpans(packed)), packed: true };
+    }
+    return { sources: mapped.sources, code, spans: this.append(pack(mapped.spans)) };
   }
 }
 
@@ -114,6 +121,8 @@ class CachedSourceNode extends SourceNode {
 
   walk(visit: Parameters<SourceNode['walk']>[0]) {
     const { sources, spans } = this.fragment;
-    walkSpans(this.toString(), sources, unpack<Span[]>(this.bytes.subarray(...spans)), visit);
+    const input = this.bytes.subarray(...spans);
+    const positions = this.fragment.packed ? decodeSpans(input) : unpack<Span[]>(input);
+    walkSpans(this.toString(), sources, positions, visit);
   }
 }

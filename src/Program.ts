@@ -11,20 +11,22 @@ import * as fsExtra from 'fs-extra';
 import * as path from 'path';
 import { HsFile, HsTestFile } from './HsFile.js';
 import { FinalizedHsConfig, HsConfig } from './HsConfig.js';
-import { BabelProgram } from './babel/BabelProgram.js';
+import { LoweringError, lowerFile } from './ir/index.js';
+import { hasExcludeFromPlatformRokuDirective } from './lib/excludeFromPlatformDirective.js';
+import { Emitter } from './emitter/Emitter.js';
 import { HsDiagnostic, IProgram } from './interfaces.js';
 import { DiagnosticSeverity, filterDiagnosticsForDisplay, printDiagnostics } from './diagnosticUtils.js';
 import { TSProgram, TypeScriptValidationError } from './typescript/TSProgram.js';
-import { ClassManager } from './babel/ClassManager.js';
-import { TranspileState } from './babel/TranspileState.js';
-import { ModuleManager } from './babel/ModuleManager.js';
-import { FunctionManager } from './babel/FunctionManager.js';
+import { ClassManager } from './emitter/ClassManager.js';
+import { TranspileState } from './emitter/TranspileState.js';
+import { ModuleManager } from './emitter/ModuleManager.js';
+import { FunctionManager } from './emitter/FunctionManager.js';
 import { SourceGenerator } from './SourceGenerator.js';
-import { createRange, filterPathsWithConfiguredExcludes, getExcludedFilePaths, replaceExtension } from './utils.js';
+import { createRange, getRangeFromLoc, filterPathsWithConfiguredExcludes, getExcludedFilePaths, replaceExtension } from './utils.js';
 import { DiagnosticMessages } from './DiagnosticMessages.js';
 import { BuildStep, startBuildStep, endBuildStep, printTimeReport, getOverallBuildDurationMs, wasTimeoutExceeded, cleanupTimerState } from './timer-utils.js';
 import { generateEmbeddedBrsFileForTests } from './test-utils.js';
-import { clearEnumMap } from './babel/enumMap.js';
+import { clearEnumMap } from './emitter/enumMap.js';
 import { clearTypeCaches } from './TypeUtils.js';
 import { clearVirtualFiles } from './typescript/im-memory-compiler-host.js';
 import { ModuleCache } from './module-cache.js';
@@ -71,7 +73,7 @@ export function isLocalCompilerTranspilerVersion(version: string) {
 }
 
 export class Program implements IProgram {
-  parser!: BabelProgram;
+  readonly emitter: Emitter;
   config!: FinalizedHsConfig;
   classUtil = new ClassManager(this);
   sourceGenerator!: SourceGenerator;
@@ -108,8 +110,7 @@ export class Program implements IProgram {
     this.excludedFilePaths = getExcludedFilePaths(config);
     this.moduleManager = new ModuleManager(this);
 
-    //need to ignore HS2307 from typescript validations
-    this.parser = new BabelProgram(config, this);
+    this.emitter = new Emitter(config, this);
     this.tsProgram = new TSProgram(config, this);
     this.sourceGenerator = new SourceGenerator(config);
   }
@@ -178,10 +179,9 @@ export class Program implements IProgram {
       if (this.config.isVirtualBuild) rmSync(this.config.outDir, { recursive: true, force: true });
       fsExtra.ensureDirSync(this.config.outDir);
 
-      // Time parsing separately from code generation.
-      startBuildStep(BuildStep.Parsing);
-      this.parseFiles();
-      endBuildStep(BuildStep.Parsing);
+      startBuildStep(BuildStep.LoadingInputs);
+      this.loadInputs();
+      endBuildStep(BuildStep.LoadingInputs);
       await this.execute();
     } catch (error) {
       this.outputs?.rollback();
@@ -257,14 +257,11 @@ export class Program implements IProgram {
     }
   }
 
-  protected verifyParsedFiles() {
-    const parsingDiagnostics = this.getDiagnostics();
-    if (parsingDiagnostics.length > 0) {
-      console.error('Encountered errors parsing files');
-      printDiagnostics(parsingDiagnostics, this.config, this);
-      // process.exit(1);
-      throw new Error('Encountered errors parsing files');
-    }
+  protected verifyInputs() {
+    const diagnostics = this.getDiagnostics();
+    if (!diagnostics.length) return;
+    printDiagnostics(diagnostics, this.config, this);
+    throw new Error('Encountered errors loading source files');
   }
 
   protected async execute() {
@@ -273,21 +270,7 @@ export class Program implements IProgram {
     try {
       startBuildStep(BuildStep.All);
 
-      // TEMPORARILY DISABLED: Start periodic timeout checking if configured
-      // const timeoutMaxSeconds = this.config.maxSecondsBeforeTimeout;
-      // console.info(`🔍 Timeout config: maxSeconds=${timeoutMaxSeconds}, refreshRate=${this.config.timeoutRefreshRateMs}ms`);
-      // if (typeof timeoutMaxSeconds === 'number' && timeoutMaxSeconds > 0) {
-      //   console.info(`⏰ Starting timeout checking: max=${timeoutMaxSeconds}s, refresh=${this.config.timeoutRefreshRateMs}ms`);
-      //   startTimeoutChecking(timeoutMaxSeconds, () => {
-      //     // This callback is no longer used - timeout is checked via flag
-      //   }, this.config.timeoutRefreshRateMs);
-      // } else {
-      //   console.info(`⏰ No timeout checking configured (maxSeconds: ${timeoutMaxSeconds})`);
-      // }
-
-      // BuildStep.Parsing is timed around parseFiles() in run(); this only
-      // verifies the already-parsed result
-      this.verifyParsedFiles();
+      this.verifyInputs();
 
       startBuildStep(BuildStep.LoadingTSProgram);
       await this.loadTSProgram();
@@ -672,9 +655,14 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
     return this.excludedFilePaths.has(absolutePath);
   }
 
-  protected parseFiles() {
+  protected registerInput(file: HsFile) {
+    file.program = this;
+    file.isExcludedFromPlatform = hasExcludeFromPlatformRokuDirective(file.fileContents);
+  }
+
+  protected loadInputs() {
     if (this.config.logLevel && this.getLogLevelNumber(this.config.logLevel as any) >= 4) {
-      console.debug('loading ASTs for files...');
+      console.debug('loading source files...');
     }
 
     const fileEntries = this.getFilePathsFromFiles(this.config.files);
@@ -703,7 +691,7 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
         file.destinationExtension = file.destinationExtension.replace('.ts', file.destinationExtension);
         file.resolvedSourcePath = path.join(this.config.rootDir, file.srcPath);
         this.files[filePath] = file;
-        this.parser.parse(file);
+        this.registerInput(file);
       } else {
         if (this.config.logLevel && this.getLogLevelNumber(this.config.logLevel as any) >= 4) {
           console.debug('skipping folder ' + filePath);
@@ -865,7 +853,6 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
       }
       transpileState.file = file;
       file.attachTsSourceFile(this.tsProgram);
-      // file.typeChecker = this.tsProgram.checker;
       file.typeChecker = this.tsProgram.tsProgram.getTypeChecker();
       file.tsProgram = this.tsProgram.tsProgram;
       if (!file.tsSourceFile) {
@@ -900,6 +887,16 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
         }
         continue;
       }
+      try {
+        file.ast = lowerFile(file.tsSourceFile, this.config.transpileOptions?.enableAsyncAwait === true);
+      } catch (error) {
+        file.addDiagnostic({
+          ...DiagnosticMessages.genericParserMessage(error instanceof Error ? error.message : String(error)),
+          range: error instanceof LoweringError ? getRangeFromLoc(error.loc) : createRange(0, 0, 0, 0),
+        });
+        transpileState.isErrorDetected = true;
+        continue;
+      }
       if (!this.moduleCache?.startFile(file)) this.prepareFile(file, transpileState);
       this.moduleCache?.finishFile(file);
     }
@@ -916,16 +913,12 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
       throw new Error(`Encountered errors during preprocessing${formatDiagnosticSummaryForError(preprocessingDiagnostics)}`);
     }
 
-    //Note ViewStructs as aa's has been deprecated - the box is fast enough for the struct classes
-    // identifyPotentialStructCalls(transpileState);
     this.finishTranspile(transpileState);
   }
 
   private prepareFile(file: HsFile, state: TranspileState, declarationsRegistered = false) {
-    [file.tsNodeMap, file.tsNodeByEndPositionMap] = this.tsProgram.createTsNodeMap(file.tsSourceFile, file, state, declarationsRegistered);
-    this.parser.preprocessAST(file, state, declarationsRegistered);
-    file.tsNodeMap.clear();
-    file.tsNodeByEndPositionMap.clear();
+    this.tsProgram.analyzeFile(file.tsSourceFile, file, state, declarationsRegistered);
+    this.emitter.prepare(file, state, declarationsRegistered);
   }
 
   private finishTranspile(transpileState: TranspileState) {
@@ -951,7 +944,7 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
       const reuse = this.moduleCache?.restore(file);
       if (reuse === 'reused') continue;
       if (reuse === 'prepare-body') this.prepareFile(file, transpileState, true);
-      if (!this.parser.transpile(file, transpileState)) {
+      if (!this.emitter.transpile(file, transpileState)) {
         console.warn('errors detected during transpile');
         const parsingDiagnostics = this.getDiagnostics();
         if (parsingDiagnostics.length > 0) {

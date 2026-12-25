@@ -2,22 +2,33 @@
 actor User
 
 User -> Program: run()
-Program -> TSProgram: preTranspile()
-Program -> TSProgram: mapNodes()
-Program -> BabelProgram: startTranspilation()
-BabelProgram -> BabelVisitor: walkAST()
-BabelVisitor -> FunctionManager: handleFunction()
-FunctionManager --> BabelVisitor: process function
+Program -> TSProgram: load()
+TSProgram --> Program: checked TypeScript program
 
-BabelVisitor -> ModuleManager: handleImport()
-ModuleManager --> BabelVisitor: process import
+loop each input
+  Program -> Lowerer: lowerFile(sourceFile)
+  Lowerer --> Program: typed IR
+  alt reusable declarations
+    Program -> ModuleCache: restoreDeclarations()
+  else analyze the module
+    Program -> TSProgram: analyzeFile()
+    Program -> Emitter: prepare()
+    Emitter -> Binder: bindProgram()
+    Binder --> Emitter: lexical scopes and paths
+  end
+end
 
-BabelVisitor -> SourceGenerator: generateSourceNode()
-SourceGenerator --> BabelVisitor: return source node
-
-BabelVisitor -> BabelProgram: finish visit
-BabelProgram -> SourceGenerator: finalize and write files
-SourceGenerator --> BabelProgram: write bundled files
-
-Program --> User: Transpilation complete
+Program -> ClassManager: validateAndFinishProcessingClassesAndInterfaces()
+loop each output module
+  alt reusable output
+    Program -> ModuleCache: restore()
+  else emit module
+    Program -> Emitter: transpile()
+    Emitter -> EmitVisitor: run handlers in source order
+    EmitVisitor --> Emitter: BrightScript chunks with source locations
+  end
+  Program -> SourceGenerator: transpile(file)
+end
+Program -> SourceGenerator: writeFiles()
+Program --> User: build result
 @enduml

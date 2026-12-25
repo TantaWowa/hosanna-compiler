@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { SourceMapConsumer } from 'source-map';
 
 let cwd: string;
 const write = (file: string, text: string) => writeFileSync(path.join(cwd, file), text);
@@ -49,6 +50,76 @@ it('sanity: compares emitted bundles outside outDir, maps, runtime files, XML an
   expect(verified.output).toContain('Verified 6 outputs and 0 diagnostics');
   expect(read('output/source/source-0.brs')).toContain('return 200');
   expect(JSON.parse(read('output/source/source-0.brs.map')).sourcesContent).toContain(read('main.ts'));
+}, 30000);
+
+it('sanity: maps a UTF-8 byte order mark only on the first line across rebuilds', async () => {
+  project();
+  const input = '\uFEFFexport function count(): number { const value = 317;\r\n  return value + 921;\r\n}';
+  write('main.ts', input);
+  const check = async () => {
+    const source = read('main.ts');
+    const code = read('output/source/source-0.brs').split('\n');
+    const map = JSON.parse(read('output/source/source-0.brs.map'));
+    expect(map.sourcesContent[map.sources.indexOf('main.ts')]).toBe(source);
+    await SourceMapConsumer.with(map, undefined, consumer => {
+      for (const [i, token] of ['317', '921'].entries()) {
+        const row = code.findIndex(line => line.includes(token));
+        expect(row).toBeGreaterThanOrEqual(0);
+        const position = consumer.originalPositionFor({ line: row + 1, column: code[row].indexOf(token) });
+        expect(position).toMatchObject({ line: i + 1, column: source.split('\r\n')[i].indexOf(token) });
+      }
+    });
+    return map;
+  };
+  expect(run().status).toBe(0);
+  await check();
+  write('other.ts', "import { count } from './main'; export function other() { return count() + 1; }");
+  const edited = run();
+  expect(edited.status, edited.output).toBe(0);
+  expect(edited.output).toContain('Reused 1 of 2 BrightScript modules');
+  const incremental = await check();
+  expect(run('dist/cli.js', '--forceRebuild').status).toBe(0);
+  expect(await check()).toEqual(incremental);
+  write('main.ts', input.slice(1));
+  expect(run().status).toBe(0);
+  await check();
+  write('main.ts', input);
+  expect(run().status).toBe(0);
+  expect(await check()).toEqual(incremental);
+}, 30000);
+
+it('sanity: locates the first-line diagnostic after a UTF-8 byte order mark with incremental checking disabled', () => {
+  project();
+  const config = JSON.parse(read('tsconfig.json'));
+  config.compilerOptions.incremental = false;
+  write('tsconfig.json', JSON.stringify(config));
+  const input = '\uFEFFexport function count(n: Date) { return 1; }';
+  write('main.ts', input);
+  write('other.ts', 'export const other = 1;');
+  const result = run();
+  const column = input.indexOf('Date');
+  expect(result.status).toBe(1);
+  expect(result.output).toContain('main.ts lines 1-1, cols ' + column + '-' + (column + 4) + ' - error HS-1083');
+});
+
+it('sanity: compares two forced rebuilds using a reference checkout', () => {
+  project();
+  expect(run().status).toBe(0);
+  mkdirSync(path.join(cwd, 'reference/dist'), { recursive: true });
+  write('reference/dist/config-utils.js', `
+    const config = require(${JSON.stringify(path.resolve('dist/config-utils.js'))});
+    exports.normalizeAndResolveConfig = options => {
+      require('node:fs').writeFileSync('reference-options.json', JSON.stringify(options));
+      return config.normalizeAndResolveConfig(options);
+    };
+  `);
+  write('reference/dist/Program.js', `exports.Program = require(${JSON.stringify(path.resolve('dist/Program.js'))}).Program;`);
+  const verified = run('scripts/verify-incremental.mjs', '--reference', 'reference');
+  expect(verified.status, verified.output).toBe(0);
+  expect(JSON.parse(read('reference-options.json'))).toEqual({ project: 'hsconfig.json', forceRebuild: true });
+  expect(verified.output).toMatch(/Reference \d+ ms, clean \d+ ms/);
+  expect(verified.output).not.toContain('Build cache hit');
+  expect(verified.output).toContain('Verified 6 outputs and 0 diagnostics');
 }, 30000);
 
 it('sanity: removes stale package files after a failed edit and recovers with clean output', () => {

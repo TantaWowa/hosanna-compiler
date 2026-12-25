@@ -1,12 +1,14 @@
 import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 
-async function build(project, forceRebuild) {
-  const { normalizeAndResolveConfig } = await import('../dist/config-utils.js');
-  const { Program } = await import('../dist/Program.js');
+async function build(project, forceRebuild, reference) {
+  const dist = reference ? pathToFileURL(resolve(reference, 'dist') + sep) : new URL('../dist/', import.meta.url);
+  const { normalizeAndResolveConfig } = await import(new URL('config-utils.js', dist));
+  const { Program } = await import(new URL('Program.js', dist));
   const config = normalizeAndResolveConfig({ project, forceRebuild });
   if (config.isVirtualBuild || !config.isWritingFiles) throw new Error('Verification requires a project that writes files.');
   const program = new Program(config);
@@ -40,9 +42,12 @@ async function build(project, forceRebuild) {
   return { error, outputs, diagnostics, ms };
 }
 
-function run(project, forceRebuild) {
+function run(project, forceRebuild, reference) {
+  const args = ['--project', project];
+  if (forceRebuild) args.push('--clean');
+  if (reference) args.push('--reference', reference);
   return new Promise((resolve, reject) => {
-    const child = fork(new URL(import.meta.url), ['--project', project, ...(forceRebuild ? ['--clean'] : [])]);
+    const child = fork(new URL(import.meta.url), args);
     let report;
     child.once('message', message => { report = message; });
     child.once('error', reject);
@@ -53,28 +58,35 @@ function run(project, forceRebuild) {
   });
 }
 
-const { values } = parseArgs({ options: { project: { type: 'string', default: 'hsconfig.json' }, clean: { type: 'boolean' } } });
+const { values } = parseArgs({
+  options: {
+    project: { type: 'string', default: 'hsconfig.json' },
+    clean: { type: 'boolean' },
+    reference: { type: 'string' },
+  },
+});
 if (!statSync(values.project, { throwIfNoEntry: false })?.isFile()) {
   throw new Error(`Project file not found at ${values.project}`);
 }
 if (process.send) {
-  process.send(await build(values.project, !!values.clean));
+  process.send(await build(values.project, !!values.clean, values.reference));
 } else {
-  const incremental = await run(values.project, false);
+  const label = values.reference ? 'Reference' : 'Incremental';
+  const first = await run(values.project, !!values.reference, values.reference);
   const clean = await run(values.project, true);
-  console.log(`Incremental ${incremental.ms} ms, clean ${clean.ms} ms`);
-  const paths = new Set([...Object.keys(incremental.outputs), ...Object.keys(clean.outputs)]);
-  const differences = [...paths].filter(file => incremental.outputs[file] !== clean.outputs[file]);
-  for (let i = 0; i < Math.max(incremental.diagnostics.length, clean.diagnostics.length); i++) {
-    const a = incremental.diagnostics[i];
+  console.log(`${label} ${first.ms} ms, clean ${clean.ms} ms`);
+  const paths = new Set([...Object.keys(first.outputs), ...Object.keys(clean.outputs)]);
+  const differences = [...paths].filter(file => first.outputs[file] !== clean.outputs[file]);
+  for (let i = 0; i < Math.max(first.diagnostics.length, clean.diagnostics.length); i++) {
+    const a = first.diagnostics[i];
     const b = clean.diagnostics[i];
     if (!isDeepStrictEqual(a, b)) {
-      differences.push(`diagnostics at #${i + 1} (incremental ${JSON.stringify(a) ?? 'missing'}, clean ${JSON.stringify(b) ?? 'missing'})`);
+      differences.push(`diagnostics at #${i + 1} (${label.toLowerCase()} ${JSON.stringify(a) ?? 'missing'}, clean ${JSON.stringify(b) ?? 'missing'})`);
       break;
     }
   }
-  if (incremental.error !== clean.error) differences.push('build result');
-  if (differences.length) throw new Error(`Incremental build differs from clean build in ${differences.join(', ')}`);
+  if (first.error !== clean.error) differences.push('build result');
+  if (differences.length) throw new Error(`${label} build differs from clean build in ${differences.join(', ')}`);
   if (clean.error) throw new Error(clean.error);
   console.log(`Verified ${paths.size} outputs and ${clean.diagnostics.length} diagnostics against a clean build`);
 }

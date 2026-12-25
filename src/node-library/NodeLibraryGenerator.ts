@@ -193,6 +193,14 @@ function removeGeneratedXmlScriptTemplates(program: Program): void {
     .filter(template => !template.path.startsWith(`${NODE_LIBRARY_GENERATED_ROOT}/`));
 }
 
+function forEachDeclaration(file: HsFile, handle: (node: ts.ClassDeclaration | ts.InterfaceDeclaration) => void) {
+  function visit(node: ts.Node) {
+    if (ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node)) handle(node);
+    if (file.hasNestedTypes !== false) ts.forEachChild(node, visit);
+  }
+  for (const statement of file.tsSourceFile.statements) visit(statement);
+}
+
 function collectNodeLibraryClasses(program: Program): NodeLibraryClass[] {
   const nodeClasses: NodeLibraryClass[] = [];
 
@@ -202,7 +210,7 @@ function collectNodeLibraryClasses(program: Program): NodeLibraryClass[] {
       continue;
     }
 
-    const visit = (node: ts.Node) => {
+    forEachDeclaration(file, node => {
       if (ts.isClassDeclaration(node) && node.name) {
         const classInfo = collectClass(program, node);
         if (classInfo) {
@@ -211,10 +219,7 @@ function collectNodeLibraryClasses(program: Program): NodeLibraryClass[] {
           validateNoNodeLibraryMemberDecoratorsOutsideNodeClass(program, node);
         }
       }
-      ts.forEachChild(node, visit);
-    };
-
-    visit(sourceFile);
+    });
   }
 
   return nodeClasses;
@@ -628,13 +633,11 @@ function findInterfaceDeclaration(program: Program, name: string | undefined): t
         continue;
       }
 
-      const visit = (node: ts.Node) => {
+      forEachDeclaration(file, node => {
         if (ts.isInterfaceDeclaration(node) && !index.has(node.name.text)) {
           index.set(node.name.text, node);
         }
-        ts.forEachChild(node, visit);
-      };
-      visit(sourceFile);
+      });
     }
     interfaceIndex = index;
   }
