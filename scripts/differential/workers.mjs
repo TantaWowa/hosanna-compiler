@@ -7,17 +7,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { digest } from './compare.cjs';
 
-function compiler(path) {
+function compiler(path, recheck) {
   const cwd = realpathSync(path);
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
-  assert(!git('status', '--porcelain', '--untracked-files=no'), 'Use a clean compiler checkout');
+  const scope = recheck ? ['--', '.', ':!scripts/differential/reference.json', ':!scripts/differential/approved.json'] : [];
+  assert(!git('status', '--porcelain', '--untracked-files=no', ...scope), 'Use a clean compiler checkout');
   const dist = join(cwd, 'dist');
   const revision = git('rev-parse', 'HEAD');
   const buildDate = JSON.parse(readFileSync(join(cwd, 'dist/build-info.json'))).buildDate;
   const hashes = readdirSync(dist, { recursive: true, withFileTypes: true }).filter(item => item.isFile())
     .map(item => [join(item.parentPath, item.name).slice(dist.length), digest(readFileSync(join(item.parentPath, item.name)))]);
   const fingerprint = { revision, buildDate, distHash: digest(JSON.stringify(hashes.sort())) };
-  return { cwd, fingerprint };
+  return { cwd, fingerprint, recheck };
 }
 
 export function stage(root, versions) {
@@ -34,12 +35,12 @@ export function stage(root, versions) {
 
 export function compilers(values) {
   const versions = {};
-  if (values.reference) versions.reference = compiler(values.reference);
-  versions.candidate = compiler(values.candidate);
+  if (values.reference) versions.reference = compiler(values.reference, !!values.recheck);
+  versions.candidate = compiler(values.candidate, !!values.recheck);
   if (values.reference) {
     assert.notEqual(versions.reference.cwd, versions.candidate.cwd, 'Use separate compiler checkouts');
   }
-  if (values['cleanup-reference']) versions.cleanup = compiler(values['cleanup-reference']);
+  if (values['cleanup-reference']) versions.cleanup = compiler(values['cleanup-reference'], !!values.recheck);
   return versions;
 }
 
@@ -63,7 +64,7 @@ export async function workers(jobs, versions, selected, visit) {
     const settled = await Promise.allSettled(Array.from({ length: Math.min(jobs, selected.length) }, worker));
     for (const result of settled) if (result.status === 'rejected') throw result.reason;
     for (const [key, version] of Object.entries(versions)) {
-      assert.deepEqual(compiler(version.cwd), version, `${key} compiler changed during verification`);
+      assert.deepEqual(compiler(version.cwd, version.recheck), version, `${key} compiler changed during verification`);
     }
   } finally {
     rmSync(root, { recursive: true, force: true });

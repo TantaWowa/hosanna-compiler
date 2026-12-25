@@ -12,6 +12,27 @@ node scripts/differential/run.mjs --reference ../reference --candidate ../candid
 
 The default `local` suite has 7,712 cases. The smaller `legacy`, `focused`, `generated`, `edits` and `regressions` selections cover the original corpus, supplemental focused inputs, generated expressions, supplemental edit sequences and reduced regression examples, respectively.
 
+## Resume or review a recording
+
+By default every selected case runs fresh. Keep that default for both release comparisons. Repeat `--case` to select a mixed sample. For example, after interrupting the first command, use the second to finish the sample and the third to review current permanent expectations.
+
+```sh
+node scripts/differential/run.mjs --reference ../reference --candidate ../candidate \
+  --case parser-init-alone --case recovery-edit-annotation-direct-bundle --report ../first
+node scripts/differential/run.mjs --reference ../reference --candidate ../candidate \
+  --case parser-init-alone --case recovery-edit-annotation-direct-bundle --resume ../first --report ../resumed
+node scripts/differential/run.mjs --reference ../reference --candidate ../candidate \
+  --case parser-init-alone --case recovery-edit-annotation-direct-bundle --recheck ../resumed --report ../review
+```
+
+Always specify the original compiler options, suite and selection, including `--golden` for a candidate-only recording. Use a new report directory and retain the original, including any single-case output trees. Each report records its inputs in `manifest.json`. Checksums bind the complete case JSON to that particular run. The summary is sealed last. Older reports without this information cannot be reused.
+
+- `--resume` reads verified whole cases and runs every unfinished case from its initial build. It never transfers an output directory or compiler cache. All warm edits, clean controls and compiler sides for a case stay together.
+- `--recheck` requires a complete report. It checks the recorded candidate fingerprint against the current `reference.json` and `approved.json` without launching a compiler or runtime. It accepts local edits to just those decisions. It keeps raw differences and runtime failures from every side, even when the candidate matches an approved result. Resume the original comparison if more builds are needed.
+- Changed compiler revisions or builds, installed dependencies, harness code, fixtures, settings, seeds or execution environment invalidate the recording. Keep the builds and installations unchanged while running. Corrupt checksums, missing completed results or changed inputs require a fresh run. A failed verification exits 2.
+
+In `summary.json`, `work.fresh` counts the cases, CLI processes (`builds`) and runtime processes (`engines`) executed by this command. `work.recorded` counts those read from the source report. The top-level `builds` counts both. Check `rawChanged`, `goldenChanged` and `runtimeFailures` separately. Each can cause exit 1.
+
 ## Include upstream tests
 
 The optional fetch command requires `curl` and `tar`. It downloads public source archives at the exact revisions in [the manifest](upstream.json), extracts only the selected files and license notices, and verifies SHA-256 hashes before use. You can also supply existing source trees named `TypeScript`, `babel`, `swc` and `test262` under the same directory. Keep their original line endings. No upstream package installation or test runner is needed.
