@@ -1,9 +1,10 @@
 import {
-  isIdentifier, isOptionalMemberExpression, isRestElement,
+  isIdentifier, isImmutable, isOptionalMemberExpression, isRestElement,
   type MemberExpression, type NodePath, type OptionalMemberExpression,
 } from '../ir/index.js';
 import { EmissionNode } from '../interfaces.js';
-import { createSourceNode, chunks } from './EmitUtils.js';
+import { createSourceNode, chunks, getTempVariableName } from './EmitUtils.js';
+import { getLazyExpressionCaptures } from './NullishCoalescing-utils.js';
 import { TranspileState } from './TranspileState.js';
 import { HsSourceNode } from './HsSourceNode.js';
 import ts from 'typescript';
@@ -14,7 +15,7 @@ import { MAX_ROKU_SAFE_INT } from '../utils.js';
 
 export class MemberExpressionHandler {
   private readonly length = new LengthMemberExpressionHandler();
-  private readonly string = new StringMemberExpressionHandler();
+  private readonly index = new IndexedReadHandler();
   private readonly constructorAccess = new ClassConstructorExpressionHandler();
   private readonly constants = new NumberExpressionHandler();
 
@@ -25,7 +26,7 @@ export class MemberExpressionHandler {
   ) {
     const member = node as MemberExpression & EmissionNode;
     if (node.computed) {
-      const indexed = this.string.processExpression(member, state);
+      const indexed = this.index.processExpression(node, state, isMutation);
       if (indexed) return indexed;
     } else if (isIdentifier(node.property, { name: 'length' })) {
       const length = this.length.processExpression(member, state, isMutation);
@@ -50,10 +51,10 @@ abstract class BaseMemberExpressionHandler {
   ): HsSourceNode | undefined;
 }
 
-type LengthReceiverKind = 'string' | 'array' | 'uint8array' | 'object' | 'dynamic';
+type ReceiverKind = 'string' | 'array' | 'stringOrArray' | 'uint8array' | 'object' | 'dynamic';
 
-interface LengthReceiverClassification {
-  kind: LengthReceiverKind;
+interface ReceiverClassification {
+  kind: ReceiverKind;
   nullable: boolean;
 }
 
@@ -99,11 +100,11 @@ function getGlobalArrayType(checker: ts.TypeChecker): ts.Type | undefined {
   return arrayType ?? undefined;
 }
 
-function classifyLengthReceiverType(
+function classifyReceiverType(
   type: ts.Type | undefined,
   checker: ts.TypeChecker,
   seen?: Set<ts.Type>
-): LengthReceiverClassification {
+): ReceiverClassification {
   if (!type) {
     return { kind: 'dynamic', nullable: true };
   }
@@ -120,7 +121,7 @@ function classifyLengthReceiverType(
     }
     visited.add(type);
     const constraint = checker.getBaseConstraintOfType(type);
-    return constraint ? classifyLengthReceiverType(constraint, checker, visited) : { kind: 'dynamic', nullable: true };
+    return constraint ? classifyReceiverType(constraint, checker, visited) : { kind: 'dynamic', nullable: true };
   }
   if (type.isUnion()) {
     let nullable = false;
@@ -135,15 +136,18 @@ function classifyLengthReceiverType(
     if (nonNullish.length === 0) {
       return { kind: 'dynamic', nullable: true };
     }
-    const parts = nonNullish.map(part => classifyLengthReceiverType(part, checker, seen));
+    const parts = nonNullish.map(part => classifyReceiverType(part, checker, seen));
     const firstKind = parts[0].kind;
     if (firstKind !== 'dynamic' && parts.every(part => part.kind === firstKind)) {
       return { kind: firstKind, nullable: nullable || parts.some(part => part.nullable) };
     }
+    if (parts.every(part => part.kind === 'string' || part.kind === 'array' || part.kind === 'stringOrArray')) {
+      return { kind: 'stringOrArray', nullable };
+    }
     return { kind: 'dynamic', nullable: true };
   }
   if (type.isIntersection()) {
-    const parts = type.types.map(part => classifyLengthReceiverType(part, checker, seen));
+    const parts = type.types.map(part => classifyReceiverType(part, checker, seen));
     for (const preferred of ['string', 'array', 'uint8array'] as const) {
       if (parts.some(part => part.kind === preferred)) {
         return { kind: preferred, nullable: false };
@@ -211,7 +215,7 @@ class LengthMemberExpressionHandler extends BaseMemberExpressionHandler {
     }
 
     const isOptionalAccess = isOptionalMemberExpression(node as any) || Boolean((node as any).optional);
-    const { kind, nullable } = classifyLengthReceiverType(objectType, checker);
+    const { kind, nullable } = classifyReceiverType(objectType, checker);
 
     switch (kind) {
       case 'string':
@@ -239,6 +243,7 @@ class LengthMemberExpressionHandler extends BaseMemberExpressionHandler {
           chunks(node.object),
           '?.Count?()'
         ]);
+      case 'stringOrArray':
       case 'dynamic':
         return createSourceNode(node, [
           'hs_length(',
@@ -251,22 +256,55 @@ class LengthMemberExpressionHandler extends BaseMemberExpressionHandler {
   }
 }
 
-/**
- * For translating string indexed access to bridge string methods
- */
-class StringMemberExpressionHandler extends BaseMemberExpressionHandler {
-  private typeChecker: ts.TypeChecker;
+function stringArrayIndexHelper(node: MemberExpression | OptionalMemberExpression, state: TranspileState) {
+  const program = state.nodePath.findParent(path => path.isProgram());
+  const name = `__hs_index_${state.moduleManager.getModuleName(state.file.srcPath)}`;
+  if (!program.getData('stringArrayIndex')) {
+    program.setData('stringArrayIndex', createSourceNode(node, `
+function ${name}(value, idx)
+  if value = invalid then return invalid
+  if hs_isString(idx)
+    if idx = "length" then return hs_length(value)
+    numeric = idx.toInt()
+    if numeric.toStr() <> idx then return invalid
+    idx = numeric
+  end if
+  if not hs_isNumber(idx) then return invalid
+  if idx < 0 or idx >= hs_length(value) then return invalid
+  if idx <> fix(idx) then return invalid
+  if hs_isString(value) then return value.mid(idx, 1)
+  return value[idx]
+end function
+`));
+  }
+  return name;
+}
 
-  processExpression(node: MemberExpression & EmissionNode, state: TranspileState): HsSourceNode | undefined {
-    if (!node.computed) {
-      return undefined;
+class IndexedReadHandler extends BaseMemberExpressionHandler {
+  processExpression(
+    node: MemberExpression | OptionalMemberExpression,
+    state: TranspileState,
+    isMutation = false
+  ): HsSourceNode | undefined {
+    const checker = state.file.typeChecker;
+    const type = getCachedType(checker, node.object.tsNode);
+    if (!type) return undefined;
+    if ((type.isUnion() || type.isTypeParameter()) && classifyReceiverType(type, checker).kind === 'stringOrArray') {
+      if (isMutation) return undefined;
+      const helper = stringArrayIndexHelper(node, state);
+      if (isOptionalMemberExpression(node) && !isIdentifier(node.property) && !isImmutable(node.property)) {
+        const receiver = getTempVariableName();
+        const captures = getLazyExpressionCaptures([state.nodePath.get('property')], state).join(', ');
+        return createSourceNode(node, [
+          `(function(${receiver}, ${captures})\n`,
+          `  if ${receiver} = invalid then return invalid\n`,
+          `  return ${helper}(${receiver}, `, chunks(node.property), ')\n',
+          'end function)(', chunks(node.object), `, ${captures})`
+        ]);
+      }
+      return createSourceNode(node, [`${helper}(`, chunks(node.object), ', ', chunks(node.property), ')']);
     }
-    this.typeChecker = state.file.typeChecker;
-
-    const nodeType = getCachedType(state.file.typeChecker, (node.object as any).tsNode);
-    if (isTsTypeStringLikeType(nodeType, this.typeChecker)) {
-      // Handle computed property access (e.g., s[i])
-      // TypeScript ensures the index resolves to a number
+    if (isTsTypeStringLikeType(type, checker)) {
       return createSourceNode(node, [
         chunks(node.object),
         '.mid(',
