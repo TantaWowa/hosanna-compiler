@@ -1,5 +1,5 @@
 import {
-  isCallExpression, isIdentifier, isMemberExpression, isStatement, isUpdateExpression,
+  isArrowParameterDefault, isCallExpression, isIdentifier, isMemberExpression, isStatement, isUpdateExpression,
   type BinaryExpression, type ConditionalExpression, type Identifier, type LogicalExpression, type Node,
   type NodePath,
 } from '../ir/index.js';
@@ -89,6 +89,7 @@ function getSlowPathHoistTarget(path: NodePath, state: TranspileState): Node {
   }
   let parentPath = path.parentPath;
   while (parentPath) {
+    if (isArrowParameterDefault(parentPath.node, parentPath.parent)) return parentPath.node;
     if (parentPath.isArrowFunctionExpression() && !parentPath.get('body').isBlockStatement()) {
       return parentPath.node;
     }

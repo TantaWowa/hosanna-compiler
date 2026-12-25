@@ -1,4 +1,4 @@
-import type { Identifier, Node, Program, VariableDeclaration } from './nodes.js';
+import type { AssignmentPattern, Identifier, Node, Program, VariableDeclaration } from './nodes.js';
 import { NodePath } from './paths.js';
 import { isFunction, VISITOR_KEYS } from './tree.js';
 
@@ -86,6 +86,11 @@ function isRepeatedInitializer(declaration: NodePath): boolean {
   return false;
 }
 
+export function isArrowParameterDefault(node: Node, parent: Node): node is AssignmentPattern & { left: Identifier } {
+  return node.type === 'AssignmentPattern' && node.left.type === 'Identifier'
+    && parent.type === 'ArrowFunctionExpression' && !parent.async;
+}
+
 function scopeBoundary(node: Node, parent: Node): boolean {
   switch (node.type) {
     case 'Program':
@@ -102,6 +107,9 @@ function scopeBoundary(node: Node, parent: Node): boolean {
     case 'TSModuleBlock':
       return true;
     case 'BlockStatement':
+      if (parent.type === 'ArrowFunctionExpression') {
+        return parent.params.some(param => isArrowParameterDefault(param, parent));
+      }
       return parent.type !== 'CatchClause' && !isFunction(parent);
     default:
       return isFunction(node);
@@ -137,7 +145,10 @@ function declare(path: NodePath, scope: Scope) {
     case 'VariableDeclarator': {
       const { kind } = parent as VariableDeclaration;
       if (kind === 'var') {
-        while (scope.parent && !scope.path.isFunction() && !scope.path.isProgram()) scope = scope.parent;
+        while (scope.parent && !scope.path.isFunction() && !scope.path.isProgram()) {
+          if (scope.path.isBlockStatement() && scope.path.parentPath.isArrowFunctionExpression()) break;
+          scope = scope.parent;
+        }
       }
       eachTarget(node.id, id => scope.declare(id, kind, path));
       break;

@@ -1,5 +1,5 @@
 import {
-  VISITOR_KEYS, isArrowFunctionExpression, isAssignmentExpression, isBlockStatement, isCallExpression,
+  VISITOR_KEYS, isArrowFunctionExpression, isArrowParameterDefault, isAssignmentExpression, isBlockStatement, isCallExpression,
   isIdentifier, isMemberExpression, isOptionalMemberExpression, isReturnStatement, isStatement,
   isVariableDeclaration,
   type ArrowFunctionExpression, type Binding, type CallExpression, type Expression, type Identifier,
@@ -58,6 +58,7 @@ function findInlineArrayHoistTarget(callPath: NodePath): Node | undefined {
   let parentPath: NodePath | null = callPath.parentPath;
 
   while (parentPath) {
+    if (isArrowParameterDefault(parentPath.node, parentPath.parent)) return parentPath.node;
     if (parentPath.isArrayExpression() && childPath.key !== 0 &&
       parentPath.node.elements.some(element => element?.type === 'SpreadElement')) {
       // Hoisting this loop would run the callback before earlier elements are copied.

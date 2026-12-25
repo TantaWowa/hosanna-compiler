@@ -3,6 +3,116 @@ import { HsTestFile } from '../../HsFile';
 import { transpileAndRunBrs } from '../../test-utils/test-utils';
 
 describe('Arrow function sanity tests', async () => {
+  it('evaluates arrow defaults at each call in parameter order, outside body scope', async () => {
+    await transpileAndRunBrs([
+      new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  let seed = 3;
+  const get = (v = seed) => v + 2;
+  const fromOuter = (v = seed) => {
+    var seed = 12;
+    return v + seed;
+  };
+  const read = (first = seed, second = first + 1) => {
+    const seed = 10;
+    if (first > 0) {
+      return [first, second, seed];
+    }
+    return [];
+  };
+  seed = 7;
+  ht_return([
+    ht_testResult(get(), 9),
+    ht_testResult(get(undefined), 9),
+    ht_testResult(get(0), 2),
+    ht_testResult(fromOuter(), 19),
+    ht_testResult(read(), [7, 8, 10]),
+    ht_testResult(read(4), [4, 5, 10]),
+  ]);
+}`),
+    ]);
+  });
+
+  it('runs arrow defaults only for missing values and preserves supplied falsy values', async () => {
+    await transpileAndRunBrs([
+      new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  const calls: number[] = [];
+  const take = (n: number) => { calls.push(n); return n + 1; };
+  const read = (a = take(1), b = take(a), flag = true, text = "ok") => [a, b, flag, text];
+  const supplied = read(0, 0, false, "");
+  const omitted = read();
+  const partial = read(undefined, 5);
+  ht_return([
+    ht_testResult(supplied, [0, 0, false, ""]),
+    ht_testResult(omitted, [2, 3, true, "ok"]),
+    ht_testResult(partial, [2, 5, true, "ok"]),
+    ht_testResult(calls, [1, 2, 1]),
+  ]);
+}`),
+    ]);
+  });
+
+  it('checks for a missing argument before assigning typed or reserved locals', async () => {
+    await transpileAndRunBrs([
+      new HsTestFile('source/main.ts', `// hs:no-module
+type roLongInteger = number & { __brand: "roLongInteger" };
+function _main() {
+  const read = (Arguments = 2, sub = 3, n: roLongInteger = 7 as roLongInteger) => [Arguments, sub, n];
+  ht_return([
+    ht_testResult(read(), [2, 3, 7]),
+    ht_testResult(read(0, 1, 9 as roLongInteger), [0, 1, 9]),
+  ]);
+}`),
+    ]);
+  });
+
+  it('keeps generated helpers and loops inside the arrow default guard', async () => {
+    await transpileAndRunBrs([
+      new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  let calls = 0;
+  const take = () => ++calls;
+  const read = (flag = true, value = flag ? take() : 0) => value;
+  const values = (items = [1, 2].map(n => n + take())) => items;
+  const supplied = values([9]);
+  const omitted = read();
+  const mapped = values();
+  ht_return([
+    ht_testResult(supplied, [9]),
+    ht_testResult(omitted, 1),
+    ht_testResult(read(false), 0),
+    ht_testResult(read(true, 4), 4),
+    ht_testResult(mapped, [3, 5]),
+    ht_testResult(calls, 3),
+  ]);
+}`),
+    ]);
+  });
+
+  it('initializes captured arrow parameters lazily without mutating caller arguments', async () => {
+    await transpileAndRunBrs([
+      new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  let calls = 0;
+  const make = (start = 4, n = start + ++calls) => () => ++n;
+  const supplied = make(1, 0);
+  const omitted = make();
+  const input: [number?] = [undefined];
+  const read = (value = 6) => value;
+  const result = read.apply(undefined, input);
+  ht_return([
+    ht_testResult(supplied(), 1),
+    ht_testResult(omitted(), 6),
+    ht_testResult(omitted(), 7),
+    ht_testResult(calls, 1),
+    ht_testResult(result, 6),
+    ht_testResult(input[0] === undefined, true),
+  ]);
+}`),
+    ]);
+  });
+
   it('logs output with curly braces', async () => {
     await transpileAndRunBrs([
       new HsTestFile('source/main.ts',

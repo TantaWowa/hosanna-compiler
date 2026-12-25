@@ -1,4 +1,4 @@
-import type { Binding, Identifier, Node, NodePath } from '../ir/index.js';
+import { isArrowParameterDefault, type Binding, type Identifier, type Node, type NodePath } from '../ir/index.js';
 import { isAsyncAwaitEnabled } from './AsyncFunction-utils.js';
 import { isIdentifierInTypePosition } from './EmitUtils.js';
 import { isBrightScriptReservedWord } from './brs-utils.js';
@@ -150,6 +150,7 @@ export function analyzeLocalIdentifierBindings(state: TranspileState): LocalIden
       const existingOrig = claimedLowerToOrig.get(lower);
       const needsRename =
         isBrightScriptReservedWord(orig) ||
+        ((lower === 'arguments' || lower === '__hsscope') && isArrowParameterDefault(binding.path.node, ownerFnPath.node)) ||
         lower === 'getinterface' || // Native typeof-string guards call this built-in.
         (existingOrig !== undefined && existingOrig !== orig);
 
