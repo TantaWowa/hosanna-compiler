@@ -3,7 +3,9 @@ import {
   type Call, type CallExpression, type Expression, type LogicalExpression, type NodePath, type StringLiteral,
   type TemplateElement, type TemplateLiteral,
 } from '../ir/index.js';
-import { operand } from './NullishValue.js';
+import { isWrapper, operand } from './NullishValue.js';
+import { onSpreadArrayExit } from './SpreadUtils.js';
+import { getChunksText } from './brs-utils.js';
 import { renderObjectIs } from './ObjectIs.js';
 import { getLazyExpressionCaptures } from './NullishCoalescing-utils.js';
 import { ClosureInfoFlag, isGlobalObjectConstructor } from '../typescript/TSProgram.js';
@@ -80,7 +82,6 @@ const arrayMethodMap: Record<string, boolean> = buildArrayMethodMap();
 const arrayVariadicArgMap: Record<string, number> = {
   splice: 2,
   concat: 0,
-  push: 0,
   unshift: 0,
 };
 
@@ -756,10 +757,8 @@ class ArrayInstanceCallExpressionHandler extends BaseCallExpressionHandler {
       const checker = state.file.typeChecker;
       const checkerKnowsArray = this.isArrayType(receiverNode, checker);
       if (checkerKnowsArray) {
-        // Use native BRS: Push(1 arg), Pop(0 args), Shift(0 args), and SortBy(field, flags?).
-        // Unshift uses the polyfill because it is variadic and returns the new length.
+        if (functionName === 'push') return this.renderPush(node, node.callee.object, state);
         if (
-          (functionName === 'push' && node.arguments.length === 1) ||
           (functionName === 'pop' && node.arguments.length === 0) ||
           (functionName === 'shift' && node.arguments.length === 0) ||
           functionName === 'SortBy'
@@ -807,6 +806,39 @@ class ArrayInstanceCallExpressionHandler extends BaseCallExpressionHandler {
       }
     }
     return undefined;
+  }
+
+  private renderPush(node: Call, receiver: Expression, state: TranspileState) {
+    const args = node.arguments;
+    const optional = isOptionalMemberExpression(node.callee);
+    if (!args.length) return createSourceNode(node, [chunks(receiver), optional ? '?.count?()' : '.count()']);
+
+    const lazy = optional && args.some(arg => !isIdentifier(arg) && !isImmutable(arg));
+    const native = args.length === 1 && args[0].type !== 'SpreadElement' && this.isDiscardedPush(state.nodePath);
+    if (!lazy && (native || (args.length === 1 && node['hasSpreadElementsThatNeedBundling']))) return;
+
+    const items = args.some(arg => arg.type === 'SpreadElement')
+      ? onSpreadArrayExit({ type: 'ArrayExpression', elements: args, start: node.start, end: node.end, loc: node.loc }, state)
+      : ['[', ...childChunks(args, ', '), ']'];
+    if (!lazy) return createSourceNode(node, ['hs_array_push(', chunks(receiver), ', ', items, ')']);
+
+    const value = getTempVariableName();
+    const names = new Set(getChunksText(items).match(/\w+&?/g));
+    const captures = getLazyExpressionCaptures(state.nodePath.get('arguments'), state).filter(name => names.has(name));
+    const params = captures.length ? `, ${captures.join(', ')}` : '';
+    return createSourceNode(node, [
+      `(function(${value}${params})`, state.newline, HsIndent,
+      `if ${value} = invalid then return invalid`, state.newline,
+      native ? [`${value}.push(`, chunks(args[0]), ')'] : [`return hs_array_push(${value}, `, items, ')'],
+      state.newline, HsOutdent, 'end function)(', chunks(receiver), params, ')',
+    ]);
+  }
+
+  private isDiscardedPush(path: NodePath): boolean {
+    while (path.parent && isWrapper(path.parent)) path = path.parentPath;
+    const parent = path.parent;
+    return parent?.type === 'ExpressionStatement' || (parent?.type === 'UnaryExpression' && parent.operator === 'void') ||
+      (parent?.type === 'ForStatement' && (parent.init === path.node || parent.update === path.node));
   }
 
   private isPrimitiveIncludes(node: Call & EmissionNode, checker: ts.TypeChecker): boolean {

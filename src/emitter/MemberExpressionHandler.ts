@@ -360,7 +360,7 @@ class NumberExpressionHandler extends BaseMemberExpressionHandler {
     'MAX_SAFE_INTEGER': `${MAX_ROKU_SAFE_INT}`,
     'MIN_VALUE': '0',
     'MIN_SAFE_INTEGER': `-${MAX_ROKU_SAFE_INT}`,
-    'EPSILON': '0.0001',
+    'EPSILON': '0.0000000000000002220446049250313#',
     'POSITIVE_INFINITY': `${MAX_ROKU_SAFE_INT}`,
     'NEGATIVE_INFINITY': `-${MAX_ROKU_SAFE_INT}`
   }
@@ -371,7 +371,7 @@ class NumberExpressionHandler extends BaseMemberExpressionHandler {
     'EPSILON': DiagnosticMessages.episilonKeywordNotSupported
   }
   processExpression(node: MemberExpression & EmissionNode, state: TranspileState): HsSourceNode | undefined {
-    if (isIdentifier(node.object) && node.object.name === 'Number') {
+    if (isIdentifier(node.object) && node.object.name === 'Number' && !node.object.binding) {
       const name = (node.property as any)?.name;
       if (name) {
         if (name === 'NaN') {
