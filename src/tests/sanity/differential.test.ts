@@ -76,8 +76,8 @@ it('sanity: detects ordered diagnostic, printed output, exit and execution chang
   expect(() => capture({ output: cwd, exit: 0, diagnostics: [], displayed: [] })).toThrow('produced no files');
 });
 
-async function compile(main: string, expected?: number) {
-  const fixture = { files: { 'main.ts': main }, config: {}, expected };
+async function compile(main: string, expected?: number, config = {}) {
+  const fixture = { files: { 'main.ts': main }, config, expected };
   for (const [name, text] of Object.entries(project(fixture))) writeFileSync(join(cwd, name), String(text));
   const result = await build(cwd, resolve('dist/cli.js'), fixture);
   expect(result.received).toEqual(result.displayed);
@@ -111,6 +111,45 @@ it('sanity: checks raw error order, exact ranges, suppression scope and printed 
     'main.ts lines 5-5, cols 2-9 - error HS-1163: ' + error,
   ];
   expect(result.displayed.join('').split('\n').filter(line => line.includes(' - '))).toEqual([...headers, ...headers]);
+}, 30000);
+
+it('sanity: reports a malformed decorator before await and repairs it like a clean build', async () => {
+  const valid = 'export function probe(n: number) { return n + 1; }';
+  expect((await compile(valid, 8)).exit).toBe(0);
+  const failed = await compile('@()await');
+  expect(failed.exit).toBe(1);
+  expect(failed.files).toEqual({});
+  expect(failed.stderr).not.toContain('Debug Failure');
+  expect(failed.diagnostics.length).toBeGreaterThan(1);
+  const headers = failed.diagnostics.map(({ file, code, severity, message, source, range: { start, end } }) => {
+    expect({ file, severity, source }).toEqual({ file: 'main.ts', severity: 1, source: 'typescript' });
+    expect(start.line).toBe(1);
+    expect(end.line).toBe(1);
+    expect(start.character).toBeGreaterThan(0);
+    expect(end.character).toBeGreaterThan(start.character);
+    return `main.ts lines 1-1, cols ${start.character}-${end.character} - error ${code}: ${message}`;
+  });
+  const positions = failed.diagnostics.map(d => d.range.start.character);
+  expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  const printed = failed.displayed.join('').split('\n').filter(line => line.includes(' - error '));
+  expect(printed).toEqual([...headers, ...headers]);
+
+  const repaired = await compile(valid, 8);
+  expect(repaired.exit).toBe(0);
+  expect(repaired.runtime.join('')).toContain('print,RESULT:[8]');
+  rmSync(join(cwd, 'output'), { recursive: true });
+  expect(compare(repaired, await compile(valid, 8))).toEqual([]);
+}, 30000);
+
+it('sanity: rejects a malformed decorator even when its TypeScript errors are ignored', async () => {
+  const failed = await compile('@()await', undefined, { ignoreErrorCodes: [1109, 1146, 2304] });
+  expect(failed.exit).toBe(1);
+  expect(failed.files).toEqual({});
+  expect(failed.stderr).not.toContain('Debug Failure');
+  expect(failed.diagnostics).toMatchObject([{
+    file: 'main.ts', code: 'HS-1000', severity: 1,
+    range: { start: { line: 1, character: 4 }, end: { line: 1, character: 9 } },
+  }]);
 }, 30000);
 
 it('sanity: executes a warning-only build and verifies its script, XML and map', async () => {
