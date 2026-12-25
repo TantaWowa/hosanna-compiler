@@ -164,6 +164,7 @@ export enum HsDiagnosticCode {
   ObjectFromEntriesUnsupportedShape = 'HS-1161',
   ExplicitInputOmittedByTsConfig = 'HS-1162',
   UnsafeAnyOperation = 'HS-1163',
+  NullArgumentToArrowDefault = 'HS-1164',
 }
 
 // Helper function to create diagnostics
@@ -775,6 +776,14 @@ export const DiagnosticMessages = {
     return createDiagnosticHelper(
       'MalformedTranspileDirective: [MALFORMED TRANSPILER DIRECTIVE ERROR]: FirstArgMustBeStringLike: HS-native_roku() first argument must be a string or string literal',
       HsDiagnosticCode.MalformedTranspileDirectiveFirstArgMustBeStringLike,
+      DiagnosticSeverity.Error,
+      createGenericLoc()
+    );
+  },
+  nullArgumentToArrowDefault(): HsDiagnostic {
+    return createDiagnosticHelper(
+      'NullArgumentToArrowDefault: An arrow parameter default cannot distinguish null from undefined on Roku. Handle null before the call or pass undefined to use the default.',
+      HsDiagnosticCode.NullArgumentToArrowDefault,
       DiagnosticSeverity.Error,
       createGenericLoc()
     );

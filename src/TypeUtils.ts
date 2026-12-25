@@ -885,7 +885,7 @@ export function isOptionalPropertyAccess(tsNode: ts.Node | undefined, typeChecke
   return !!(symbol && (symbol.flags & ts.SymbolFlags.Optional));
 }
 
-function unwrapTransparentExpression(tsNode: ts.Node | undefined): ts.Node | undefined {
+export function unwrapTransparentExpression(tsNode: ts.Node | undefined): ts.Node | undefined {
   let current = tsNode;
   while (current) {
     if (

@@ -1,6 +1,8 @@
 import type { Call, LogicalExpression, Node, ObjectProperty } from '../ir/index.js';
 import { EmissionNode, LogicalChainMetadata, LogicalExpressionNodeType } from '../interfaces';
-import { chunks } from './EmitUtils';
+import { chunks, isIIFE } from './EmitUtils';
+import { DiagnosticMessages } from '../DiagnosticMessages';
+import { addTranspileDiagnostic } from '../diagnosticUtils';
 import { TranspileState } from './TranspileState';
 import {
   getCachedType,
@@ -11,6 +13,7 @@ import {
   isOptionalChained,
   isStrictBooleanType,
   isTsTypeBooleanLikeType,
+  unwrapTransparentExpression,
 } from '../TypeUtils';
 import ts from 'typescript';
 
@@ -244,6 +247,47 @@ function booleanArgumentMode(
   return useDefault ? LogicalExpressionNodeType.TruthyPreserveInvalid : LogicalExpressionNodeType.EqualsTrue;
 }
 
+function unwrapConstant(node: ts.Node, checker: ts.TypeChecker) {
+  let value = unwrapTransparentExpression(node);
+  const seen = new Set<ts.Node>();
+  while (ts.isIdentifier(value) && !seen.has(value)) {
+    seen.add(value);
+    const declaration = getDeclarationNode(value, checker);
+    if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer ||
+        !(declaration.parent.flags & ts.NodeFlags.Const)) break;
+    value = unwrapTransparentExpression(declaration.initializer);
+  }
+  return value;
+}
+
+function reachesArrowDefault(
+  site: ts.CallExpression,
+  signature: ts.Signature,
+  index: number,
+  state: TranspileState,
+  seen = new Set<ts.ParameterDeclaration>()
+): boolean {
+  if (ts.isNonNullExpression(site.expression) || isIIFE(site) || site.arguments.some(ts.isSpreadElement)) return false;
+  const checker = state.file.typeChecker;
+  const declaration = signature?.declaration;
+  const arrow = declaration && ts.isArrowFunction(declaration) ? declaration : unwrapConstant(site.expression, checker);
+  if (!ts.isArrowFunction(arrow)) return false;
+  if (!state.config?.transpileOptions?.enableAsyncAwait && arrow.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword)) return false;
+  const parameter = arrow.parameters[index];
+  if (!parameter || !ts.isIdentifier(parameter.name) || seen.has(parameter)) return false;
+  if (parameter.initializer) return true;
+  seen.add(parameter);
+  const body = arrow.body;
+  const call = unwrapTransparentExpression(ts.isBlock(body) && body.statements.length === 1 && ts.isReturnStatement(body.statements[0])
+    ? body.statements[0].expression : body);
+  if (!call || !ts.isCallExpression(call)) return false;
+  return call.arguments.some((arg, i) => {
+    const value = unwrapTransparentExpression(arg);
+    return ts.isIdentifier(value) && getDeclarationNode(value, checker) === parameter &&
+      reachesArrowDefault(call, checker.getResolvedSignature(call), i, state, seen);
+  });
+}
+
 export function resolveCallArguments(node: Call, state: TranspileState) {
   if (!node.arguments.length || !node.tsNode) return;
   const site = node.tsNode;
@@ -255,11 +299,19 @@ export function resolveCallArguments(node: Call, state: TranspileState) {
     const argument: EmissionNode = node.arguments[i];
     const source = argument.tsNode;
     if (!source || source.kind === ts.SyntaxKind.TrueKeyword || source.kind === ts.SyntaxKind.FalseKeyword) continue;
+    signature ??= checker.getResolvedSignature(call);
+    const declaration = signature?.declaration;
+    if (declaration && ts.isCallExpression(call) && (ts.isArrowFunction(declaration) || ts.isFunctionTypeNode(declaration))) {
+      const value = unwrapConstant(source, checker);
+      if ((value.kind === ts.SyntaxKind.NullKeyword || (getCachedType(checker, source).flags & ts.TypeFlags.Null)) &&
+          reachesArrowDefault(call, signature, i, state)) {
+        addTranspileDiagnostic(DiagnosticMessages.nullArgumentToArrowDefault(), state, false, source);
+      }
+    }
     if (source['_needsTruthyPreserveInvalid']) {
       argument.custom_boolean_renderMode = LogicalExpressionNodeType.TruthyPreserveInvalid;
       continue;
     }
-    signature ??= checker.getResolvedSignature(call);
     const parameter = signature?.parameters[i];
     if (!parameter || !isStrictBooleanType(getCachedTypeOfSymbolAtLocation(checker, parameter, call))) continue;
     const mode = booleanArgumentMode(source, i, call, signature, state);

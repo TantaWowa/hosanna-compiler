@@ -338,6 +338,20 @@ describe('async arrow callbacks and awaited arguments', () => {
     `, ['caller', '!first', '!second']);
   });
 
+  it('resolves async arrow defaults before entering a shadowing body', async () => {
+    await compareTrace(`
+      function driveCase(events: string[]) {
+        const tag = 'outer';
+        const read = async (value = tag, label = value + '!') => {
+          const tag = 'body';
+          return label + tag;
+        };
+        read().then(value => { events.push(value); });
+        read('supplied').then(value => { events.push(value); });
+      }
+    `, ['outer!body', 'supplied!body']);
+  });
+
   it('preserves call arguments and the receiver for a method with more than eight parameters', async () => {
     await compareTrace(`
       class Sink {

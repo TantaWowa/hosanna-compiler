@@ -1,8 +1,44 @@
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { HsTestFile } from '../../HsFile.js';
+import { ProgramBuilder } from '../../ProgramBuilder.js';
 import { transpileAndExpectBrsErrors, transpileAndRunBrs } from '../../test-utils/test-utils.js';
 
 describe('Function Restrictions diagnostics', async () => {
+
+  it('points only to known null arguments at defaulted arrow parameters', async () => {
+    const file = new HsTestFile('source/main.ts', `export function probe(input: number | null) {
+  const read = (a: number | null, b: number | null = 7) => b;
+  const absent = null;
+  if (input !== null) read(null, input);
+  read(null, undefined);
+  read(null, null);
+  // hs:disable-next-line HS-1164
+  read(0, null);
+  read(1, absent);
+  const pass = (value: number | null) => read(0, value);
+  pass(null);
+  const guard = (value: number | null) => value === null ? 0 : read(0, value);
+  guard(null);
+  const explicit: (x?: number | null) => number | null = (x = 7) => x;
+  explicit(null);
+  return read(1, 0);
+}`);
+    const builder = new ProgramBuilder();
+    try {
+      await builder.runTestFiles([file]);
+      const diagnostics = builder.program.getDiagnostics().map(({ code, severity, range: { start, end } }) =>
+        [code, severity, start.line, start.character, end.line, end.character]);
+      expect(diagnostics).toEqual([
+        ['HS-1164', 1, 6, 13, 6, 17],
+        ['HS-1164', 1, 9, 10, 9, 16],
+        ['HS-1164', 1, 11, 7, 11, 11],
+        ['HS-1164', 1, 15, 11, 15, 15],
+        ['HS-1112', 2, 12, 42, 12, 77],
+      ]);
+    } finally {
+      builder.program?.cleanup();
+    }
+  });
 
   it('emits error for function expression on anonymous object', async () => {
     await transpileAndExpectBrsErrors([

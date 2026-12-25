@@ -108,7 +108,7 @@ function scopeBoundary(node: Node, parent: Node): boolean {
       return true;
     case 'BlockStatement':
       if (parent.type === 'ArrowFunctionExpression') {
-        return parent.params.some(param => isArrowParameterDefault(param, parent));
+        return parent.params.some(param => param.type === 'AssignmentPattern');
       }
       return parent.type !== 'CatchClause' && !isFunction(parent);
     default:
