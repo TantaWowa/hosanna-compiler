@@ -37,6 +37,7 @@ const regressions = { selector: { suite: 'regressions' }, cost: '~6 s for 20 cas
 const suppression = { selector: { case: 'suppression-next-method-bounded' }, cost: '~1 s' };
 const suppressionGroup = { selector: { group: 'suppression' }, cost: 'about a minute for 192 cases' };
 const runtime = { selector: { group: 'runtime' }, cost: '~26 s for 96 cases' };
+const test262 = { selector: { suite: 'upstream', group: 'test262', upstream: '../fixtures' }, cost: 'tens of seconds for 120 cases with pinned fixtures' };
 const order = { selector: { group: 'ts-order' }, cost: 'about a minute for 192 cases' };
 const severity = { selector: { group: 'severity' }, cost: 'about a minute for 192 cases' };
 const narrowing = { selector: { group: 'narrowing' }, cost: 'about a minute for 192 cases' };
@@ -61,8 +62,8 @@ const checks = [
   [/^src\/(TypeUtils|emitter\/(MemberExpression|Assginment-utils))/, 'union narrowing and indexed access',
     ['member-expressions/general-member-expressions', 'operators/union-primitive-equality'],
     { selector: { group: 'union' }, cost: 'tens of seconds for 60 cases' }],
-  [/^src\/emitter\/(BinaryExpression|UnaryExpression)/, 'operator semantics', [...expressionTests, 'operators/operator', 'operators/unary'], runtime,
-    { selector: { suite: 'upstream', group: 'test262', upstream: '../fixtures' }, cost: 'tens of seconds for 120 cases with pinned fixtures' }],
+  [/^src\/emitter\/(BinaryExpression|UnaryExpression)/, 'operator semantics', [...expressionTests, 'operators/operator', 'operators/unary'], runtime, test262],
+  [/^src\/emitter\/TypeofExpression\.ts$/, 'typeof and object guards', ['operators/typeof-null-void', 'operators/typeof-object-guards'], test262],
   [/^src\/emitter\/(CallExpression|Object-utils)/, 'calls and unsupported APIs', [...expressionTests, 'call-expression/call-expressions-object'],
     runtime, syntax, { selector: { group: 'hs-order' }, cost: 'about a minute for 192 cases' }],
   [/^src\/(hs_bridge_.*\.brs|emitter\/LogicalExpression)/, 'runtime helpers and expressions', expressionTests, runtime],

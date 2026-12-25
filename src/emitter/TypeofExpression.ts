@@ -1,5 +1,5 @@
 import ts from 'typescript';
-import type { ConditionalExpression, Expression, NodePath, UnaryExpression } from '../ir/index.js';
+import type { Binding, ConditionalExpression, Expression, LogicalExpression, Node, NodePath, UnaryExpression } from '../ir/index.js';
 import { getCachedType, getCachedTypeSymbol } from '../TypeUtils.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
@@ -28,6 +28,116 @@ function guardIgnoresNullishDifference(path: NodePath): boolean {
   return target.type === 'StringLiteral' && target.value !== 'object' && target.value !== 'undefined';
 }
 
+function guardTerm(test: Expression, binding: Binding, whenTrue: boolean) {
+  if (test.type !== 'BinaryExpression' || test.left.type === 'PrivateName') return;
+  const equal = test.operator === '===' || test.operator === '==';
+  if (!equal && test.operator !== '!==' && test.operator !== '!=') return;
+  const left = operand(test.left);
+  const right = operand(test.right);
+  const positive = equal === whenTrue;
+  const onLeft = left.type === 'UnaryExpression' || (left.type === 'Identifier' && left.binding === binding);
+  const node = onLeft ? left : right;
+  const target = onLeft ? right : left;
+  if (node.type === 'Identifier' && node.binding === binding && !positive) {
+    const nullValue = target.type === 'NullLiteral';
+    if (!nullValue && !(target.type === 'Identifier' && target.name === 'undefined' && !target.binding)) return;
+    const excludes = test.operator === '==' || test.operator === '!=' ? ts.TypeFlags.Null | ts.TypeFlags.Undefined :
+      nullValue ? ts.TypeFlags.Null : ts.TypeFlags.Undefined;
+    return { node, excludes };
+  }
+  if (node.type === 'UnaryExpression' && node.operator === 'typeof' && target.type === 'StringLiteral' && target.value === 'object') {
+    const value = operand(node.argument);
+    if (value.type === 'Identifier' && value.binding === binding) {
+      return { node, excludes: positive ? ts.TypeFlags.Undefined : ts.TypeFlags.Null };
+    }
+  }
+}
+
+function pairedGuard(first: ReturnType<typeof guardTerm>, second: ReturnType<typeof guardTerm>, check?: Node) {
+  return first && second && (!check || first.node === check || second.node === check) &&
+    mixedNullish(first.excludes | second.excludes);
+}
+
+function logicalGuard(test: LogicalExpression, binding: Binding, check?: Node) {
+  if (test.operator === '??') return;
+  let left = operand(test.left);
+  let right = operand(test.right);
+  while (left.type === 'LogicalExpression' && left.operator === test.operator) left = operand(left.right);
+  while (right.type === 'LogicalExpression' && right.operator === test.operator) right = operand(right.left);
+  return pairedGuard(guardTerm(left, binding, test.operator === '&&'), guardTerm(right, binding, test.operator === '&&'), check);
+}
+
+function returned(branch: Node) {
+  if (branch?.type === 'BlockStatement' && branch.body.length === 1) branch = branch.body[0];
+  if (branch?.type === 'ReturnStatement') return branch;
+}
+
+function branchGuard(test: Expression, yes: Expression, no: Expression, binding: Binding, check: Node) {
+  if (!yes || !no) return false;
+  yes = operand(yes);
+  no = operand(no);
+  const fallback = yes.type === 'BooleanLiteral' ? yes : no;
+  if (fallback.type !== 'BooleanLiteral') return false;
+  return pairedGuard(guardTerm(operand(test), binding, fallback === no),
+    guardTerm(fallback === no ? yes : no, binding, !fallback.value), check);
+}
+
+function typeFlags(type: ts.Type) {
+  return type.isUnion() ? type.types.reduce((flags, part) => flags | part.flags, 0) : type.flags;
+}
+
+function mixedNullish(flags: number) {
+  return !!(flags & ts.TypeFlags.Null) && !!(flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void));
+}
+
+function guardEffect(test: Expression, binding: Binding, whenTrue: boolean, checker: ts.TypeChecker): 'safe' | 'ambiguous' | undefined {
+  test = operand(test);
+  if (test.type === 'LogicalExpression' && test.operator === (whenTrue ? '&&' : '||')) {
+    if (logicalGuard(test, binding)) return 'safe';
+    const left = guardEffect(test.left, binding, whenTrue, checker);
+    const right = guardEffect(test.right, binding, whenTrue, checker);
+    return left === 'safe' || right === 'safe' ? 'safe' : left ?? right;
+  }
+  const term = guardTerm(test, binding, whenTrue);
+  if (term?.node.type !== 'Identifier') return;
+  if (mixedNullish(term.excludes)) return 'safe';
+  if (mixedNullish(typeFlags(getCachedType(checker, term.node.tsNode)))) return 'ambiguous';
+}
+
+function ambiguousTypeof(value: Expression, path: NodePath, checker: ts.TypeChecker, flags: number) {
+  let ambiguous = mixedNullish(flags);
+  if (value.type !== 'Identifier' || !value.binding || value.binding.kind === 'module') return ambiguous;
+  const binding = value.binding;
+  const check = path.node;
+  function guarded(test: Expression, whenTrue: boolean) {
+    if (!binding.constant) return false;
+    const effect = guardEffect(test, binding, whenTrue, checker);
+    if (effect === 'ambiguous') ambiguous = true;
+    return effect === 'safe';
+  }
+  for (; path.parent && !path.isFunction(); path = path.parentPath) {
+    const parent = path.parent;
+    if (parent.type === 'LogicalExpression' && parent.operator !== '??') {
+      if (logicalGuard(parent, binding, check) || (parent.right === path.node && guarded(parent.left, parent.operator === '&&'))) return false;
+    } else if (parent.type === 'IfStatement' || parent.type === 'ConditionalExpression') {
+      const yes = parent.type === 'IfStatement' ? returned(parent.consequent)?.argument : parent.consequent;
+      const no = parent.type === 'IfStatement' ? returned(parent.alternate ?? path.parentPath.getNextSibling()?.node)?.argument : parent.alternate;
+      if (branchGuard(parent.test, yes, no, binding, check)) return false;
+      if (parent.test !== path.node && guarded(parent.test, parent.consequent === path.node)) return false;
+    } else if (parent.type === 'BlockStatement' && path.node.type === 'ReturnStatement' && path.node.argument) {
+      for (let i = Number(path.key) - 1; i >= 0; i--) {
+        const previous = parent.body[i];
+        if (previous.type !== 'IfStatement' || previous.alternate) continue;
+        const exit = returned(previous.consequent);
+        if (!exit) continue;
+        if (i + 1 === path.key && branchGuard(previous.test, exit.argument, path.node.argument, binding, check)) return false;
+        if (guarded(previous.test, false)) return false;
+      }
+    }
+  }
+  return ambiguous;
+}
+
 function declaredNullishFlags(type: ts.TypeNode, checker: ts.TypeChecker, seen = new Set<ts.TypeNode>()): number {
   if (!type || seen.has(type)) return 0;
   seen.add(type);
@@ -53,8 +163,7 @@ function nullishFlags(value: Expression, state: TranspileState, seen = new Set<E
   const checker = state.file.typeChecker;
   const options = state.file.tsProgram.getCompilerOptions();
   if (options.strictNullChecks ?? options.strict) {
-    const type = getCachedType(checker, node);
-    return type.isUnion() ? type.types.reduce((flags, part) => flags | part.flags, 0) : type.flags;
+    return typeFlags(getCachedType(checker, node));
   }
 
   if (value.type === 'NullLiteral') return ts.TypeFlags.Null;
@@ -110,11 +219,11 @@ export function renderTypeof(arg: Expression, state: TranspileState, path = stat
   }
   if (guardIgnoresNullishDifference(path)) return;
   const flags = nullishFlags(value, state);
-  if (!(flags & ts.TypeFlags.Null) || guardedByTruthiness(value, path)) return;
-  if (flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void)) {
+  if (!(flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void)) || guardedByTruthiness(value, path)) return;
+  if (ambiguousTypeof(value, path, state.file.typeChecker, flags)) {
     addTranspileDiagnostic(DiagnosticMessages.unaryOperatorOnInvalidType('typeof'), state, false, path.node.tsNode);
-    return;
   }
+  if (flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void)) return;
   return ['hs_typeof(hs_coalesce(', chunks(arg), ', {}))'];
 }
 
