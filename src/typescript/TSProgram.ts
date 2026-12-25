@@ -1108,7 +1108,9 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
       assignClosureFlagToNode(node, ClosureInfoFlag.RequiresClosureCall, true);
       assignClosureFlagToNode(node.name, ClosureInfoFlag.RequiresClosureCall, true);
     }
-    if (isMethod) assignClosureFlagToNode(node, ClosureInfoFlag.IsTranspiledAsClosure, true);
+    if (isMethod && !ts.isExpressionStatement(unwrapOuterTransparentExpressions(node).parent)) {
+      assignClosureFlagToNode(node, ClosureInfoFlag.IsTranspiledAsClosure, true);
+    }
     return;
   }
 
