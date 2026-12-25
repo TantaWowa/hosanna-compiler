@@ -13,8 +13,9 @@ macOS or Linux development machines.
 - `release.sh` dispatches the native npm workflow. See the [release process](../release-process.md).
 - `sync-version.mjs` updates development version metadata.
 
-Use `npm run test:sanity` for the routine compiler check. `npm test` runs the full
-sharded suite and takes substantially longer.
+Use [focused tests](../AGENTS.md#focused-tests) while developing and
+`npm run test:sanity` for the routine compiler check. Run the full local
+suite (`npm test`) only on explicit request.
 
 ## Standalone CLI regression cases
 

@@ -1,9 +1,11 @@
 # Compare HSC compilers
 
-Use Node 24 from `package.json`. Install with `npm ci` and run `npm run build` in each clean checkout. Run these commands from the checkout containing this harness. Choose new report directories outside Git. Reports contain local paths, compiler messages and per-file hashes.
+Use Node 24 from `package.json`. Install with `npm ci` in each clean checkout. Its `prepare` script builds the CLI. Run `npm run build` if `dist` is missing or stale. Run these commands from the checkout containing this harness. Choose new report directories outside Git. Reports contain local paths, compiler messages and per-file hashes.
 
 ```sh
-TZ=UTC npx vitest --run src/tests/sanity/{cli-diagnostics,differential,differential-coverage}.test.ts
+TZ=UTC NODE_OPTIONS=--max-old-space-size=16000 npx --no-install vitest --run \
+  src/tests/sanity/{cli-diagnostics,differential,differential-coverage}.test.ts \
+  --minWorkers=1 --maxWorkers=2
 node scripts/differential/run.mjs --reference ../reference --candidate ../candidate \
   --jobs 4 --report ../comparison
 ```
