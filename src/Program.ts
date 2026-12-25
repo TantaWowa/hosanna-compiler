@@ -28,7 +28,8 @@ import { clearEnumMap } from './babel/enumMap.js';
 import { clearTypeCaches } from './TypeUtils.js';
 import { clearVirtualFiles } from './typescript/im-memory-compiler-host.js';
 import { ModuleCache } from './module-cache.js';
-import { ModuleCacheInfo, computeBuildHash, getCachedBuildHash, readBuildCache, getTranspilerBuildIdentity, saveBuildHash } from './build-cache.js';
+import { type BuildOutputs, sourceGlobIgnores } from './build-outputs.js';
+import { ModuleCacheInfo, invalidateBuild, computeBuildHash, getCachedBuildHash, readBuildCache, getTranspilerBuildIdentity, saveBuildHash } from './build-cache.js';
 import { generateNodeLibraryWrappers } from './node-library/NodeLibraryGenerator.js';
 import { validateCoreRuntimeClasses } from './CoreCompletenessCheck.js';
 import { copyConfiguredStaticFiles } from './static-file-utils.js';
@@ -94,6 +95,7 @@ export class Program implements IProgram {
   bridgeDataFile: HsFile;
   excludedFilePaths: Set<string>;
   private pendingBuildHash: string | undefined;
+  private outputs?: BuildOutputs;
   private previousModules?: ModuleCacheInfo;
   private moduleCache?: ModuleCache;
 
@@ -159,19 +161,21 @@ export class Program implements IProgram {
 
       if (!this.config.isVirtualBuild) {
         this.pendingBuildHash = computeBuildHash(this.config);
-        const cache = this.config.forceRebuild ? null : readBuildCache(this.config.outDir);
-        if (skipUnchanged && getCachedBuildHash(this.config.outDir, cache) === this.pendingBuildHash) {
+        const cache = readBuildCache(this.config.outDir, this.config.cwd);
+        if (!this.config.forceRebuild && skipUnchanged && getCachedBuildHash(this.config.outDir, cache) === this.pendingBuildHash) {
           console.info('✅ Build cache hit - no changes detected, skipping build');
           return; // Early exit - build is still good!
         }
-        this.tsProgram.buildInfo = cache?.typeScript;
-        this.previousModules = cache?.modules;
+        this.tsProgram.buildInfo = this.config.forceRebuild ? undefined : cache?.typeScript;
+        this.previousModules = this.config.forceRebuild ? undefined : cache?.modules;
+        this.outputs = invalidateBuild(this.config.outDir, this.config.cwd,
+          this.config.isWritingSourceFiles ? this.config.sourceOutputFolder : undefined, cache);
       }
 
       if (this.config.logLevel && this.getLogLevelNumber(this.config.logLevel as any) >= 4) {
         console.debug(`Cleaning outdir ${this.config.outDir}`);
       }
-      rmSync(this.config.outDir, { recursive: true, force: true });
+      if (this.config.isVirtualBuild) rmSync(this.config.outDir, { recursive: true, force: true });
       fsExtra.ensureDirSync(this.config.outDir);
 
       // Time parsing separately from code generation.
@@ -179,7 +183,11 @@ export class Program implements IProgram {
       this.parseFiles();
       endBuildStep(BuildStep.Parsing);
       await this.execute();
+    } catch (error) {
+      this.outputs?.rollback();
+      throw error;
     } finally {
+      this.outputs = undefined;
       // Always restore logger, even on early returns or exceptions
       this.restoreLogger();
     }
@@ -313,7 +321,7 @@ export class Program implements IProgram {
       endBuildStep(BuildStep.FinishingSourceGeneration);
 
       startBuildStep(BuildStep.WritingFilesToDisk);
-      await this.sourceGenerator.writeFiles();
+      await this.sourceGenerator.writeFiles(this.outputs?.beforeWrite);
       endBuildStep(BuildStep.WritingFilesToDisk);
 
       startBuildStep(BuildStep.CopyingStaticFiles);
@@ -325,8 +333,9 @@ export class Program implements IProgram {
       // Save build hash after successful build (skip for virtual builds)
       if (!this.config.isVirtualBuild) {
         const finalHash = this.pendingBuildHash ?? computeBuildHash(this.config);
+        this.outputs?.beforeWrite(path.join(this.config.outDir, '.hosanna-build-cache'));
         saveBuildHash(this.config.outDir, finalHash, this.tsProgram.buildInfo,
-          this.tsProgram.getImplicitInputs(), this.moduleCache?.save());
+          this.tsProgram.getImplicitInputs(), this.moduleCache?.save(), this.outputs?.snapshot());
       }
 
       console.info();
@@ -402,6 +411,7 @@ export class Program implements IProgram {
     }
 
     if (error) {
+      this.outputs?.rollback();
       console.error(`Parsing failed with unhandled error: ${error.message}`);
       console.trace(error);
     }
@@ -410,7 +420,7 @@ export class Program implements IProgram {
   writeStaticFiles() {
     copyConfiguredStaticFiles(this.config, (src, dest) => {
       console.info(`Copying static file from ${src} to ${dest}`);
-    });
+    }, this.outputs?.beforeWrite);
   }
 
   updateGeneratedFiles() {
@@ -447,6 +457,7 @@ export class Program implements IProgram {
           continue;
         }
         const fullPath = path.join(directory, entry.name);
+        if (fullPath === this.config.outDir) continue;
         // resolve symlinks with stat (follows links), everything else is free
         const isDirectory = entry.isSymbolicLink() ? statSync(fullPath).isDirectory() : entry.isDirectory();
         if (isDirectory) {
@@ -707,7 +718,7 @@ file: HsFile, state: anynormalizePath should the provided path be normalized bef
     const globconfig: fastGlob.Options = {
       cwd: this.config.rootDir,
       absolute: true,
-      ignore: ['**/node_modules/**'],
+      ignore: sourceGlobIgnores(this.config),
       onlyFiles: true,
     };
 

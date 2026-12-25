@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { sourceReadDirectory } from '../build-outputs.js';
 import { createHash } from 'crypto';
 import type { TypeScriptBuildInfo } from '../build-cache.js';
 import { FinalizedHsConfig } from '../HsConfig.js';
@@ -274,7 +275,9 @@ export class TSProgram {
         ...this.config.tsCompilerOptions
       };
     }
-    const parsedConfig = ts.parseJsonConfigFileContent(tsConfig, ts.sys, this.config.cwd);
+    const parsedConfig = ts.parseJsonConfigFileContent(tsConfig, {
+      ...ts.sys, readDirectory: sourceReadDirectory(this.config),
+    }, this.config.cwd);
     this.allFilenamesInProgram = parsedConfig.fileNames;
     this.includedFiles = {};
     parsedConfig.fileNames.forEach((fileName) => {

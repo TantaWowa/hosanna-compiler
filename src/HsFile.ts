@@ -468,12 +468,13 @@ export class HsFile implements ICodeModule {
     return scopes.includes('all') || this.scopeTags.some(tag => scopes.includes(tag));
   }
 
-  async writeSource(sourceTargetPath: string) {
+  async writeSource(sourceTargetPath: string, beforeWrite?: (file: string) => void) {
     console.info(`Writing source code for ${this.srcPath} to path ${sourceTargetPath}`);
     const files = this.subFiles.length > 0 ? this.subFiles : [this];
 
     for (const file of files) {
       const sourcePath = path.resolve(sourceTargetPath, file.srcPath);
+      beforeWrite?.(sourcePath);
       ensureDirSync(path.dirname(sourcePath));
       if (file.isTextFile) {
         console.info(`Writing File source code to ${sourcePath}`);

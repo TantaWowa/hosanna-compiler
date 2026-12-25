@@ -115,7 +115,7 @@ async function main() {
       const config = normalizeAndResolveConfig(applyCliParsedStringOverrides(options));
       const outDir = config.outDir;
 
-      clearBuildCache(outDir, config.cwd);
+      clearBuildCache(outDir, config.cwd, config.isWritingSourceFiles ? config.sourceOutputFolder : undefined);
       console.info(`✅ Build cache cleared for: ${outDir}`);
       // fall through to the build below - clearCache clears, then builds
     } catch (err: any) {

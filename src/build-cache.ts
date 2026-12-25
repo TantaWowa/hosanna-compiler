@@ -1,11 +1,12 @@
 import crypto from 'crypto';
-import { readFileSync, existsSync, statSync } from 'fs';
+import { readFileSync, existsSync, lstatSync, statSync, unlinkSync } from 'fs';
 import { FinalizedHsConfig } from './HsConfig.js';
 import path from 'path';
 import fastGlob from 'fast-glob';
 import ts from 'typescript';
 import * as fsExtra from 'fs-extra';
 import { getStaticSourceFilePaths } from './static-file-utils.js';
+import { BuildOutputs, isLinkedOutput, OutputManifest, sourceGlobIgnores, sourceReadDirectory } from './build-outputs.js';
 import { VERSION, BUILD_DATE } from './build-flags.js';
 
 interface BuildCache {
@@ -16,6 +17,7 @@ interface BuildCache {
   dependencies?: Record<string, string>;
   typeScript?: TypeScriptBuildInfo;
   modules?: ModuleCacheInfo;
+  outputs?: OutputManifest;
 }
 
 export interface ModuleCacheInfo {
@@ -160,7 +162,7 @@ function getTsConfigInputs(config: FinalizedHsConfig) {
   const { fileNames } = ts.parseJsonConfigFileContent({
     ...tsConfig,
     compilerOptions: { ...tsConfig?.compilerOptions, ...config.tsCompilerOptions },
-  }, { ...ts.sys, readFile }, config.cwd);
+  }, { ...ts.sys, readFile, readDirectory: sourceReadDirectory(config) }, config.cwd);
   return { inputs, fileNames };
 }
 
@@ -204,7 +206,7 @@ function getFilePathsFromConfig(config: FinalizedHsConfig): string[] {
   const globconfig: fastGlob.Options = {
     cwd: config.rootDir,
     absolute: true,
-    ignore: ['**/node_modules/**'],
+    ignore: sourceGlobIgnores(config),
     onlyFiles: true,
   };
 
@@ -238,19 +240,24 @@ export function getCachedBuildHash(outDir: string, cache = readBuildCache(outDir
   return cache.hash;
 }
 
-export function readBuildCache(outDir: string): BuildCache | null {
+function readBuildRecord(outDir: string, cwd?: string): BuildCache | null {
   const cachePath = path.join(outDir, '.hosanna-build-cache');
-  if (!existsSync(cachePath)) {
+  if ((cwd && isLinkedOutput(cwd, cachePath)) || !lstatSync(cachePath, { throwIfNoEntry: false })?.isFile()) {
     return null;
   }
 
   try {
     const cache: BuildCache = JSON.parse(readFileSync(cachePath, 'utf8'));
-    const { version, buildDate } = getTranspilerBuildIdentity();
-    return typeof cache?.hash === 'string' && cache.version === version && cache.buildDate === buildDate ? cache : null;
+    return typeof cache?.hash === 'string' ? cache : null;
   } catch {
     return null;
   }
+}
+
+export function readBuildCache(outDir: string, cwd?: string): BuildCache | null {
+  const cache = readBuildRecord(outDir, cwd);
+  const { version, buildDate } = getTranspilerBuildIdentity();
+  return cache && cache.version === version && cache.buildDate === buildDate ? cache : null;
 }
 
 export function saveBuildHash(
@@ -259,6 +266,7 @@ export function saveBuildHash(
   typeScript?: TypeScriptBuildInfo,
   dependencies: readonly ts.SourceFile[] = [],
   modules?: ModuleCacheInfo,
+  outputs?: OutputManifest,
 ): void {
   const cachePath = path.join(outDir, '.hosanna-build-cache');
   const identity = getTranspilerBuildIdentity();
@@ -269,6 +277,7 @@ export function saveBuildHash(
     buildDate: identity.buildDate,
     typeScript,
     modules,
+    outputs,
     dependencies: Object.fromEntries(dependencies.map(file => [path.relative(outDir, file.fileName), sourceHash(file.text)])),
   };
 
@@ -276,13 +285,20 @@ export function saveBuildHash(
   fsExtra.writeFileSync(cachePath, JSON.stringify(cache, null, 2));
 }
 
-export function clearBuildCache(outDir: string, cwd?: string): void {
+export function invalidateBuild(outDir: string, cwd?: string, sourceOutputFolder?: string, cache?: BuildCache | null) {
   const cachePath = path.join(outDir, '.hosanna-build-cache');
-  if (existsSync(cachePath)) {
-    fsExtra.removeSync(cachePath);
+  const outputs = cwd ? new BuildOutputs(cwd, outDir, sourceOutputFolder) : undefined;
+  if (!cwd || !isLinkedOutput(cwd, cachePath)) {
+    outputs?.removeUnchanged((cache ?? readBuildRecord(outDir, cwd))?.outputs);
+    if (lstatSync(cachePath, { throwIfNoEntry: false })?.isFile()) unlinkSync(cachePath);
   }
+  return outputs;
+}
+
+export function clearBuildCache(outDir: string, cwd?: string, sourceOutputFolder?: string): void {
+  invalidateBuild(outDir, cwd, sourceOutputFolder);
   if (cwd) {
     const modules = moduleCachePath(cwd, outDir);
-    if (existsSync(modules) && statSync(modules).isFile()) fsExtra.unlinkSync(modules);
+    if (!isLinkedOutput(cwd, modules) && lstatSync(modules, { throwIfNoEntry: false })?.isFile()) unlinkSync(modules);
   }
 }

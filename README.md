@@ -63,8 +63,24 @@ module data in `node_modules/.cache/hosanna-compiler` under the project
 working directory. A missing or damaged module cache falls back to normal
 compilation. Virtual builds, partial builds and projects that configure their
 own TypeScript incremental settings skip module caching. Use
-`hsc --forceRebuild` to rebuild without reading either cache or
-`hsc --clearCache` to remove the caches before rebuilding.
+`hsc --forceRebuild` to skip reuse of compiled data or
+`hsc --clearCache` to remove the caches before rebuilding. Both options use
+the previous output record for cleanup.
+
+### Failed builds and upgrades
+
+A successful build records the files HSC created, including sibling bundles,
+maps, static copies and optional source copies. Before rebuilding, HSC removes
+those files only if their paths and contents still match the record. Cleanup
+skips tracked files, links and pre-existing files. If Git cannot report which
+files are tracked in a checkout, HSC leaves the affected files in place.
+
+An older or damaged cache may have no ownership record. HSC preserves those
+existing files, even if a later build writes to the same paths. For the first
+build after upgrading, use a fresh checkout with the project's tracked Roku
+files and dependencies, or move known generated files aside before building.
+Keep any local edits and hand-written files. Package output only after HSC
+exits successfully.
 
 ### Check an edit against a clean build
 
