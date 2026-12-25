@@ -6,6 +6,7 @@ import {
 import { isWrapper, operand } from './NullishValue.js';
 import { onSpreadArrayExit } from './SpreadUtils.js';
 import { getChunksText } from './brs-utils.js';
+import { renderInverseTrig } from './InverseTrig.js';
 import { renderObjectIs } from './ObjectIs.js';
 import { getLazyExpressionCaptures } from './NullishCoalescing-utils.js';
 import { ClosureInfoFlag, isGlobalObjectConstructor } from '../typescript/TSProgram.js';
@@ -1210,8 +1211,6 @@ class MathCallExpressionHandler extends BaseCallExpressionHandler {
     round: "hs_Math_round",
     ceil: "hs_Math_ceil",
     floor: "hs_Math_floor",
-    asin: "hs_Math_asin",
-    acos: "hs_Math_acos",
     atan2: "hs_Math_atan2",
     cbrt: "hs_Math_cbrt",
     trunc: "hs_Math_trunc",
@@ -1240,9 +1239,11 @@ class MathCallExpressionHandler extends BaseCallExpressionHandler {
   override handleExpression(objectName: string, functionName: string, node: Call & EmissionNode, state: TranspileState): HsSourceNode | undefined {
     if (objectName === 'Math') {
       const isMinMax = functionName === 'min' || functionName === 'max';
-      if (isMinMax && state.nodePath.scope.getBinding('Math')) {
+      const isInverseTrig = functionName === 'asin' || functionName === 'acos';
+      if ((isMinMax || isInverseTrig) && state.nodePath.scope.getBinding('Math')) {
         return undefined;
       }
+      if (isInverseTrig) return renderInverseTrig(node, state, functionName);
 
       const isVariadic = this.brsVariadicFunctionMap[functionName];
       const brsFunctionName = this.brsFunctionMap[functionName];

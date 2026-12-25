@@ -232,6 +232,9 @@ export function handleMemberExpression(
   }
 
   const typeChecker = state.file.typeChecker;
+  if (node.computed && isIdentifier(object, { name: 'Math' }) && !object.binding && isStringLiteral(property, { value: 'PI' })) {
+    return createSourceNode(node, Math.PI.toString());
+  }
   // Handle computed enum access
   if (node.computed) {
     const objectTsNode = (node.object as any).tsNode;
@@ -614,6 +617,10 @@ export function handleMemberExpression(
   let enumValue = isMemberExpression(node) && isIdentifier(object) && isIdentifier(property)
     ? getEnumMember(object.name, property.name)
     : getEnumValue(getFullNameFromMemberExpression(node as MemberExpression));
+  if (enumValue && isIdentifier(object, { name: 'Math' }) && isIdentifier(property, { name: 'PI' })) {
+    if (object.binding) enumValue = undefined;
+    else if (isObjectProperty(parent) && parent.value === node) return createSourceNode(node, enumValue);
+  }
   if (enumValue) {
     if (parseInt(enumValue) >= 0) {
       if (isMemberExpression(state.nodePath.parent) && state.nodePath.parent.computed || isObjectProperty(state.nodePath.parent)) {

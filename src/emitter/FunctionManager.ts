@@ -288,7 +288,6 @@ export class FunctionManager {
   addClosureVarToFunction(functionExpression: NodePath, node: Identifier, state: TranspileState) {
     const varName = node.name;
 
-    // Skip global objects like 'Math' (don’t capture them in closure scope)
     if (isGlobalIdentifier(varName)) {
       return; // Don’t add global objects to closureVars
     }
@@ -316,7 +315,6 @@ export class FunctionManager {
   markFunctionAsClosureVarProvider(functionExpression: NodePath, node: Identifier, state: TranspileState) {
     const varName = node.name;
 
-    // Skip global variables (e.g., Math, console)
     if (isGlobalIdentifier(varName)) {
       return;
     }
@@ -1247,7 +1245,7 @@ function findCorrectEnclosingFunction(state: TranspileState): NodePath | null {
 
 // Helper function to check if an identifier is global
 function isGlobalIdentifier(name: string): boolean {
-  const globalObjects = ['Math', 'Array', 'String', 'Boolean'];
+  const globalObjects = ['Array', 'String', 'Boolean'];
   return globalObjects.includes(name);
 }
 

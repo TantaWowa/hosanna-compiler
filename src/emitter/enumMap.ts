@@ -2,7 +2,7 @@ const enumMap = new Map<string, string>();
 let members: Record<string, Record<string, string>> = Object.create(null);
 const pendingEnumValues = new Map<string, string[][]>(); // Maps unresolved enum path to [dependentEnumName, dependentMemberName][]
 
-enumMap.set('Math.PI', '3.1415926535898');
+enumMap.set('Math.PI', Math.PI.toString());
 enumMap.set('Math.E', '2.718281828459');
 
 export function getEnumValue(fullEnumPath: string): string | undefined {
@@ -64,6 +64,6 @@ export function clearEnumMap() {
   pendingEnumValues.clear();
 
   // Restore default values
-  enumMap.set('Math.PI', '3.1415926535898');
+  enumMap.set('Math.PI', Math.PI.toString());
   enumMap.set('Math.E', '2.718281828459');
 }
