@@ -15,6 +15,28 @@ async function diagnostics(source: string) {
 }
 
 describe('operations on any', () => {
+  it('sanity: distinguishes dynamic this from dynamic members of a typed instance', async () => {
+    const errors = await diagnostics([
+      'export class Receiver {',
+      '  value = 1;',
+      '  callback: any;',
+      '  typed() {',
+      '    this.value = 2;',
+      '    this.callback?.();',
+      '    this.callback.name;',
+      '  }',
+      '  dynamic(this: any) {',
+      '    this.value = 3;',
+      '    this.callback?.();',
+      '    this.callback.name;',
+      '  }',
+      '}',
+    ].join('\n'));
+    expect(errors.map(d => [d.code, d.range.start.line])).toEqual(
+      [6, 7, 10, 11, 12].map(line => ['HS-1163', line])
+    );
+  });
+
   it('sanity: tracks block overrides across CRLF lines and multiline comments', async () => {
     const errors = await diagnostics([
       'export function inspect(value: any) {',
@@ -70,6 +92,23 @@ describe('operations on any', () => {
     `);
     expect(errors.map(d => [d.code, d.range.start.line])).toEqual(
       [5, 6, 7, 8, 11].map(line => ['HS-1163', line])
+    );
+  });
+
+  it('sanity: distinguishes a typed call returning any from a dynamic callee', async () => {
+    const errors = await diagnostics(`
+      interface Client { read(): any; callback: any; update(value: number): void }
+      export function exercise(client: Client, raw: any) {
+        client.read();
+        client.read().name;
+        client.callback();
+        client.update(raw.value);
+        (raw as Client).update(1);
+        raw.update(1);
+      }
+    `);
+    expect(errors.map(d => [d.code, d.range.start.line])).toEqual(
+      [5, 6, 7, 9].map(line => ['HS-1163', line])
     );
   });
 

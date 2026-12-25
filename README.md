@@ -42,6 +42,13 @@ Keep the root source package `private: true`. Public distribution uses only the
 npm launcher and native `pkg` executables. See [compiler package distribution](RELEASE.md)
 and the [native npm release process](release-process.md).
 
+## BrightScript emission
+
+HSC lowers the checked TypeScript tree into a typed intermediate representation.
+The emitter resolves names and types, then writes BrightScript and source maps
+in the same process. See [debugging the transpiler](docs/developing/developer-tips.md)
+for the stages and source location conventions.
+
 ## Incremental builds
 
 Run `hsc` again after editing a project. Unchanged builds use the existing
@@ -104,6 +111,15 @@ output paths and bytes (including bundles outside `outDir`), and checks
 diagnostics before display filters. A mismatch or a failed build exits with
 an error. Both passes write to the configured output paths, leaving the
 clean result in place.
+
+To compare two compiler versions, build both checkouts and pass the path
+of the reference checkout. Both builds run with `--forceRebuild`. The
+reference runs first, leaving the current checkout's outputs in place.
+The reported durations cover `Program.run` and exclude CLI startup.
+
+```sh
+npm run verify:incremental -- --project ../client1/platforms/hsconfig-roku.dev.json --reference ../compiler-main
+```
 
 ## Development checks
 

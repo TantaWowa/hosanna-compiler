@@ -3,9 +3,10 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import path from 'node:path';
 import { EmissionCache, type Fragment, type BundleMap } from './emission-cache.js';
 import ts from 'typescript';
-import { advanceTempVariables, getTempVariableCount } from './babel/BabelUtils.js';
-import type { MapOwner } from './babel/PrivateMapIteration.js';
-import type { TranspileState } from './babel/TranspileState.js';
+import { isNestedType } from './TypeUtils.js';
+import { advanceTempVariables, getTempVariableCount } from './emitter/EmitUtils.js';
+import type { MapOwner } from './emitter/PrivateMapIteration.js';
+import type { TranspileState } from './emitter/TranspileState.js';
 import { getBuildOptions, moduleCachePath, type ModuleCacheInfo } from './build-cache.js';
 import { captureDeclarations, restoreDeclarations, type DeclarationMetadata } from './declaration-cache.js';
 import type { HsFile } from './HsFile.js';
@@ -39,11 +40,6 @@ interface Snapshot {
 
 function digest(data: string | Buffer) {
   return createHash('sha256').update(data).digest('hex');
-}
-
-function isNestedType(node: ts.Node) {
-  return (ts.isClassLike(node) || ts.isInterfaceDeclaration(node) || ts.isEnumDeclaration(node) ||
-    ts.isModuleDeclaration(node) || ts.isTypeAliasDeclaration(node)) && !ts.isSourceFile(node.parent);
 }
 
 function affectsOtherModules(node: ts.Node): boolean {
@@ -82,15 +78,12 @@ function declarationSignature(file: ts.SourceFile, checker: ts.TypeChecker) {
   return digest(JSON.stringify(pieces));
 }
 
-function hasLocalDeclarations(node: ts.Node): boolean {
-  return isNestedType(node) || !!ts.forEachChild(node, hasLocalDeclarations);
-}
-
 function sharedInputs(program: Program) {
   const modules = new Map<HsFile, ts.SourceFile>();
   const config = getBuildOptions(program.config);
   const typescript = program.tsProgram.tsProgram;
   const hasher = createHash('sha256');
+  hasher.update('module-cache:delta-spans-v1');
   hasher.update(JSON.stringify([config, ts.version, typescript.getCompilerOptions(), getTempVariableCount()]));
   for (const file of program.getFiles()) {
     hasher.update(JSON.stringify([file.srcPath, file.destinationPkgPath, file.isExcludedFromPlatform, file.isNotWriting]));
@@ -209,7 +202,7 @@ export class ModuleCache {
     const analysis = this.analysis.get(file.srcPath);
     analysis.owners = owners;
     analysis.declarations = owners && !file.diagnostics.length && !file.hasSharedClosureAssignments
-      ? captureDeclarations(file, this.state, hasLocalDeclarations(file.tsSourceFile)) : undefined;
+      ? captureDeclarations(file, this.state, file.hasNestedTypes) : undefined;
   }
 
   restore(file: HsFile): 'reused' | 'prepare-body' | 'emit' {

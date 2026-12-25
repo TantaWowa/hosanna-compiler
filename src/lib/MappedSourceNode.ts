@@ -2,8 +2,26 @@ import { type MappedPosition, SourceNode } from 'source-map';
 
 export type Span = [sourceIndex: number, line: number, column: number, length: number, name?: string];
 
-export function walkSpans(code: string, sources: string[], spans: Span[], visit: Parameters<SourceNode['walk']>[0]) {
+export function walkSpans(
+  code: string,
+  sources: string[],
+  spans: Span[] | Int32Array,
+  visit: Parameters<SourceNode['walk']>[0]
+) {
   let start = 0;
+  if (spans instanceof Int32Array) {
+    for (let i = 0; i < spans.length; i += 4) {
+      const end = start + spans[i + 3];
+      visit(code.slice(start, end), {
+        source: sources[spans[i]],
+        line: spans[i + 1] || null,
+        column: spans[i + 2] < 0 ? null : spans[i + 2],
+        name: null,
+      });
+      start = end;
+    }
+    return;
+  }
   for (const [index, line, column, length, name] of spans) {
     visit(code.slice(start, start + length), { source: sources[index], line, column, name });
     start += length;
@@ -13,7 +31,31 @@ export function walkSpans(code: string, sources: string[], spans: Span[], visit:
 export class MappedSourceNode extends SourceNode {
   private code = '';
   readonly sources: string[] = [];
-  readonly spans: Span[] = [];
+  private rows: Span[] = [];
+  private packed?: Int32Array;
+
+  get packedSpans() {
+    return this.packed;
+  }
+
+  get spans(): Span[] {
+    if (this.packed) {
+      const spans = this.packed;
+      for (let i = 0; i < spans.length; i += 4) {
+        this.rows.push([spans[i], spans[i + 1] || null, spans[i + 2] < 0 ? null : spans[i + 2], spans[i + 3], null]);
+      }
+      this.packed = undefined;
+    }
+    return this.rows;
+  }
+
+  static fromPacked(code: string, sources: string[], spans: Int32Array) {
+    const mapped = new MappedSourceNode();
+    mapped.code = code;
+    for (const source of sources) mapped.sources.push(source);
+    mapped.packed = spans;
+    return mapped;
+  }
 
   static from(node: SourceNode) {
     const mapped = new MappedSourceNode();
@@ -43,6 +85,6 @@ export class MappedSourceNode extends SourceNode {
   }
 
   walk(visit: Parameters<SourceNode['walk']>[0]) {
-    walkSpans(this.code, this.sources, this.spans, visit);
+    walkSpans(this.code, this.sources, this.packed ?? this.rows, visit);
   }
 }

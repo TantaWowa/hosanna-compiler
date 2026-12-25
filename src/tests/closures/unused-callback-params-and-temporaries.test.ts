@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { HsTestFile } from '../../HsFile';
 import { ProgramBuilder } from '../../ProgramBuilder';
-import { detectClosureParamUsage, isValidStandaloneBrsCallStatement } from '../../babel/brs-utils';
+import { detectClosureParamUsage, isValidStandaloneBrsCallStatement } from '../../emitter/brs-utils';
 import { transpileAndRunBrs } from '../../test-utils/test-utils';
 
 interface UnusedBrsVar {

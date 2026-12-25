@@ -113,6 +113,12 @@ describe('private Map value loops', () => {
       const alias = (views[0] as { items: Map<number, number> }).items;
       alias.values = alias['keys'];
     `],
+    ['a logical expression assigned to an object', '', `
+      const stores: Store[] = [];
+      const source: object = stores[0] || store;
+      const alias = (source as { items: Map<number, number> }).items;
+      alias.values = alias['keys'];
+    `],
     ['an object shorthand', '', `
       const box: { store: object } = { store };
       const alias = (box.store as { items: Map<number, number> }).items;

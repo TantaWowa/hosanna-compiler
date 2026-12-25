@@ -5,17 +5,17 @@ import {
 } from 'fs';
 import { ensureDirSync } from 'fs-extra';
 import ts, { Diagnostic } from 'typescript';
-import { HSBabelNode, HsDiagnostic, ICodeModule, IProgram, ModuleItem } from './interfaces.js';
+import { EmissionNode, HsDiagnostic, ICodeModule, IProgram, ModuleItem } from './interfaces.js';
 import { createRange, getExtension, replaceExtension } from './utils.js';
-import type { Scope } from '@babel/traverse';
-import { ClassDeclaration, Node } from '@babel/types';
+import type { ClassDeclaration, File, Node, Scope } from './ir/index.js';
 import { RawSourceMap, SourceMapGenerator, SourceNode } from 'source-map';
-import { chunks } from './babel/BabelUtils.js';
+import { chunks } from './emitter/EmitUtils.js';
+import { writeIndividual } from './emitter/BundleWriter.js';
 import { applyIndentation } from './lib/SourceIndentationUtil.js';
 import { SourceGenerationOptions, TranspileOptions } from './HsConfig.js';
 import { DiagnosticMessages } from './DiagnosticMessages.js';
-import { NodeByKindMap, TSProgram } from './typescript/TSProgram.js';
-import { TranspileState } from './babel/TranspileState.js';
+import { TSProgram } from './typescript/TSProgram.js';
+import { TranspileState } from './emitter/TranspileState.js';
 import { addTranspileDiagnostic, resolveToHsCodes } from './diagnosticUtils.js';
 import { sanitizeDisplayPath } from './diagnostic-path.js';
 //import { __dirname } from './dirname.js';
@@ -35,7 +35,7 @@ export enum SlowCodeReason {
   UpdateOperatorsInLoop = 'Using ++ or -- as a prefix operator in a loop can cause performance issues',
 }
 export class HsFile implements ICodeModule {
-  registerSlowNode(node: HSBabelNode, reason: SlowCodeReason) {
+  registerSlowNode(node: EmissionNode, reason: SlowCodeReason) {
     this.slowNodes.push({ node, message: reason });
   }
 
@@ -212,41 +212,46 @@ export class HsFile implements ICodeModule {
    * Typescript support
    *******************************************************************/
 
-  // tsNodeMap: Map<number, NodeByKindMap>;
-  tsNodeMap: NodeByKindMap;
-  tsNodeByEndPositionMap: NodeByKindMap;
   tsProgram: ts.Program;
   typeChecker: ts.TypeChecker;
   tsSourceFile: ts.SourceFile;
 
 
   /*******************************************************************
-   * Babel support
+   * BrightScript output
    *******************************************************************/
 
   bundleMap?: RawSourceMap;
+  private individualMap?: RawSourceMap;
   private generatedMap?: SourceMapGenerator;
   private deferredMap = false;
 
+  get rawSourceMap(): RawSourceMap {
+    return this.bundleMap ?? this.individualMap ?? this.sourceMap.toJSON();
+  }
+
   get sourceMap(): SourceMapGenerator {
-    if (!this.generatedMap && (this.deferredMap || this.bundleMap)) {
+    if (!this.generatedMap && (this.deferredMap || this.bundleMap || this.individualMap)) {
       const options = this.bundleMap ? undefined : { file: this.resolvedSourcePath };
       this.generatedMap = this.sourceNode.toStringWithSourceMap(options).map;
     }
+    this.individualMap = undefined;
     return this.generatedMap;
   }
 
   set sourceMap(value: SourceMapGenerator) {
     this.deferredMap = false;
     this.bundleMap = undefined;
+    this.individualMap = undefined;
     this.generatedMap = value;
   }
 
   sourceNode: SourceNode;
   cachedSourceNode?: SourceNode;
+  hasNestedTypes?: boolean;
   hasSharedClosureAssignments = false;
   reportsOtherFiles = false;
-  ast?: any;
+  ast?: File;
   readonly bindingScopes = new Set<Scope>();
 
   /*******************************************************************
@@ -283,15 +288,15 @@ export class HsFile implements ICodeModule {
   moduleItemNames: Set<string> = new Set(); // Track modules associated with this file
   moduleItems: Map<string, ModuleItem> = new Map(); // Track modules associated with this file
   classDeclarations: Map<string, ClassDeclaration> = new Map(); // Track modules associated with this file
-  moduleDeclarations: HSBabelNode[] = [];
-  moduleOtherStatements: HSBabelNode[] = [];
+  moduleDeclarations: EmissionNode[] = [];
+  moduleOtherStatements: EmissionNode[] = [];
   usedModuleIdentifiers: Set<string> = new Set()
-  moduleStaticStatements: HSBabelNode[] = [];
+  moduleStaticStatements: EmissionNode[] = [];
   // perf/inline-module-consts: IMPURE modules this file inlined a literal const
   // from. For each, one idempotent `__hs_m_<dep>()` call is injected at the top
   // of this module's `__hsModuleInit` so the source module's top-level side
   // effects still run (ES import semantics). Populated during rendering
-  // (BabelUtils.getIdentifierBrsCode), consumed at Program exit
+  // (EmitUtils.getIdentifierBrsCode), consumed at Program exit
   // (ModuleManager.createModuleInitializerFunction).
   inlinedImpureModuleDeps: Set<string> | undefined;
   // Memoized result of ModuleManager.isModuleInitPure for this file's module.
@@ -299,7 +304,7 @@ export class HsFile implements ICodeModule {
   slowNodes: HsSlowNodeDiagnostic[] = [];  //if true, then the virtual contents are used, instead of loading the file
 
 
-  constructor(srcPath: string, fileContents?: string, ast?: Node) {
+  constructor(srcPath: string, fileContents?: string, ast?: File) {
     this.srcPath = srcPath;
     this.ast = ast;
     this._fileContents = fileContents || '';
@@ -508,7 +513,7 @@ export class HsFile implements ICodeModule {
       if (sourceMap) {
         const mapPath = this.sourceMapPath;
         console.debug(`Writing sourcemap for file: ${outPath} to path: ${mapPath}`);
-        const json = this.bundleMap ? { ...this.bundleMap } : this.sourceMap.toJSON();
+        const json = { ...this.rawSourceMap };
         json.sources = json.sources.map((sourcePath) =>
           sanitizeDisplayPath(sourcePath, cwd, false, rootPath)
         );
@@ -558,11 +563,19 @@ export class HsFile implements ICodeModule {
       this.sourceMap = undefined;
       this.deferredMap = true;
     } else if (generateSource) {
+      const mapped = writeIndividual(this.sourceNode, this.resolvedSourcePath);
+      if (mapped) {
+        this.sourceMap = undefined;
+        this.transpiledCode = mapped.code;
+        this.individualMap = mapped.map;
+        return;
+      }
       const result = this.sourceNode.toStringWithSourceMap({
         file: this.resolvedSourcePath
       });
       this.transpiledCode = result.code;
       this.sourceMap = result.map;
+      this.individualMap = result.map.toJSON();
     }
   }
 
@@ -572,8 +585,6 @@ export class HsFile implements ICodeModule {
     this.ast = undefined as any;
     this.bindingScopes.clear();
     this.tsSourceFile = undefined as any;
-    this.tsNodeMap = undefined as any;
-    this.tsNodeByEndPositionMap = undefined as any;
     this.typeChecker = undefined as any;
     this.tsProgram = undefined as any;
     this.transpiledCode = undefined as any;

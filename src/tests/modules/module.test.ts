@@ -334,7 +334,6 @@ describe('Module tests', async () => {
 
   describe('import json', async () => {
 
-    // babel will not compile these anyhow.
     it.skip('warns if you try to import json', async () => {
       await transpileAndExpectBrsErrors([
         new HsTestFile('source/main.ts',

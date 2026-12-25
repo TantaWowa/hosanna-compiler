@@ -2,7 +2,7 @@ import { performance } from 'perf_hooks';
 
 export enum BuildStep {
   All = 'Running Hosanna roku build',
-  Parsing = 'Parsing',
+  LoadingInputs = 'Loading source files',
   LoadingTSProgram = 'Loading TypeScript Program',
   Transpiling = 'Transpiling',
   UpdatingGeneratedFiles = 'Updating generated files',

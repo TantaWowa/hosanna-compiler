@@ -5,7 +5,7 @@ import type { Diagnostic, Position, Range, Location, DiagnosticRelatedInformatio
 import { HsDiagnostic } from './interfaces.js';
 import { FinalizedHsConfig, HsConfig } from './HsConfig.js';
 import * as fsExtra from 'fs-extra';
-import { SourceLocation } from '@babel/types';
+import type { SourceLocation } from './ir/index.js';
 import { HsFile, ISourceLocation } from './HsFile.js';
 
 

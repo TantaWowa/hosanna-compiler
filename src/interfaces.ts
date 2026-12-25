@@ -1,17 +1,15 @@
 import { Diagnostic } from 'vscode-languageserver-protocol';
 import { DiagnosticSeverity } from './diagnosticUtils.js';
 import { HsFile } from './HsFile.js';
-import { SourceNode } from 'source-map';
-import { ImportDeclaration, LogicalExpression, Node, TraversalAncestors } from '@babel/types';
+import type { ImportDeclaration, LogicalExpression, Node, NodePath } from './ir/index.js';
 import ts from 'typescript';
-import { ClassManager } from './babel/ClassManager.js';
-import { ModuleManager } from './babel/ModuleManager.js';
-import { NodePath } from '@babel/traverse';
-import { HsSourceNode } from './babel/HsSourceNode.js';
-import { FunctionManager } from './babel/FunctionManager.js';
+import { ClassManager } from './emitter/ClassManager.js';
+import { ModuleManager } from './emitter/ModuleManager.js';
+import { HsSourceNode } from './emitter/HsSourceNode.js';
+import { FunctionManager } from './emitter/FunctionManager.js';
 import { SourceGenerator } from './SourceGenerator.js';
 import { FinalizedHsConfig } from './HsConfig.js';
-import { TranspileState } from './babel/TranspileState.js';
+import { TranspileState } from './emitter/TranspileState.js';
 export interface HsDiagnostic extends Omit<Diagnostic, 'severity'> {
   severity: DiagnosticSeverity; // your custom enum
   file?: HsFile;
@@ -40,18 +38,19 @@ export interface IProgram {
   isFileExcluded(filePath: string): boolean;
 }
 
-export type HSTraversalHandler<T> = (this: undefined, node: Node, parent?: TraversalAncestors, state?: T) => SourceNode | undefined;
-
 export type HsTSNode = ts.Node & {
-  babelNode?: HSBabelNode;
+  irNode?: EmissionNode;
 }
 
-export type HSBabelNode = Node & {
+export type EmissionNode = Node & {
   tsNode?: HsTSNode;
-  bs?: HsSourceNode,
+  bs?: HsSourceNode[];
+  custom_boolean_renderMode?: LogicalExpressionNodeType;
+  hsAsyncSlot?: string;
+  hsAsyncValue?: HsSourceNode;
   isNativeStringLength?: boolean;
   isFunctionObject?: boolean,
-  isClo1sure?: boolean,
+  isClosure?: boolean;
   isHSImport?: boolean;
   isHSOwnImport?: boolean;
   hsImportItem?: ModuleItem;
@@ -66,8 +65,8 @@ export interface ICodeModule {
   addModuleItem(item: ModuleItem, state: TranspileState): void;
   getModuleItems(): ModuleItem[];
   moduleName: string;
-  moduleDeclarations: HSBabelNode[];
-  moduleOtherStatements: HSBabelNode[];
+  moduleDeclarations: EmissionNode[];
+  moduleOtherStatements: EmissionNode[];
 }
 
 export class ModuleItem {
@@ -99,7 +98,7 @@ export enum IteratorType {
 
 export interface FieldInfo {
   fieldName: string;                          // Name of the field or accessor
-  declaration: ts.Declaration & { babelNode: any }; // TypeScript declaration with additional data
+  declaration: ts.Declaration & { irNode: any }; // TypeScript declaration with additional data
   annotations: { annotationName: string; annotation: ts.Decorator }[]; // List of decorators
   fieldType: FieldType | undefined;           // The determined type, undefined if no specific type
   structuralRead?: boolean;
@@ -121,10 +120,6 @@ export enum FieldType {
   ObservableField = 'observableField',   // An observable field
 }
 
-export interface ExtendedNode extends ts.Node {
-  __typeName?: string;         // e.g., "IHosannaView<ViewState>"
-  __typeDeclaration?: ts.Declaration; // The declaration of the type
-}
 export interface IClosureVarInfo {
   scopeOwner: any;
   name: string,
@@ -156,6 +151,6 @@ export interface LogicalChainMetadata {
 declare module "typescript" {
   interface Node {
     logicalChainMetadata?: LogicalChainMetadata;
-    babelNode?: HSBabelNode; // Add babelNode to TypeScript Node interface
+    irNode?: EmissionNode;
   }
 }

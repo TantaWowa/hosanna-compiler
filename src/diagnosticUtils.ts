@@ -7,7 +7,7 @@ import { URI } from 'vscode-uri';
 import * as path from 'path';
 import { HsFile, ISourceLocation } from './HsFile.js';
 import { getRangeFromLoc, getRangeFromSourceLocation, toDiagnostic, createRange } from './utils.js';
-import { TranspileState } from './babel/TranspileState.js';
+import { TranspileState } from './emitter/TranspileState.js';
 import { DiagnosticMessages, HsDiagnosticCode } from './DiagnosticMessages.js';
 import { eslintToHsMapping } from './eslintMappings.js';
 import { sanitizeDisplayPath } from './diagnostic-path.js';
@@ -47,8 +47,7 @@ export function resolveToHsCodes(token: string): string[] {
 
   return [];
 }
-import { SourceLocation } from '@babel/types';
-import { NodePath } from '@babel/traverse';
+import type { NodePath, SourceLocation } from './ir/index.js';
 import ts from 'typescript';
 import { DiagnosticSeverity } from './DiagnosticSeverity.js';
 import { diagnosticCodesEqual } from './diagnostic-code-utils.js';
@@ -723,7 +722,7 @@ export function addTranspileDiagnostic(diagnostic: HsDiagnostic, state: Transpil
     return; // Skip adding the diagnostic
   }
 
-  // TS-pass diagnostics (e.g. HS-1135 raised from doPostProcessing) carry a tsNode but no Babel
+  // TS-pass diagnostics (e.g. HS-1135 raised from doPostProcessing) carry a tsNode but no IR
   // nodePath, so the nodePath-based check above cannot see hs:disable-next-line / hs:ignore. Fall
   // back to a tsNode-line lookup against the owning file's precomputed suppression map.
   if (tsNode) {

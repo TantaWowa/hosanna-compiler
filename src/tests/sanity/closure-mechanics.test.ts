@@ -4,6 +4,45 @@ import { transpileAndRunBrs } from '../../test-utils/test-utils.js';
 
 describe('Sanity: Closure Mechanics', async () => {
 
+  it('sanity: keeps method receivers through selection, assignment, callbacks and bind', async () => {
+    await transpileAndRunBrs([
+      new HsTestFile('source/HandlerOwner.ts', `
+export class HandlerOwner {
+  value = 7;
+  increase(n: number) { return this.value + n; }
+  decrease(n: number) { return this.value - n; }
+}
+`),
+      new HsTestFile('source/main.ts', `
+// hs:no-module
+import { HandlerOwner } from './HandlerOwner';
+
+function invoke(action: (n: number) => number) {
+  return action(2);
+}
+
+function choose(owner: HandlerOwner, flag: boolean) {
+  let selected: (n: number) => number;
+  selected = flag ? owner.increase : owner.decrease;
+  return selected(3);
+}
+
+function _main() {
+  const owner = new HandlerOwner();
+  const stored = (owner.increase!);
+  const bound = owner.decrease.bind(owner);
+  ht_return([
+    ht_testResult(invoke(owner.increase), 9),
+    ht_testResult(choose(owner, true), 10),
+    ht_testResult(choose(owner, false), 4),
+    ht_testResult(stored(4), 11),
+    ht_testResult(bound(4), 3)
+  ]);
+}
+`)
+    ]);
+  });
+
   it('sanity: basic closure functionality', async () => {
     await transpileAndRunBrs([
       new HsTestFile('source/ClosureUtils.ts', `

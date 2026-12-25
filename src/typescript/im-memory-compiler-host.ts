@@ -4,10 +4,20 @@ import { HsTestFile } from '../HsFile.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
 import { createRange } from '../utils.js';
 
+interface VirtualBuild {
+  key: string;
+  program: ts.Program;
+  libraries: Map<string, ts.SourceFile>;
+}
+
+let previousBuild: VirtualBuild | undefined;
+
 export class InMemoryCompilerHost implements ts.CompilerHost {
   files: { [fileName: string]: HsTestFile } = {};
   rootDir = '';
   compilerOptions: ts.CompilerOptions = {};
+  private readonly libraryDir = path.dirname(ts.getDefaultLibFilePath({}));
+  private libraries = new Map<string, ts.SourceFile>();
 
   constructor(rootDir: string, files: HsTestFile[]) {
     this.rootDir = rootDir;
@@ -25,23 +35,35 @@ export class InMemoryCompilerHost implements ts.CompilerHost {
     return existsInVirtual || ts.sys.fileExists(fileName);
   }
 
+  private virtualFile(fileName: string) {
+    const key = this.getVirtualFileKey(fileName);
+    return this.files[key] ?? this.files[this.findVirtualFileKeyBySuffix(key) ?? ''];
+  }
+
   readFile(fileName: string): string | undefined {
-    const normalizedFileName = this.getVirtualFileKey(fileName);
-    const virtualFile = this.files[normalizedFileName] ?? this.files[this.findVirtualFileKeyBySuffix(normalizedFileName) ?? ''];
-    return virtualFile?.contents || ts.sys.readFile(fileName);
+    return this.virtualFile(fileName)?.contents ?? ts.sys.readFile(fileName);
   }
 
   getSourceFile(
     fileName: string,
-    languageVersion: ts.ScriptTarget,
-    onError?: (message: string) => void
+    languageVersion: ts.ScriptTarget | ts.CreateSourceFileOptions,
+    onError?: (message: string) => void,
+    shouldCreateNewSourceFile?: boolean
   ): ts.SourceFile | undefined {
-    const normalizedFileName = this.getCanonicalFileName(fileName);
-    const sourceText = this.readFile(normalizedFileName);
-    if (sourceText !== undefined) {
-      return ts.createSourceFile(normalizedFileName, sourceText, languageVersion);
+    const name = this.getCanonicalFileName(fileName);
+    const virtual = this.virtualFile(name);
+    if (virtual) return ts.createSourceFile(name, virtual.contents, languageVersion);
+
+    const library = path.dirname(name) === this.libraryDir && /^lib(?:\.[\w.-]+)?\.d\.ts$/.test(path.basename(name));
+    if (library && !shouldCreateNewSourceFile) {
+      const cached = this.libraries.get(name);
+      if (cached) return cached;
     }
-    return undefined;
+    const text = ts.sys.readFile(name);
+    if (text === undefined) return;
+    const source = ts.createSourceFile(name, text, languageVersion);
+    if (library) this.libraries.set(name, source);
+    return source;
   }
 
   getDefaultLibFileName(options: ts.CompilerOptions): string {
@@ -169,8 +191,16 @@ export class InMemoryCompilerHost implements ts.CompilerHost {
     return Object.values(this.files).find(f => f.hsFile?.resolvedSourcePath === containingFile);
   }
 
-  setCompilerOptions(compilerOptions: ts.CompilerOptions) {
-    this.compilerOptions = compilerOptions;
+  createProgram(rootNames: string[], options: ts.CompilerOptions): ts.Program {
+    options.skipDefaultLibCheck ??= !Object.values(this.files).some(file => file.contents.includes('no-default-lib'));
+    this.compilerOptions = options;
+    const key = JSON.stringify([this.rootDir, options]);
+    const previous = previousBuild?.key === key ? previousBuild : undefined;
+    previousBuild = undefined;
+    if (previous) this.libraries = previous.libraries;
+    const program = ts.createProgram({ rootNames, options, host: this, oldProgram: previous?.program });
+    previousBuild = { key, program, libraries: this.libraries };
+    return program;
   }
 
   private getVirtualFileKey(fileName: string): string {

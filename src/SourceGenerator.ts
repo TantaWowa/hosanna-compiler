@@ -1,5 +1,6 @@
 import * as path from 'path';
 import type { EmissionCache } from './emission-cache.js';
+import { writeBundle } from './emitter/BundleWriter.js';
 import { HsFile } from './HsFile.js';
 import { FinalizedHsConfig, SourceGenerationOptions, TranspileOptions } from './HsConfig.js';
 import { HsPlatform } from './interfaces.js';
@@ -104,7 +105,7 @@ export class SourceGenerator {
   transpileFile(file: HsFile) {
     file.transpile(this.transpileOptions, true);
     this.outputFilesByPath[file.srcPath] = file;
-    addSourceMap(file.destinationPkgPath, file.sourceMap);
+    addSourceMap(file.destinationPkgPath, file.rawSourceMap);
   }
 
   // Add file to a bundle, checking size/line limits
@@ -148,7 +149,7 @@ export class SourceGenerator {
         return;
       }
       const bundle = this.currentBundleFile;
-      if (!this.emissionCache?.restoreBundle(bundle)) {
+      if (!this.emissionCache?.restoreBundle(bundle) && !writeBundle(bundle)) {
         const result = bundle.sourceNode.toStringWithSourceMap();
         bundle.transpiledCode = result.code;
         bundle.sourceMap = result.map;

@@ -473,7 +473,7 @@ describe('roLongInteger transpilation', async () => {
 
     it('should use setRootViewTime& in closure scope when captured from class method try block (HsDate.now())', async () => {
       // Reproduces: class method with try block, const setRootViewTime = HsDate.now(), closure captures it.
-      // Babel node for setRootViewTime may be missing flags to identify as roLongInteger when building closure scope.
+      // IR node for setRootViewTime may be missing flags to identify as roLongInteger when building closure scope.
       const result = await transpileAndRunBrs(
         [
         apiFile,

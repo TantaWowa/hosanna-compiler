@@ -83,7 +83,6 @@ describe('String creation with quote patterns (JS vs BrightScript)', async () =>
 
     it('String literal with multiple quotes: [^\\s"\'<>] - test if this parses', async () => {
       // JS: const s = 'https?:\\/\\/[^\\s"'<>]+';
-      // This pattern caused a Babel parse error - let's see if it still does
       await transpileAndRunBrs([
         new HsTestFile('source/main.ts', `
           // hs:no-module

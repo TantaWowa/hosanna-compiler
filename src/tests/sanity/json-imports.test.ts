@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HsTestFile } from '../../HsFile';
 import { ProgramBuilder } from '../../ProgramBuilder';
-import { ModuleManager } from '../../babel/ModuleManager';
+import { ModuleManager } from '../../emitter/ModuleManager';
 
 describe('sanity: JSON imports', () => {
   it('reports the original error when module initialization fails at the program node', async () => {

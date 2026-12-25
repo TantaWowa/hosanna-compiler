@@ -1,4 +1,4 @@
-import { HsSourceNode } from '../babel/HsSourceNode.js';
+import { HsSourceNode } from '../emitter/HsSourceNode.js';
 
 const lineBudget = 1000;
 const arrayRecord = 'hs_create_static_record([';

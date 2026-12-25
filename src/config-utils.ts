@@ -11,7 +11,7 @@ import { DiagnosticMessages } from './DiagnosticMessages.js';
 import { HsConfig, FinalizedHsConfig, SourceGenerationOptions, TranspileOptions } from './HsConfig.js';
 import { HsDiagnostic } from './interfaces.js';
 import { getRangeFromOffsetLength, getConfigFilePath } from './utils.js';
-import { logLevelByName } from './babel/TranspileState.js';
+import { logLevelByName } from './emitter/TranspileState.js';
 import { getTestTmpFolder } from './utils.js';
 import { normalizeDiagnosticCode } from './diagnostic-code-utils.js';
 
