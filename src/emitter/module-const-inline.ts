@@ -84,7 +84,7 @@ export function renderInlinableLiteral(node: Node | undefined): string | null {
       if (unary.operator === '+') {
         return inner;
       }
-      return `-${inner}`;
+      return inner === '0' ? '-0#' : `-${inner}`;
     }
     default:
       return null;

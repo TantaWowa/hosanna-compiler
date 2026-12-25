@@ -296,7 +296,9 @@ export const traverseExitHandlers: EmitHandlers<HsSourceNode | undefined> = {
     const path = state.nodePath as NodePath<Program>;
     const body = state.moduleManager.createModuleInitializerFunction(path, state);
     const indexHelper = path.getData<HsSourceNode>('stringArrayIndex');
-    return indexHelper ? createSourceNode(node, [body, indexHelper]) : body;
+    const angleHelper = path.getData<HsSourceNode>('inverseTrig');
+    const moduleBody = indexHelper ? createSourceNode(node, [body, indexHelper]) : body;
+    return angleHelper ? createSourceNode(node, [moduleBody, angleHelper]) : moduleBody;
   },
   ArrowFunctionExpression: (node, state) => {
     if ((node as any)['_hsInlineArrayCallback']) {
@@ -379,7 +381,9 @@ export const traverseExitHandlers: EmitHandlers<HsSourceNode | undefined> = {
 
     const exponent = literalPowerSide(state.nodePath) === 'right';
     if (wide && !exponent && Number.isSafeInteger(node.value)) return emitToken(node, Op.Long, node.value.toString());
-    return createSourceNode(node, formatNumberLiteral(node.value, exponent || wide));
+    const parent = state.nodePath.parent;
+    const negativeZero = node.value === 0 && parent.type === 'UnaryExpression' && parent.operator === '-';
+    return createSourceNode(node, formatNumberLiteral(node.value, exponent || wide || negativeZero));
   },
 
   CallExpression: (node, state) => {

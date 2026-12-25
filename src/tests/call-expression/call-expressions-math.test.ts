@@ -1,5 +1,7 @@
+import { SourceMapConsumer } from 'source-map';
 import { describe, expect, it } from 'vitest'
 import { HsTestFile } from '../../HsFile';
+import { ProgramBuilder } from '../../ProgramBuilder';
 import { transpileAndRunBrs } from '../../test-utils/test-utils';
 
 /**
@@ -253,36 +255,131 @@ describe('Math Call expressions', async () => {
         ]);
       });
 
-      it(`tests Math.asin`, async () => {
-        await transpileAndRunBrs([
-          new HsTestFile('source/main.ts',
-            `// hs:no-module
-              function _main() {
-                ht_return([
-                  ht_testResult(Math.asin(0), 0, 'asin 0'),
-                  ht_testResult(Math.asin(1) === 1.570796, true, 'asin 1'),
-                  ht_testResult(Math.asin(-1) === -1.570796, true, 'asin -1')
-                ]);
-              }
-            `),
+      it('matches JavaScript at the inverse trig endpoints without rounding PI', async () => {
+        await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+          function angles(x: number) {
+            return [Math.asin(x), Math.acos(x)];
+          }
+          function _main() {
+            ht_return([
+              Math.asin(-(1)), Math.asin(0), Math.asin(+(1)),
+              Math.acos(-1), Math.acos(0), Math.acos(1),
+              Math.acos(-1) === Math.PI, Math.asin(1) * 2 === Math.PI,
+              angles(-1), angles(0), angles(1)
+            ]);
+          }
+        `)], [
+          -Math.PI / 2, 0, Math.PI / 2,
+          Math.PI, Math.PI / 2, 0,
+          true, true,
+          ...[-1, 0, 1].map(x => [Math.asin(x), Math.acos(x)])
         ]);
       });
 
-      it(`tests Math.acos`, async () => {
-        await transpileAndRunBrs([
-          new HsTestFile('source/main.ts',
-            `// hs:no-module
-              function _main() {
-                ht_return([
-                  ht_testResult(Math.acos(0) === 1.570796, true, 'acos 0'),
-                  ht_testResult(Math.acos(1), 0, 'acos 1'),
+      it('keeps stored PI numeric and resolves literal keys on global Math', async () => {
+        await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+          function _main() {
+            const point = { radians: Math.PI };
+            const matches = () => Math.asin(-1) === -Math.PI / 2;
+            ht_return([Math.acos(-1) === point.radians, Math["PI"], matches(), Math["acos"](-1)]);
+          }
+        `)], [true, Math.PI, true, Math.PI]);
+      });
 
-                  //Not working
-                  // ht_testResult(Math.acos(-1), Math.PI, 'acos -1')
-                ]);
-              }
-            `),
+      it('preserves the sign of zero in literal, stored and forwarded angles', async () => {
+        await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+          import { zero } from './zero';
+          function negative(x: number) { return 1 / Math.asin(x) < 0; }
+          function _main() {
+            const value = -0;
+            ht_return([
+              1 / Math.asin(-0) < 0, 1 / Math.asin(value) < 0,
+              negative(-0), negative(0), Math.acos(value) === Math.PI / 2, negative(zero)
+            ]);
+          }
+        `), new HsTestFile('source/zero.ts', 'export const zero = -0;')], [true, true, true, false, true, true]);
+      });
+
+      it('returns the correct quadrant and shares inverse trig code across calls', async () => {
+        const values = [
+          -0.9999999999999999, -0.999999, -0.99, -0.75, -0.5, -0.25,
+          1e-14, 0.125, 0.25, 0.5, 0.75, 0.99, 0.999999, 0.9999999999999999
+        ];
+        const result = await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+          function angles(x: number) { return [Math.asin(x), Math.acos(x)]; }
+          function _main() {
+            const stored = 0.99;
+            ht_return([
+              ${values.map(x => `angles(${x})`).join(', ')},
+              Math.asin(-0.5), Math.acos(-0.5),
+              Math.asin(0.99) === Math.asin(stored), Math.acos(0.99) === Math.acos(stored)
+            ]);
+          }
+        `)], [
+          ...values.map(x => [Math.asin(x), Math.acos(x)]),
+          Math.asin(-0.5), Math.acos(-0.5), true, true
         ]);
+        const code = result.files.find(f => f.path.endsWith('main.brs'))?.contents ?? '';
+        expect(code.match(/function __hs_angle_/g)).toHaveLength(1);
+      });
+
+      it('maps inverse trig calls and arguments without shadowing a case-insensitive local', async () => {
+        const file = new HsTestFile('source/main.ts', `export function angles(value: number) {
+  const __HS_ANGLE_MAIN_1 = 7;
+  const sine = Math.asin(value);
+  const cosine = Math.acos(value);
+  return [sine, cosine, __HS_ANGLE_MAIN_1, 317];
+}`);
+        const builder = new ProgramBuilder();
+        try {
+          await builder.runTestFiles([file]);
+          expect(builder.program.getDiagnostics()).toEqual([]);
+          const lines = file.hsFile.transpiledCode.split('\n');
+          expect(lines.some(line => line.startsWith('function __hs_angle_main_1_('))).toBe(true);
+          await SourceMapConsumer.with(file.hsFile.sourceMap.toJSON(), null, map => {
+            for (const [statement, token, sourceLine, sourceToken] of [
+              ['sine = ', '__hs_angle_', 3, 'Math.asin'], ['sine = ', 'value', 3, 'value'],
+              ['cosine = ', '__hs_angle_', 4, 'Math.acos'], ['cosine = ', 'value', 4, 'value'],
+              ['317', '317', 5, '317']
+            ] as const) {
+              const row = lines.findIndex(line => line.trimStart().startsWith(statement));
+              const column = lines[row].indexOf(token);
+              expect(map.originalPositionFor({ line: row + 1, column })).toMatchObject({
+                line: sourceLine, column: file.contents.split('\n')[sourceLine - 1].indexOf(sourceToken)
+              });
+            }
+          });
+        } finally {
+          builder.program?.cleanup();
+        }
+      });
+
+      it('evaluates inverse trig arguments once in order and accepts discarded calls', async () => {
+        await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+          function _main() {
+            const values = [-1, 0, 1];
+            let i = 0;
+            Math.asin(1);
+            Math.acos(1);
+            ht_return([Math.acos(values[i++]), Math.asin(values[i++]), Math.asin(values[i++]), i]);
+          }
+        `)], [Math.PI, 0, Math.PI / 2, 3]);
+      });
+
+      it('leaves local Math and captured Math parameters in control of their methods and PI', async () => {
+        const result = await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+          function local(Math: { PI: number; asin: (x: number) => number; acos: (x: number) => number }) {
+            const make = () => () => [Math.PI, Math.asin(1), Math.acos(-1)];
+            const read = make();
+            return read();
+          }
+          function _main() {
+            const Math = { PI: 11, asin: (x: number) => x + 10, acos: (x: number) => x - 10 };
+            ht_return([Math.PI, Math.asin(1), Math.acos(-1), local(Math)]);
+          }
+        `)], [11, 11, -11, [11, 11, -11]]);
+        const code = result.files.find(f => f.path.endsWith('main.brs'))?.contents ?? '';
+        expect(code).not.toContain('__hs_angle_');
       });
 
       it(`tests Math.cbrt`, async () => {
