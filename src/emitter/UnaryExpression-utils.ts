@@ -13,6 +13,7 @@ import { getDeclarationNode, isNullableType, isOptionalChained, isStateField, is
 import { isTsTypeNumberLikeType } from '../TypeUtils.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
+import { renderTypeofVoid, renderTypeof } from './TypeofExpression.js';
 import { formatOperator } from './brs-utils.js';
 import { isBrsNodeMethodAccess } from './brs-node-utils.js';
 import { getTypeofRokuGlobalFunctionName } from './roku-global-functions.js';
@@ -115,6 +116,11 @@ export function handleUnaryExpression(node: UnaryExpression, state: TranspileSta
     return createSourceNode(node, expressionMayHaveSideEffects(node.argument) ? chunks(node.argument) : '');
   }
 
+  if (node.operator === 'void') {
+    const discarded = renderTypeofVoid(node, state);
+    if (discarded) return discarded;
+  }
+
   if (node['isBooleanCoalescing']) {
     return createSourceNode(node, chunks(node.argument));
   }
@@ -150,7 +156,11 @@ export function handleUnaryExpression(node: UnaryExpression, state: TranspileSta
         isBrsNodeMethodAccess(arg, state)) {
       addTranspileDiagnostic(DiagnosticMessages.typeofOnBrsNodeMethodCausesCrash(), state);
     }
-    return createSourceNode(node, [`hs_typeof(`, argumentNode, `)`]);
+    const result = renderTypeof(arg, state);
+    if (result && state.nodePath.parent.type === 'ExpressionStatement') {
+      return createSourceNode(node, ['hs_discard(', result, ')']);
+    }
+    return createSourceNode(node, result ?? ['hs_typeof(', argumentNode, ')']);
   } else if (node.operator === '~') {
     addTranspileDiagnostic(DiagnosticMessages.bitwiseOperatorPolyfill(node.operator), state, false);
     return createSourceNode(node, [`hs_bitwise_not(`, argumentNode, `)`]);

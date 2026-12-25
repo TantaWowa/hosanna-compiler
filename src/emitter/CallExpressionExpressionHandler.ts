@@ -359,6 +359,21 @@ class ConsoleCallExpressionHandler extends BaseCallExpressionHandler {
   };
 
   override handleExpression(objectName: string, functionName: string, node: Call & EmissionNode, state: TranspileState): HsSourceNode | undefined {
+    if (objectName !== 'console') return;
+    const owner = state.nodePath.findParent(path => path.isFunction() || (path.isUnaryExpression() && path.node.operator === 'typeof'));
+    if (!owner?.isUnaryExpression() || functionName === 'transpileError') {
+      return this.renderStatements(objectName, functionName, node, state);
+    }
+    const args = node.arguments.map((arg, index) => ({ ...arg, bs: [createSourceNode(arg, `__hsArgs[${index}]`)] }));
+    const statements = this.renderStatements(objectName, functionName, { ...node, arguments: args }, state);
+    if (!statements) return;
+    return createSourceNode(node, [
+      '(function(__hsArgs)', state.newline, HsIndent, statements, state.newline,
+      'return invalid', state.newline, HsOutdent, 'end function)([', ...childChunks(node.arguments, ', '), '])',
+    ]);
+  }
+
+  private renderStatements(objectName: string, functionName: string, node: Call & EmissionNode, state: TranspileState) {
     if (objectName === 'console') {
       if (functionName === 'transpileError') {
         const [descriptionArg, sourceCodeArg, transpiledCodeArg, workaroundArg] = node.arguments;

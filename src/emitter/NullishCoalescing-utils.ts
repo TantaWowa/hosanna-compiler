@@ -3,6 +3,7 @@ import {
   type BinaryExpression, type ConditionalExpression, type Identifier, type LogicalExpression, type Node,
   type NodePath,
 } from '../ir/index.js';
+import { typeofBranches } from './TypeofExpression.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js'
 import { TranspileState } from './TranspileState.js'
 import { HsIndent, HsOutdent, addTranspiledCodeBefore, chunks, createSourceNode, getTempVariableName, isRoLongInteger } from './EmitUtils.js'
@@ -324,6 +325,9 @@ export function handleConditionalExpression(node: ConditionalExpression, state: 
   if (processOptimizedConditionalExpression(node, state)) {
     return undefined;
   }
+  const branches = typeofBranches(node, state);
+  const consequent = branches?.consequent ?? chunks(node.consequent);
+  const alternate = branches?.alternate ?? chunks(node.alternate);
   const { variables: consequentNames, calls: consequentCalls } = collectUsedVariablesAndCalls(state.nodePath.get('consequent') as NodePath, true);
   const { variables: alternateNames, calls: alternateCalls } = collectUsedVariablesAndCalls(state.nodePath.get('alternate') as NodePath, true);
 
@@ -342,7 +346,7 @@ export function handleConditionalExpression(node: ConditionalExpression, state: 
   const alternateRefsTest = alternateNames.some((name) => riskyTestIdentifiers.has(name));
   const isUnsafeTernary = consequentRefsTest || alternateRefsTest;
 
-  if (mutatingExpressions.length > 0 || isUnsafeTernary) {
+  if (mutatingExpressions.length > 0 || isUnsafeTernary || branches?.lazy) {
     const functionArguments = getLazyExpressionCaptures(
       [state.nodePath.get('consequent'), state.nodePath.get('alternate')] as NodePath[], state, [...consequentNames, ...alternateNames]
     );
@@ -357,14 +361,14 @@ export function handleConditionalExpression(node: ConditionalExpression, state: 
       state.newline,
       HsIndent,
       indentNode(node.consequent, `return `),
-      ...chunks(node.consequent),
+      ...consequent,
       state.newline,
       HsOutdent,
       `else`,
       state.newline,
       HsIndent,
       indentNode(node.alternate, `return `),
-      ...chunks(node.alternate),
+      ...alternate,
       state.newline,
       HsOutdent,
       `end if`,
@@ -384,9 +388,9 @@ export function handleConditionalExpression(node: ConditionalExpression, state: 
       //CHECKME - recently updated
       ...getNullSafeTrueValueChunks(node.test as any, state),
       `, `,
-      ...chunks(node.consequent),
+      ...consequent,
       `, `,
-      ...chunks(node.alternate),
+      ...alternate,
       `)`
     ]);
   }

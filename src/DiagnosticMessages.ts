@@ -1030,7 +1030,9 @@ export const DiagnosticMessages = {
 
   unaryOperatorOnInvalidType(operator: string): HsDiagnostic {
     return createDiagnosticHelper(
-      `UnaryOperatorOnInvalidType: Unary operator '${operator}' applied to a non-numeric type. This will generate invalid BrightScript code. Consider using a numeric type or explicit type casting.`,
+      operator === 'typeof'
+        ? 'UnaryOperatorOnInvalidType: typeof cannot distinguish null from undefined after both become invalid in BrightScript. Preserve the distinction before passing or storing the value.'
+        : `UnaryOperatorOnInvalidType: Unary operator '${operator}' applied to a non-numeric type. This will generate invalid BrightScript code. Consider using a numeric type or explicit type casting.`,
       HsDiagnosticCode.UnaryOperatorOnInvalidType,
       DiagnosticSeverity.Error,
       createGenericLoc(),
