@@ -261,6 +261,7 @@ function resolveScopedIdentifier(node: IdentifierNode, state: TranspileState): H
     binding &&
     binding.scope !== functionScope &&
     binding.scope !== path.scope &&
+    !(currentFunctionNode?.type === 'ArrowFunctionExpression' && binding.scope.block === currentFunctionNode.body) &&
     (!isPartOfMemberExpression(node.tsNode) ||
       isRootOfMemberExpression(node.tsNode) ||
       isRootOfComputedExpression(node.tsNode) ||

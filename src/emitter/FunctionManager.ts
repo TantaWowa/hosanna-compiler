@@ -1,5 +1,5 @@
 import {
-  VISITOR_KEYS, isArrowFunctionExpression, isBlockStatement, isCallExpression, isClassMethod, isIdentifier,
+  VISITOR_KEYS, isArrowFunctionExpression, isArrowParameterDefault, isBlockStatement, isCallExpression, isClassMethod, isIdentifier,
   isMemberExpression, isOptionalCallExpression, isOptionalMemberExpression, isRestElement, isThisExpression,
   type ArrowFunctionExpression, type FunctionDeclaration, type FunctionExpression, type Identifier,
   type MemberExpression, type NodePath, type OptionalMemberExpression,
@@ -618,6 +618,27 @@ function collectAllUsedVarNames(node: FunctionExpression | ArrowFunctionExpressi
   return usedVarNames;
 }
 
+function getArrowDefaultInitializers(node: ArrowFunctionExpression, state: TranspileState): HsSourceNode[] {
+  const initializers: HsSourceNode[] = [];
+  for (const [index, param] of node.params.entries()) {
+    if (!isArrowParameterDefault(param, node)) continue;
+    const target = chunks(param.left);
+    const argument = renderFunctionObjectParameterReference(index);
+    initializers.push(
+      indentNode(param.left, [`if ${argument} = invalid\n`, HsIndent]),
+      indentNode(param, [target, ' = ', chunks(param.right), '\n', HsOutdent]),
+      indentNode(param.left, ['else\n', HsIndent]),
+      indentNode(param.left, [target, ` = ${argument}\n`, HsOutdent]),
+      indentNode(param.left, 'end if\n'),
+    );
+    const boxed = getLiveClosureBinding(param.left.binding, state);
+    if (boxed) {
+      initializers.push(indentNode(param.left, [`${boxed.localName} = { v: `, target, ' }\n']));
+    }
+  }
+  return initializers;
+}
+
 export function createClosureSourceNode(node: FunctionExpression | ArrowFunctionExpression | FunctionDeclaration, state: TranspileState, isTemporary: boolean = false, defaultArgs: any = undefined, isArrowFunc: boolean = false, customBodyChunks: any = undefined, customM: any = undefined): HsSourceNode {
   // Slow-path helpers in concise arrow expressions must be emitted inside the
   // generated closure. Temporarily remove the generic prefix metadata so
@@ -728,7 +749,10 @@ export function createClosureSourceNode(node: FunctionExpression | ArrowFunction
         bodyChunks = [indentNode(rest, `${emittedRestName} = hs_array_slice(arguments, ${restIndex})\n`), bodyChunks];
       }
     }
-    if (node.type === 'FunctionDeclaration') {
+    if (isArrowFunction && !node.async) {
+      const initializers = getArrowDefaultInitializers(node, state);
+      if (initializers.length) bodyChunks = [...initializers, bodyChunks];
+    } else if (node.type === 'FunctionDeclaration') {
       const defaultChecks: any[] = [];
       for (let i = 0; i < node.params.length; i++) {
         const param = node.params[i] as any;
@@ -757,6 +781,7 @@ export function createClosureSourceNode(node: FunctionExpression | ArrowFunction
         const matchingParam = node.params.find(
           (p: any) => p.type === 'AssignmentPattern' && isIdentifier(p.left) && p.left.name === paramInfo.name
         ) as any;
+        if (matchingParam && isArrowParameterDefault(matchingParam, node)) continue;
         if (matchingParam && paramIndex !== undefined) {
           const argRef = renderFunctionObjectParameterReference(paramIndex);
           paramInitChunks.push(indentNode(node, [

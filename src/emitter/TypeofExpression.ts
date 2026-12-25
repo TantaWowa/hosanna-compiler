@@ -1,20 +1,11 @@
 import ts from 'typescript';
-import type { ConditionalExpression, Expression, Node, NodePath, UnaryExpression } from '../ir/index.js';
+import type { ConditionalExpression, Expression, NodePath, UnaryExpression } from '../ir/index.js';
 import { getCachedType, getCachedTypeSymbol } from '../TypeUtils.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
 import { createSourceNode, chunks, joinSourceNodes, type Chunks } from './EmitUtils.js';
+import { guardedByTruthiness, isWrapper, operand } from './NullishValue.js';
 import type { TranspileState } from './TranspileState.js';
-
-function isWrapper(node: Node) {
-  return node.type === 'TSAsExpression' || node.type === 'TSTypeAssertion' || node.type === 'TSNonNullExpression' ||
-    node.type === 'TSSatisfiesExpression' || node.type === 'ParenthesizedExpression';
-}
-
-function operand(node: Expression): Expression {
-  while (isWrapper(node)) node = node.expression;
-  return node;
-}
 
 function enclosingTypeof(path: NodePath) {
   let discarded = false;
@@ -35,23 +26,6 @@ function guardIgnoresNullishDifference(path: NodePath): boolean {
   if (parent?.type !== 'BinaryExpression' || !['===', '!==', '==', '!='].includes(parent.operator)) return false;
   const target = parent.left === path.node ? parent.right : parent.left;
   return target.type === 'StringLiteral' && target.value !== 'object' && target.value !== 'undefined';
-}
-
-function guardedByTruthiness(value: Expression, path: NodePath) {
-  if (value.type !== 'Identifier' || !value.binding?.constant) return false;
-  for (; path.parent && !path.isFunction(); path = path.parentPath) {
-    const parent = path.parent;
-    const test = (parent.type === 'IfStatement' || parent.type === 'ConditionalExpression') && parent.consequent === path.node
-      ? parent.test
-      : parent.type === 'LogicalExpression' && parent.operator === '&&' && parent.right === path.node ? parent.left : undefined;
-    if (test?.type === 'Identifier' && test.binding === value.binding) return true;
-    if (test?.type === 'BinaryExpression' && test.operator === '!=') {
-      const other = test.left.type === 'Identifier' && test.left.binding === value.binding ? test.right :
-        test.right.type === 'Identifier' && test.right.binding === value.binding ? test.left : undefined;
-      if (other?.type === 'NullLiteral' || (other?.type === 'Identifier' && other.name === 'undefined' && !other.binding)) return true;
-    }
-  }
-  return false;
 }
 
 function declaredNullishFlags(type: ts.TypeNode, checker: ts.TypeChecker, seen = new Set<ts.TypeNode>()): number {

@@ -22,6 +22,7 @@ report, not the emitted behavior.
 ## Runtime differences
 
 - Closures capture local values. Updating captured locals is restricted; use an object field when shared mutable state is required.
+- Arrow parameter defaults run for omitted arguments and `undefined`. Roku represents both `null` and `undefined` as `invalid`. The compiler reports `HS-1164` when it can trace a known `null` argument to a defaulted arrow parameter. A dynamic value whose origin is unavailable also selects the default if it arrives as `invalid`. Handle `null` before the call or carry a separate flag when the distinction matters.
 - BrightScript associative arrays have different key-case behavior from JavaScript objects. See the [case-preserving writes option](../../README.md#case-preserving-data-writes).
 - Object equality defaults to structural comparison (`hs_equal`) for plain records and arrays. Enable `transpileOptions.strictObjectEquality: true` for JavaScript reference identity on `===` and `!==`; see [strict object equality](../../README.md#strict-object-equality). Numeric representation and native Roku method references also have target-specific behavior. Use focused tests for code that depends on JavaScript edge cases.
 - `hs_native_roku` embeds BrightScript directly. TypeScript does not validate the embedded code.

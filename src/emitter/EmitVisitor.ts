@@ -1,6 +1,6 @@
 import { Op } from '../ir/instructions.js';
 import {
-  isArrayPattern, isArrowFunctionExpression, isAssignmentExpression, isAssignmentPattern, isCallExpression,
+  isArrayPattern, isArrowFunctionExpression, isArrowParameterDefault, isAssignmentExpression, isAssignmentPattern, isCallExpression,
   isIdentifier, isMemberExpression, isObjectPattern, isObjectProperty, isRestElement,
   type ArrowFunctionExpression, type FunctionDeclaration, type MemberExpression, type NodeByKind, type NodePath, type OptionalMemberExpression,
   type ObjectPattern, type Program,
@@ -55,6 +55,7 @@ function populateClosureParamIndexMap(node: ArrowFunctionExpression | FunctionDe
   for (let index = 0; index < node.params.length; index++) {
     const param = node.params[index];
 
+    if (isArrowParameterDefault(param, node)) continue;
     if (isIdentifier(param)) {
       node['paramIndexMap'][param.name] = index;
     } else if (isAssignmentPattern(param) && isIdentifier(param.left)) {
