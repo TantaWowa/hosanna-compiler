@@ -10,6 +10,17 @@ const print = printer.printDiagnostics;
 const run = Program.prototype.run;
 const displayed = [];
 const offsets = [];
+let reused;
+if (process.env.HSC_TRACE_CACHE) {
+  const { ModuleCache } = load('./module-cache.js');
+  const restore = ModuleCache.prototype.restore;
+  reused = 0;
+  ModuleCache.prototype.restore = function (...args) {
+    const outcome = restore.apply(this, args);
+    if (outcome === 'reused') reused++;
+    return outcome;
+  };
+}
 
 printer.printDiagnostics = function (...args) {
   const write = process.stdout.write;
@@ -32,7 +43,7 @@ Program.prototype.run = async function (...args) {
     const diagnostics = this.getDiagnostics().map(({ file, ...fields }) => ({ ...fields, file: file?.srcPath }));
     process.once('exit', () => {
       writeFileSync(3, JSON.stringify({
-        diagnostics, displayed, offsets, stdoutBytes: process.stdout.bytesWritten, stderrBytes: process.stderr.bytesWritten,
+        diagnostics, displayed, offsets, reused, stdoutBytes: process.stdout.bytesWritten, stderrBytes: process.stderr.bytesWritten,
       }));
     });
   }
