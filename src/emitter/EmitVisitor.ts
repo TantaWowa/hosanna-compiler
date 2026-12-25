@@ -393,19 +393,23 @@ export const traverseExitHandlers: EmitHandlers<HsSourceNode | undefined> = {
       return createSourceNode(node, expressionMayHaveSideEffects(expression.argument) ? ['', ...chunks(expression.argument)] : '');
     }
 
-    //NOTE - an illegal chain is optional chain followed by a member expression, which is not supported in brightscript
-    // If illegal chain detected, avoid assigning into an unused temporary variable:
-    // emit directly if the lowered expression is already a valid standalone BRS call statement,
-    // otherwise consume the expression via hs_discard(...) so Roku does not emit an unused-var warning.
-    if (!isAssignmentExpression(expression) && currentExpressionStatement?.['hasIllegalChain']) {
-      const { leading, core, trailing } = splitSurroundingCommentChunks(chunks(expression));
-      if (isValidStandaloneBrsCallStatement(getChunksText(core))) {
-        return createSourceNode(node, ['', ...leading, ...core, ...trailing]);
-      }
-      return createSourceNode(node, [...leading, 'hs_discard(', ...core, ')', ...trailing]);
+    let value = expression;
+    while (value.type === 'TSAsExpression' || value.type === 'TSTypeAssertion' ||
+           value.type === 'TSNonNullExpression' || value.type === 'TSSatisfiesExpression') {
+      value = value.expression;
     }
 
-    // Return regular expression if no temporary variable needed
+    const unusedAccess = isMemberExpression(value) || value.type === 'OptionalMemberExpression';
+    const unusedCast = value !== expression && !isCallExpression(value);
+    if (!isAssignmentExpression(value) && value.type !== 'UpdateExpression' &&
+        (unusedAccess || unusedCast || currentExpressionStatement?.['hasIllegalChain'])) {
+      const { leading, core, trailing } = splitSurroundingCommentChunks(chunks(expression));
+      const text = getChunksText(core);
+      if (text.trim() && !isValidStandaloneBrsCallStatement(text)) {
+        return createSourceNode(node, [...leading, 'hs_discard(', ...core, ')', ...trailing]);
+      }
+    }
+
     return createSourceNode(node, ['', ...chunks(expression)]);
   },
 
@@ -827,6 +831,8 @@ export const traverseExitHandlers: EmitHandlers<HsSourceNode | undefined> = {
   TSAsExpression: (node, state) => {
     return createSourceNode(node, chunks(node.expression));
   },
+
+  TSTypeAssertion: node => createSourceNode(node, chunks(node.expression)),
 
   TSSatisfiesExpression: (node, state) => {
     addTranspileDiagnostic(DiagnosticMessages.satisfiesExpressionErased(), state, false);
