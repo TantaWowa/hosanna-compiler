@@ -22,7 +22,7 @@ import { indentNode } from '../lib/SourceIndentationUtil.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
 import { getParamNodesAsSourceNodes } from './class-builder.js';
-import { isModuleInitShallowlyPure } from './module-const-inline.js';
+import { isModuleInitShallowlyPure, isShallowlyPureExpression } from './module-const-inline.js';
 
 
 
@@ -685,10 +685,10 @@ export class ModuleManager {
     const importers = new Map<HsFile, HsFile[]>();
     for (const file of this.files.values()) {
       if (file.isExcludedFromPlatform || file.isNotWriting || file['hs-skip-module']) continue;
-      if (file.moduleOtherStatements.some(statement => isExpressionStatement(statement))
-          || file.moduleDeclarations.some(statement => hasRegistration(statement, file.typeChecker))
-          || file.moduleOtherStatements.some(statement => hasRegistration(statement, file.typeChecker))
-          || file.moduleStaticStatements.some(statement => hasRegistration(statement, file.typeChecker))) required.add(file);
+      const registers = (statement: Node) => hasRegistration(statement, file);
+      if (file.moduleOtherStatements.some(registers) || file.moduleDeclarations.some(registers) || file.moduleStaticStatements.some(registers)) {
+        required.add(file);
+      }
       for (const statement of file.ast.program.body) {
         if (!isRuntimeDependency(statement)) continue;
         const target = this.importTarget(file, statement);
@@ -1330,11 +1330,33 @@ function hasRuntimeInitializer(file: HsFile) {
   return !isModuleInitShallowlyPure(file.moduleDeclarations, runtime, file.moduleStaticStatements);
 }
 
-function hasRegistration(statement: Node, checker: ts.TypeChecker): boolean {
+function initializesPrivateObject(call: Node, file: HsFile) {
+  if (!isCallExpression(call) || !isIdentifier(call.callee) || !call.arguments.every(isShallowlyPureExpression)) return false;
+  const name = call.callee.name;
+  const fn = file.moduleDeclarations.find(decl => isFunctionDeclaration(decl) && decl.id?.name === name);
+  if (!isFunctionDeclaration(fn) || fn.async || fn.generator || !fn.body?.body.length || !fn.params.every(param => isIdentifier(param))) return false;
+  return fn.body.body.every(statement => {
+    if (!isExpressionStatement(statement) || statement.expression.type !== 'AssignmentExpression') return false;
+    const { operator, left, right } = statement.expression;
+    if (operator !== '=' || left.type !== 'MemberExpression' || !isIdentifier(left.object)) return false;
+    if (!isShallowlyPureExpression(right) || (left.computed && !isShallowlyPureExpression(left.property))) return false;
+    const target = left.object.name;
+    if (fn.params.some(param => isIdentifier(param) && param.name === target)) return false;
+    return file.moduleOtherStatements.some(declaration =>
+      isVariableDeclaration(declaration) && declaration.kind === 'const' && declaration.declarations.some(({ id, init }) =>
+        isIdentifier(id) && id.name === target && (init?.type === 'ObjectExpression' && !init.properties.length
+          || init?.type === 'ArrayExpression' && !init.elements.length)));
+  });
+}
+
+function hasRegistration(statement: Node, file: HsFile): boolean {
+  if (isExpressionStatement(statement)) return !initializesPrivateObject(statement.expression, file);
+  const checker = file.typeChecker;
   function registers(node: Node): boolean {
     if (!node) return false;
     if (node.type === 'AssignmentExpression' || node.type === 'UpdateExpression') return true;
     if (node.type !== 'CallExpression' && node.type !== 'OptionalCallExpression') return false;
+    if (initializesPrivateObject(node, file)) return false;
     let receiver = node.callee;
     while (receiver.type === 'MemberExpression' || receiver.type === 'OptionalMemberExpression') receiver = receiver.object;
     if (isIdentifier(receiver) && (checker.getSymbolAtLocation(receiver.tsNode)?.flags & ts.SymbolFlags.Alias)) return true;

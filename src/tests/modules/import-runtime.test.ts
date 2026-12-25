@@ -106,7 +106,11 @@ export function probe(n: number): number { return data.read(n); }`;
 it('adds and removes transitive registration before a named import is first called', async () => {
   const cwd = mkdtempSync(join(root, 'named-'));
   const cli = join(worker, 'candidate/dist/cli.js');
-  const plugin = 'import { note } from "./state"; export function register() { note(2); }';
+  const plugin = `import { note } from "./state";
+    const entries: Record<number, number> = {};
+    function populate(key: number, value: number) { entries[key] = value; }
+    populate(1, 2);
+    export function register() { note(entries[1]); }`;
   const files = {
     'main.ts': `import { invoke } from "./bridge";
       import { count } from "./state";
@@ -123,11 +127,23 @@ it('adds and removes transitive registration before a named import is first call
   const initial = await build(cwd, cli, fixture);
   expect(initial.exit).toBe(0);
   expect(checkRuntime(initial.runtime, [1])).toBeUndefined();
-  for (const [source, expected] of [[plugin + ' const ready = note(1);', 12], [plugin, 1]] as const) {
+  expect(initial.diagnostics).toEqual([[3, 52, 64], [5, 38, 48]].map(([line, start, end]) => ({
+    code: 'HS-1043', file: 'plugin.ts', severity: 2,
+    message: 'SubOptimalArrayAccesss_UncommonAccess: Accessing object with numeric key; coercing to string at runtime. Consider using a string key.',
+    range: { start: { line, character: start }, end: { line, character: end } },
+  })));
+  const initialization = () => readFileSync(join(cwd, 'output/source/source-0.brs'), 'utf8').match(/^ +__hs_m_plugin_\d+\(\)$/gm) ?? [];
+  expect(initialization()).toHaveLength(0);
+  for (const [source, expected, calls] of [
+    [plugin.replace('entries[key] = value;', 'entries[key] = value; note(key);'), 12, 1],
+    [plugin + ' const ready = note(1);', 12, 1],
+    [plugin, 1, 0],
+  ] as const) {
     writeFileSync(join(cwd, 'plugin.ts'), source);
     const warm = await build(cwd, cli, fixture);
     expect(warm.exit).toBe(0);
-    expect(warm.diagnostics).toEqual([]);
+    expect(warm.diagnostics).toEqual(initial.diagnostics);
+    expect(initialization()).toHaveLength(calls);
     expect(checkRuntime(warm.runtime, [expected])).toBeUndefined();
     for (const path of ['output', 'node_modules']) rmSync(join(cwd, path), { recursive: true, force: true });
     const clean = await build(cwd, cli, fixture);
