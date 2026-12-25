@@ -166,6 +166,7 @@ export enum HsDiagnosticCode {
   UnsafeAnyOperation = 'HS-1163',
   NullArgumentToArrowDefault = 'HS-1164',
   UnresolvedSideEffectImport = 'HS-1165',
+  ObjectIsUnsupported = 'HS-1166',
 }
 
 // Helper function to create diagnostics
@@ -986,6 +987,14 @@ export const DiagnosticMessages = {
       `ObjectFunctionNotSupported: object function "${name}" is not supported`,
       HsDiagnosticCode.ObjectFunctionNotSupported,
       DiagnosticSeverity.Warning,
+      createGenericLoc(),
+    );
+  },
+  objectIsUnsupported(reason: string): HsDiagnostic {
+    return createDiagnosticHelper(
+      `ObjectIsUnsupported: Object.is() ${reason}`,
+      HsDiagnosticCode.ObjectIsUnsupported,
+      DiagnosticSeverity.Error,
       createGenericLoc(),
     );
   },

@@ -29,6 +29,24 @@ report, not the emitted behavior.
 - Async/await supports a limited, opt-in grammar. See the [async/await reference](../async-await-status.md).
 - Promise callbacks are synchronous by default. See [deferred promise callbacks](../deferred-promises.md) for queued scheduling.
 
+## Object.is
+
+Direct calls to the global `Object.is(a, b)` compare records and arrays by
+identity regardless of `strictObjectEquality`. Both arguments run once, from
+left to right. A spread of a two-element array literal also works. Wrap the
+call in a function if you need a callback. Taking the method as a value
+produces `HS-1129`.
+
+Roku can lose the sign of zero, round numbers and represent both `null` and
+`undefined` as `invalid`. HSC uses known values to preserve the distinction,
+including literal and constant signed zeros. HSC reports `HS-1166` when
+both operands could be zero with unknown signs, a comparison depends on
+erased nullish values or a dynamic number is compared to a rounded literal.
+For example, `Object.is(n, 3)` works for a number parameter. To check
+`Object.is(n, 0)`, track the sign separately. Pass two explicit arguments
+for dynamic spreads.
+The existing errors for `NaN` and unsafe numeric conversions still apply.
+
 ## Object.fromEntries
 
 `Object.fromEntries(entries)` compiles to `hs_object_from_entries(entries)` and returns a plain BrightScript associative array with no runtime `Object` reference.

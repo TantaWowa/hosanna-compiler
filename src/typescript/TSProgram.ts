@@ -133,7 +133,27 @@ const SUPPORTED_NATIVE_STATIC_METHODS: Record<string, Set<string>> = {
   HsPromise: HSPROMISE_SUPPORTED_STATIC_METHODS,
 };
 
-function getNativeStaticFunctionReference(node: ts.PropertyAccessExpression): string | undefined {
+export function isGlobalObjectConstructor(node: ts.Node, program: ts.Program): boolean {
+  const checker = program.getTypeChecker();
+  while (node) {
+    const target = unwrapInnerTransparentExpressions(node);
+    if (!ts.isIdentifier(target) && !ts.isPropertyAccessExpression(target)) return false;
+    const symbol = getCachedTypeSymbol(checker, target);
+    const declaration = symbol?.valueDeclaration;
+    if (!declaration || !ts.isVariableDeclaration(declaration)) return false;
+    if (symbol.name === 'Object' && program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return true;
+    if (!ts.isVariableDeclarationList(declaration.parent) || !(declaration.parent.flags & ts.NodeFlags.Const) ||
+        declaration.end > target.pos || declaration.getSourceFile() !== target.getSourceFile()) return false;
+    node = declaration.initializer;
+  }
+  return false;
+}
+
+function getNativeStaticFunctionReference(node: ts.PropertyAccessExpression, program: ts.Program): string | undefined {
+  if (node.name.text === 'is' && isGlobalObjectConstructor(node.expression, program)) {
+    const { valueNode, parent } = unwrapOuterTransparentExpressions(node);
+    return parent && ts.isCallExpression(parent) && parent.expression === valueNode ? undefined : 'Object.is';
+  }
   if (!ts.isIdentifier(node.expression)) return;
   const objectName = node.expression.text;
   const methodName = node.name.text;
@@ -564,7 +584,7 @@ export class TSProgram {
             addTranspileDiagnostic(DiagnosticMessages.cryptoApiNotSupported(node.name.getText(sourceFile)), state, false, node);
           }
 
-          const nativeStaticReference = getNativeStaticFunctionReference(node);
+          const nativeStaticReference = getNativeStaticFunctionReference(node, this.tsProgram);
           if (nativeStaticReference) {
             addTranspileDiagnostic(
               DiagnosticMessages.nativeStaticFunctionReferenceNotSupported(nativeStaticReference),
@@ -572,6 +592,14 @@ export class TSProgram {
               false,
               node
             );
+          }
+        } else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+          const key = node.propertyName ?? node.name;
+          const declaration = node.parent.parent;
+          if ((ts.isIdentifier(key) || ts.isStringLiteral(key)) && key.text === 'is' &&
+              ts.isVariableDeclaration(declaration) && declaration.initializer &&
+              isGlobalObjectConstructor(declaration.initializer, this.tsProgram)) {
+            addTranspileDiagnostic(DiagnosticMessages.nativeStaticFunctionReferenceNotSupported('Object.is'), state, false, node);
           }
         } else if (ts.isNewExpression(node)) {
           if (ts.isIdentifier(node.expression) && node.expression.text === 'Buffer' && node.expression.getText(sourceFile) === 'Buffer') {

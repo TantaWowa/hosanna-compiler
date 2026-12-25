@@ -156,7 +156,7 @@ function declaredNullishFlags(type: ts.TypeNode, checker: ts.TypeChecker, seen =
   return 0;
 }
 
-function nullishFlags(value: Expression, state: TranspileState, seen = new Set<Expression>()): number {
+export function nullishFlags(value: Expression, state: TranspileState, seen = new Set<Expression>()): number {
   const node = value.tsNode;
   if (!node || seen.has(value)) return 0;
   seen.add(value);
