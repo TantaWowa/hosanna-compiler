@@ -1,6 +1,7 @@
 import { isStringLiteral, isNumericLiteral, isMemberExpression, isOptionalMemberExpression, ObjectExpression, ObjectProperty, isArrowFunctionExpression, isFunctionExpression, isIdentifier } from '@babel/types';
 import * as ts from 'typescript';
 import { TranspileState } from './TranspileState';
+import { LiteralList } from '../lib/LiteralLayout.js';
 import { indentNode } from '../lib/SourceIndentationUtil';
 import { createSourceNode, HsIndent, childChunks, HsOutdent, chunks, isTypeRoLongInteger, joinSourceNodes } from './BabelUtils';
 import { handleObjectSpread } from './SpreadUtils';
@@ -210,7 +211,7 @@ function handleObjectWithComputedKeys(node: ObjectExpression, state: TranspileSt
   return createSourceNode(node, [
     'hs_object_from_entries([',
     HsIndent,
-    ...joinSourceNodes(entryChunks, ', '),
+    new LiteralList(joinSourceNodes(entryChunks)),
     HsOutdent,
     caseSensitive ? '], true)' : '])'
   ]);
@@ -245,11 +246,11 @@ function handleCaseSensitiveObjectExpression(node: ObjectExpression, state: Tran
     ? (pairChunks.length <= 4 ? 'hs_create_small_record(' : 'hs_create_medium_record(')
     : (staticKeys ? 'hs_create_static_record([' : 'hs_create_record([');
   return createSourceNode(node, [
-    helper,
+    direct ? '' : helper,
     HsIndent,
-    ...joinSourceNodes(pairChunks, ', '),
+    new LiteralList(joinSourceNodes(pairChunks), direct ? helper : undefined),
     HsOutdent,
-    direct ? ')' : '])'
+    direct ? '' : '])'
   ]);
 }
 

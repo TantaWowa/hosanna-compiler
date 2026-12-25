@@ -1,10 +1,12 @@
+import { LiteralLayout, LiteralList } from './LiteralLayout.js';
 import { MappedSourceNode } from './MappedSourceNode.js';
 import { Chunks, createSourceNode, HsIndent, HsOutdent } from '../babel/BabelUtils.js';
 import { Node } from '@babel/types'
 import { HsSourceNode } from '../babel/HsSourceNode.js';
 
 export function applyIndentation(programChunks: Chunks[], source: string, indentWidth = 2) {
-  const output = new MappedSourceNode(null, null, source);
+  const layout = new LiteralLayout();
+  let output = new MappedSourceNode(null, null, source);
   let depth = 0;
   let indentation = '';
 
@@ -15,6 +17,8 @@ export function applyIndentation(programChunks: Chunks[], source: string, indent
         indentation = ' '.repeat(depth * indentWidth);
       } else if (typeof item === 'string') {
         output.appendText(item, location);
+      } else if (item instanceof LiteralList) {
+        layout.write(item, () => output.toString().length, parts => correctIndentation(parts, location), indentation);
       } else if (item instanceof HsSourceNode) {
         if (item['isIndentedNode']) item.chunks[0][0] = indentation;
         correctIndentation(item.chunks, item);
@@ -29,6 +33,12 @@ export function applyIndentation(programChunks: Chunks[], source: string, indent
   }
 
   correctIndentation(programChunks, output);
+  if (layout.needsWrap(output.toString())) {
+    output = new MappedSourceNode(null, null, source);
+    depth = 0;
+    indentation = '';
+    correctIndentation(programChunks, output);
+  }
   return output;
 }
 

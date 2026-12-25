@@ -3,6 +3,7 @@ import { TranspilerOpCodes, TranspileState } from './TranspileState.js';
 import { chunks, createSourceNode, childChunks, HsIndent, HsOutdent, joinSourceNodes, getInvokedFunctionNode } from './BabelUtils.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
+import { LiteralList } from '../lib/LiteralLayout.js';
 import { HsSourceNode } from './HsSourceNode.js';
 import { isAsyncAwaitEnabled } from './AsyncFunction-utils.js';
 import { renderObjectPropertyKeyAndValueChunks, shouldUseCaseSensitiveObject } from './Object-utils.js';
@@ -228,7 +229,7 @@ export function onSpreadArrayExit(node: ArrayExpression, state: TranspileState) 
       }
       return chunks(el);
     });
-    return createSourceNode(node, ['hs_spread_array([', HsIndent, ...joinSourceNodes(items), HsOutdent, '])']);
+    return createSourceNode(node, ['hs_spread_array([', HsIndent, new LiteralList(joinSourceNodes(items)), HsOutdent, '])']);
   }
 
   // The first group creates a fresh array. Append remaining groups from left
@@ -249,11 +250,11 @@ export function onSpreadArrayExit(node: ArrayExpression, state: TranspileState) 
       items.push(item ? chunks(item) : 'invalid');
     }
     if (!result.length) {
-      result = ['[', ...joinSourceNodes(items), ']'];
+      result = ['[', new LiteralList(joinSourceNodes(items)), ']'];
     } else if (items.length === 1) {
       result = ['hs_push_item(', ...result, ', ', items[0], ')'];
     } else {
-      result = ['hs_append_array(', ...result, ', [', ...joinSourceNodes(items), '])'];
+      result = ['hs_append_array(', ...result, ', [', new LiteralList(joinSourceNodes(items)), '])'];
     }
   }
   return createSourceNode(node, result);
@@ -325,7 +326,7 @@ export function handleObjectSpread(node: ObjectExpression, state: TranspileState
     return createSourceNode(node, [caseSensitive ? 'hs_create_record()' : '{}']);
   }
 
-  const mergeArray = createSourceNode(node, ['[', HsIndent, ...joinSourceNodes(mergeChunks, ', '), HsOutdent, ']']);
+  const mergeArray = createSourceNode(node, ['[', HsIndent, new LiteralList(joinSourceNodes(mergeChunks)), HsOutdent, ']']);
 
   return createSourceNode(node, [
     'hs_ordered_spread_object(',
