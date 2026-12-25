@@ -401,13 +401,8 @@ export class FunctionManager {
         args,
         `)`
       ];
-      // const thisArg = node.tsNode?.[ClosureInfoFlag.RequiresInstanceThisArg] ? chunks(node.object) : 'm';
-      // const thisArg = chunks(node.object);
-
-      const rootMemberExpression = getRootOfMemberExpression(node);
-
-      // Use the root's object as thisArg (e.g., 'this' or 'm')
-      const thisArg = chunks(rootMemberExpression.object);
+      const receiver = getRootOfMemberExpression(node).object as EmissionNode;
+      const thisArg = receiver.hsImportItem?.name === '*' ? undefined : chunks(receiver);
 
       return createClosureSourceNode(node as any, state, false, undefined, false, bodyChunks, thisArg);
     }

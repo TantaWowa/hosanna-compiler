@@ -165,6 +165,7 @@ export enum HsDiagnosticCode {
   ExplicitInputOmittedByTsConfig = 'HS-1162',
   UnsafeAnyOperation = 'HS-1163',
   NullArgumentToArrowDefault = 'HS-1164',
+  UnresolvedSideEffectImport = 'HS-1165',
 }
 
 // Helper function to create diagnostics
@@ -1248,6 +1249,14 @@ export const DiagnosticMessages = {
       `HosannaTranspilerVersionMismatch: hosanna.json requires transpiler-version "${expected}", but current transpiler is "${actual}". ASSUMING USE OF LOCAL COMPILER FOR NEXT VERSION.`,
       HsDiagnosticCode.HosannaTranspilerVersionMismatch,
       DiagnosticSeverity.Warning,
+      createGenericLoc()
+    );
+  },
+  unresolvedSideEffectImport(importPath: string): HsDiagnostic {
+    return createDiagnosticHelper(
+      `UnresolvedSideEffectImport: Cannot resolve side-effect import "${importPath}".`,
+      HsDiagnosticCode.UnresolvedSideEffectImport,
+      DiagnosticSeverity.Error,
       createGenericLoc()
     );
   },

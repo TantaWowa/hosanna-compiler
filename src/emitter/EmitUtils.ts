@@ -514,6 +514,10 @@ export function getReturnTypeOfNode(node: ts.CallExpression, checker: ts.TypeChe
 
 export function getIdentifierBrsCode(node: EmissionNode & Identifier, state: TranspileState): string | HsSourceNode {
   if (!node.isGlobalBrsFunc && node.isHSImport) {
+    if (node.hsImportItem?.name === '*') {
+      markExpressionStatementAsNeedingBrsIdentifierFix(state);
+      return createSourceNode(node, `__hs_m_${node.hsImportItem.moduleName}()`);
+    }
     //THIS IS A MODULE LEVEL FUNCTION
 
     // --- module-const literal inlining (perf/inline-module-consts) ---

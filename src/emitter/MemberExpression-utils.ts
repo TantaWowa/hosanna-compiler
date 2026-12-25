@@ -7,11 +7,11 @@ import {
 import ts from 'typescript';
 import { DiagnosticMessages } from '../DiagnosticMessages';
 import { addTranspileDiagnostic } from '../diagnosticUtils';
-import { FieldType } from '../interfaces';
+import { type EmissionNode, FieldType } from '../interfaces';
 import { ClosureInfoFlag } from '../typescript/TSProgram';
 import { getHsModuleItemForStaticClassAccess, getCachedType, getCachedTypeSymbol, isNodeAnyType, isNodeOrReturnArrayLike, isSceneGraphNodeType, isTsTypeStringLikeType } from '../TypeUtils';
 import { MAX_ROKU_SAFE_INT } from '../utils';
-import { chunks, markExpressionStatementAsNeedingBrsIdentifierFix, createSourceNode, emitExpression, getFullNameFromMemberExpression, determineFieldTypesForMemberExpression, getArrayElementType, isStructClassOrSubclass } from './EmitUtils';
+import { chunks, emitToken, markExpressionStatementAsNeedingBrsIdentifierFix, createSourceNode, emitExpression, getFullNameFromMemberExpression, determineFieldTypesForMemberExpression, getArrayElementType, isStructClassOrSubclass } from './EmitUtils';
 import { HSDATE_SUPPORTED_STATIC_METHODS } from './date-utils.js';
 import { getEnumMember, getEnumValue } from './enumMap';
 import { MemberExpressionHandler } from './MemberExpressionHandler';
@@ -168,6 +168,12 @@ export function handleMemberExpression(
   // Set thisChunks for method pointers needing instance as thisArg
   if ((node as any).tsNode?.[ClosureInfoFlag.RequiresInstanceThisArg]) {
     (node as any).thisChunks = chunks(node.object);
+  }
+
+  const namespace = (object as EmissionNode).hsImportItem;
+  if (namespace?.name === '*' && !node.computed && isIdentifier(property)) {
+    const member = state.moduleManager.getModuleReferenceText(namespace.moduleName, property.name);
+    if (member !== namespace.moduleName + '.' + property.name) return emitToken(node, Op.ModuleReference, member);
   }
 
   const staticAccessImportItem = getHsModuleItemForStaticClassAccess(object as Identifier, property as any, state);

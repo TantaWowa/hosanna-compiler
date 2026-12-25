@@ -104,7 +104,10 @@ export class InMemoryCompilerHost implements ts.CompilerHost {
     return ts.sys.newLine;
   }
 
-  resolveModuleNames(moduleNames: string[], containingFile: string): ts.ResolvedModule[] {
+  resolveModuleNames(
+    moduleNames: string[], containingFile: string, _reused?: string[], _redirect?: ts.ResolvedProjectReference,
+    _options?: ts.CompilerOptions, source?: ts.SourceFile
+  ): (ts.ResolvedModule | undefined)[] {
     return moduleNames.map(moduleName => {
       const normalizedPath = this.getPossibleFilePathForModule(containingFile, moduleName);
 
@@ -124,6 +127,10 @@ export class InMemoryCompilerHost implements ts.CompilerHost {
         return resolved.resolvedModule;
       }
 
+      if (ts.isExternalModuleNameRelative(moduleName) && source?.statements.some(statement =>
+        ts.isImportDeclaration(statement) && !statement.importClause &&
+        ts.isStringLiteral(statement.moduleSpecifier) && statement.moduleSpecifier.text === moduleName)) return undefined;
+
       // Log failure if not found
       console.warn(`Failed to resolve module: ${moduleName} from ${containingFile}`);
       const file = this.getFileForFullPath(containingFile);
@@ -134,7 +141,7 @@ export class InMemoryCompilerHost implements ts.CompilerHost {
         })
       }
       return undefined;
-    }).filter(Boolean) as ts.ResolvedModule[];
+    });
   }
   getPossibleFilePathForModule(containingFile: string, moduleName: string) {
     const candidates = this.getModulePathCandidates(containingFile, moduleName);

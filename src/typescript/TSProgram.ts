@@ -1001,6 +1001,11 @@ function isModuleFunctionDeclaration(node: ts.Expression, checker: ts.TypeChecke
   return !!symbol?.declarations?.some(d => ts.isFunctionDeclaration(d) && ts.isSourceFile(d.parent));
 }
 
+function isNamespaceFunction(node: ts.PropertyAccessExpression, checker: ts.TypeChecker): boolean {
+  return isModuleFunctionDeclaration(node.name, checker)
+    && !!(getCachedType(checker, node.expression)?.symbol?.flags & ts.SymbolFlags.ValueModule);
+}
+
 function requiresClosureBranch(node: ts.Expression, checker: ts.TypeChecker): boolean {
   return ts.isIdentifier(node) && !isModuleFunctionDeclaration(node, checker) && hasCallSignature(node, checker);
 }
@@ -1108,7 +1113,7 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
       assignClosureFlagToNode(node, ClosureInfoFlag.RequiresClosureCall, true);
       assignClosureFlagToNode(node.name, ClosureInfoFlag.RequiresClosureCall, true);
     }
-    if (isMethod && !ts.isExpressionStatement(unwrapOuterTransparentExpressions(node).parent)) {
+    if ((isMethod || isNamespaceFunction(node, typeChecker)) && !ts.isExpressionStatement(unwrapOuterTransparentExpressions(node).parent)) {
       assignClosureFlagToNode(node, ClosureInfoFlag.IsTranspiledAsClosure, true);
     }
     return;
@@ -1492,6 +1497,7 @@ function isFunctionReference(node: ts.Node, typeChecker: ts.TypeChecker): boolea
 
   // Define contexts where this might be a function reference
   const isInvocation = ts.isCallExpression(parent) && parent.expression === reference;
+  if (isInvocation && ts.isPropertyAccessExpression(node) && isNamespaceFunction(node, typeChecker)) return false;
   const isVarAssignmentRHS = (ts.isVariableDeclaration(parent) && parent.initializer === reference) ||
     (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.right === reference && ts.isIdentifier(parent.left));
   // Shorthand object-literal property value `{ add }`: the identifier IS the

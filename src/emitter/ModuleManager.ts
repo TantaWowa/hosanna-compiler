@@ -5,7 +5,8 @@ import {
   isExportSpecifier, isExpressionStatement, isFunctionDeclaration, isIdentifier, isImportDefaultSpecifier,
   isImportSpecifier, isTSEnumDeclaration, isTSExportAssignment, isTSImportType, isTSInterfaceDeclaration,
   isVariableDeclaration,
-  type ClassDeclaration, type ClassMethod, type Identifier, type ImportDeclaration, type Node, type NodePath,
+  type ClassDeclaration, type ClassMethod, type ExportAllDeclaration, type ExportNamedDeclaration,
+  type Identifier, type ImportDeclaration, type Node, type NodePath,
   type Program, type Statement,
 } from '../ir/index.js';
 import * as path from 'path';
@@ -21,7 +22,7 @@ import { indentNode } from '../lib/SourceIndentationUtil.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
 import { getParamNodesAsSourceNodes } from './class-builder.js';
-import { isModuleInitShallowlyPure } from './module-const-inline.js';
+import { isModuleInitShallowlyPure, isShallowlyPureExpression } from './module-const-inline.js';
 
 
 
@@ -50,6 +51,8 @@ function normalizeFilePath(filePath: string): string {
   return normalized;
 }
 
+type ModuleDependency = ImportDeclaration | ExportNamedDeclaration | ExportAllDeclaration;
+
 export class ModuleManager {
 
   private filePathToAlias: Map<string, string> = new Map(); // Keep as Map - strings are lightweight
@@ -57,6 +60,8 @@ export class ModuleManager {
   private resolvedAliases: Map<string, string> = new Map(); // Cache of resolved aliases for performance
   private files: Map<string, HsFile> = new Map(); // Map of files by module name
   private filePathToModuleName: Map<string, string> = new Map(); // Map of file paths to module names
+  private readonly importNames = new WeakMap<ModuleDependency, string>();
+  private initializerModules?: Set<HsFile>;
   private moduleIndex: number = 0;
   importMap: Map<string, Map<string, string>> = new Map(); // Keep as Map - strings are lightweight
   moduleclassMap: Map<string, Map<string, ClassDeclaration>> = new Map(); // Keep as Map - strings are lightweight
@@ -147,6 +152,12 @@ export class ModuleManager {
 
   private validateNoModuleFileScope(programPath: NodePath<Program>, state: TranspileState, isFatal: boolean) {
     for (const statement of programPath.node.body) {
+      if (statement.type === 'ImportDeclaration' && isSideEffectImport(statement)) {
+        const target = this.importTarget(state.file, statement);
+        if (target && (this.getInitializerModules().has(target) || hasRuntimeInitializer(target))) {
+          addTranspileDiagnostic(DiagnosticMessages.topLevelRuntimeInNoModule(), state, false, statement.source.tsNode);
+        }
+      }
       const isAllowed = isAllowedNoModuleTopLevelStatement(statement);
       if (!isAllowed) {
         state.nodePath = programPath.get('body').find((path) => path.node === statement) as NodePath || programPath;
@@ -452,8 +463,21 @@ export class ModuleManager {
     const moduleFilePath = this.resolveImportPath(file, p.node.source.value);
 
     const moduleName = this.getModuleName(moduleFilePath);
+    this.importNames.set(p.node, moduleName);
     const targetFile = this.getFileByModuleName(moduleName);
     const defaultExportName = (targetFile as any)?.defaultExportClassName ?? path.basename(moduleFilePath, '.ts');
+
+    if (isSideEffectImport(p.node) && !file.isExcludedFromPlatform && ts.isExternalModuleNameRelative(p.node.source.value)) {
+      const source = p.node.source;
+      if (this.program.isFileExcluded(moduleFilePath + '.ts')) {
+        addTranspileDiagnostic(DiagnosticMessages.importRefersToExcludedFile(moduleFilePath), state, false, source.tsNode);
+      } else if (!this.getSourceFilePaths().has(moduleFilePath)) {
+        const symbol = file.typeChecker.getSymbolAtLocation(source.tsNode);
+        if (!symbol?.declarations?.some(declaration => declaration.getSourceFile().isDeclarationFile)) {
+          addTranspileDiagnostic(DiagnosticMessages.unresolvedSideEffectImport(source.value), state, false, source.tsNode);
+        }
+      }
+    }
 
     for (const specifier of p.node.specifiers) {
       if (isImportSpecifier(specifier)) {
@@ -468,12 +492,9 @@ export class ModuleManager {
 
         const moduleItem = new ModuleItem(importedName, localName, moduleName, p);
         file.addModuleItem(moduleItem, state);
-
-        // Ascertain the actual file path (path + filename) of the imported module
-        const actualFilePath = moduleFilePath + '.ts';
-        if (this.program.isFileExcluded(actualFilePath)) {
-          addTranspileDiagnostic(DiagnosticMessages.importRefersToExcludedFile(moduleFilePath), state, true);
-        }
+      } else if (specifier.type === 'ImportNamespaceSpecifier') {
+        if (p.node.importKind === 'type') continue;
+        file.addModuleItem(new ModuleItem('*', specifier.local.name, moduleName, p), state);
       } else if (isImportDefaultSpecifier(specifier)) {
         const localName = specifier.local.name;
         if (this.isJsonImport(p.node)) this.importMap.get(file.moduleName)?.delete(localName);
@@ -481,11 +502,9 @@ export class ModuleManager {
           ? new ModuleItem(localName, localName, file.moduleName, p)
           : new ModuleItem(defaultExportName, localName, moduleName, p);
         file.addModuleItem(moduleItem, state);
-
-        const actualFilePath = moduleFilePath + '.ts';
-        if (this.program.isFileExcluded(actualFilePath)) {
-          addTranspileDiagnostic(DiagnosticMessages.importRefersToExcludedFile(moduleFilePath), state, true);
-        }
+      }
+      if (this.program.isFileExcluded(moduleFilePath + '.ts')) {
+        addTranspileDiagnostic(DiagnosticMessages.importRefersToExcludedFile(moduleFilePath), state, true);
       }
     }
   }
@@ -629,6 +648,7 @@ export class ModuleManager {
       normalizeFilePath(filePathWithoutExtension),
       normalizeFilePath(path.posix.join(filePathWithoutExtension, 'index'))
     ];
+    if (filePathWithoutExtension.endsWith('.js')) candidates.push(filePathWithoutExtension.slice(0, -3));
 
     let sourceFilePaths = this.getSourceFilePaths();
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -648,6 +668,72 @@ export class ModuleManager {
     return normalizeFilePath(filePathWithoutExtension);
   }
 
+
+  private importTarget(file: HsFile, statement: ModuleDependency) {
+    let name = this.importNames.get(statement);
+    if (!name) {
+      name = this.getModuleName(this.resolveImportPath(file, statement.source.value));
+      this.importNames.set(statement, name);
+    }
+    const target = this.files.get(name);
+    if (target && target !== file && !target.isNotWriting && !target.isExcludedFromPlatform) return target;
+  }
+
+  private getInitializerModules() {
+    if (this.initializerModules) return this.initializerModules;
+    const required = new Set<HsFile>();
+    const importers = new Map<HsFile, HsFile[]>();
+    for (const file of this.files.values()) {
+      if (file.isExcludedFromPlatform || file.isNotWriting || file['hs-skip-module']) continue;
+      const registers = (statement: Node) => hasRegistration(statement, file);
+      if (file.moduleOtherStatements.some(registers) || file.moduleDeclarations.some(registers) || file.moduleStaticStatements.some(registers)) {
+        required.add(file);
+      }
+      for (const statement of file.ast.program.body) {
+        if (!isRuntimeDependency(statement)) continue;
+        const target = this.importTarget(file, statement);
+        if (!target) continue;
+        if (statement.type === 'ImportDeclaration' && isSideEffectImport(statement) && hasRuntimeInitializer(target)) required.add(target);
+        const parents = importers.get(target) ?? [];
+        parents.push(file);
+        importers.set(target, parents);
+      }
+    }
+    for (const module of required) {
+      for (const parent of importers.get(module) ?? []) required.add(parent);
+    }
+    this.initializerModules = required;
+    return required;
+  }
+
+  private importInitializers(file: HsFile, node: Program, state: TranspileState) {
+    const initializers = new Map<string, Node>();
+    const required = this.getInitializerModules();
+    if (required.has(file)) {
+      for (const statement of node.body) {
+        if (!isRuntimeDependency(statement)) continue;
+        if (statement.type === 'ImportDeclaration' && !isSideEffectImport(statement)
+            && !statement.specifiers.some(specifier =>
+              !(isImportSpecifier(specifier) && specifier.importKind === 'type') && specifier.local.binding?.referencePaths.length)) continue;
+        const target = this.importTarget(file, statement);
+        if (!target || initializers.has(target.moduleName)) continue;
+        if (required.has(target) || file.inlinedImpureModuleDeps?.has(target.moduleName)) {
+          initializers.set(target.moduleName, statement);
+        }
+      }
+    }
+    for (const name of [...file.inlinedImpureModuleDeps ?? []].sort()) {
+      if (name !== file.moduleName && !initializers.has(name)) initializers.set(name, node);
+    }
+
+    const result: Chunks[] = [];
+    for (const [name, source] of initializers) {
+      const inlined = file.inlinedImpureModuleDeps?.has(name);
+      const suffix = inlined ? " ' init inlined-const source module" : '';
+      result.push(indentNode(inlined ? node : source, `__hs_m_${name}()${suffix}`), state.newline);
+    }
+    return result;
+  }
 
   createModuleInitializerFunction(path: NodePath<Program>, state: TranspileState) {
     const file = state.file;
@@ -771,7 +857,7 @@ export class ModuleManager {
     (state as any).__moduleCreateContext = previousModuleCreateContext;
 
 
-    if (declarations.length === 0 && modulePropertiesChunks.length === 0 && otherStatements.length === 0) {
+    if (declarations.length === 0 && otherStatements.length === 0 && !this.getInitializerModules().has(file)) {
       if (!this.isRedirectOnlyModule(node)) {
         console.warn(`No module items found in file, skipping module creation for file: ${file.srcPath}`);
       }
@@ -894,27 +980,7 @@ export class ModuleManager {
     }
     (state as any).__moduleInitContext = previousModuleInitContext;
 
-    // perf/inline-module-consts: when this module inlined a literal const from
-    // an IMPURE module B (init has observable side effects), the inlined literal
-    // removed what may have been the only `__hs_m_B()` accessor call that forced
-    // B's `__hsModuleInit` to run. Inject exactly one idempotent `__hs_m_B()`
-    // call (deduped per (thisModule, B) pair) at the TOP of this module's init so
-    // B still evaluates — before this module's own init statements, mirroring ES
-    // "imports evaluate before the importing module body" semantics. All of this
-    // file's code (function bodies, class builders, init units) has been rendered
-    // by this point, so `inlinedImpureModuleDeps` is complete. Pure modules get
-    // no injection (no timing change, no dead calls).
-    const inlinedDepInitChunks: Chunks[] = [];
-    const inlinedDeps = (file as any).inlinedImpureModuleDeps as Set<string> | undefined;
-    if (inlinedDeps && inlinedDeps.size > 0) {
-      for (const depModuleName of [...inlinedDeps].sort()) {
-        if (depModuleName === moduleName) {
-          continue;
-        }
-        inlinedDepInitChunks.push(indentNode(node, `__hs_m_${depModuleName}() ' init inlined-const source module`));
-        inlinedDepInitChunks.push(state.newline);
-      }
-    }
+    const importInitChunks = this.importInitializers(file, node, state);
 
     const functionDeclarationChunk = createSourceNode(node, [
       state.newline,
@@ -937,9 +1003,7 @@ export class ModuleManager {
       state.newline,
       HsIndent,
       state.newline,
-      // Idempotent init calls for impure modules whose consts were inlined in
-      // this file (see comment where inlinedDepInitChunks is built).
-      ...inlinedDepInitChunks,
+      ...importInitChunks,
       // Module-init statements (exported-const assignments + bare/other
       // statements) interleaved in TypeScript source order. Each unit is already
       // newline-terminated, so statements cannot join onto one line
@@ -1254,9 +1318,68 @@ export class ModuleManager {
     this.globalClasses.clear();
     this.moduleclassMap.clear();
     this.importMap.clear();
+    this.initializerModules = undefined;
   }
 
 }
+
+function hasRuntimeInitializer(file: HsFile) {
+  const runtime = file.moduleOtherStatements.filter(statement =>
+    (statement.type !== 'ImportDeclaration' || statement.source.value.endsWith('.json'))
+    && statement.type !== 'TSTypeAliasDeclaration' && statement.type !== 'EmptyStatement');
+  return !isModuleInitShallowlyPure(file.moduleDeclarations, runtime, file.moduleStaticStatements);
+}
+
+function initializesPrivateObject(call: Node, file: HsFile) {
+  if (!isCallExpression(call) || !isIdentifier(call.callee) || !call.arguments.every(isShallowlyPureExpression)) return false;
+  const name = call.callee.name;
+  const fn = file.moduleDeclarations.find(decl => isFunctionDeclaration(decl) && decl.id?.name === name);
+  if (!isFunctionDeclaration(fn) || fn.async || fn.generator || !fn.body?.body.length || !fn.params.every(param => isIdentifier(param))) return false;
+  return fn.body.body.every(statement => {
+    if (!isExpressionStatement(statement) || statement.expression.type !== 'AssignmentExpression') return false;
+    const { operator, left, right } = statement.expression;
+    if (operator !== '=' || left.type !== 'MemberExpression' || !isIdentifier(left.object)) return false;
+    if (!isShallowlyPureExpression(right) || (left.computed && !isShallowlyPureExpression(left.property))) return false;
+    const target = left.object.name;
+    if (fn.params.some(param => isIdentifier(param) && param.name === target)) return false;
+    return file.moduleOtherStatements.some(declaration =>
+      isVariableDeclaration(declaration) && declaration.kind === 'const' && declaration.declarations.some(({ id, init }) =>
+        isIdentifier(id) && id.name === target && (init?.type === 'ObjectExpression' && !init.properties.length
+          || init?.type === 'ArrayExpression' && !init.elements.length)));
+  });
+}
+
+function hasRegistration(statement: Node, file: HsFile): boolean {
+  if (isExpressionStatement(statement)) return !initializesPrivateObject(statement.expression, file);
+  const checker = file.typeChecker;
+  function registers(node: Node): boolean {
+    if (!node) return false;
+    if (node.type === 'AssignmentExpression' || node.type === 'UpdateExpression') return true;
+    if (node.type !== 'CallExpression' && node.type !== 'OptionalCallExpression') return false;
+    if (initializesPrivateObject(node, file)) return false;
+    let receiver = node.callee;
+    while (receiver.type === 'MemberExpression' || receiver.type === 'OptionalMemberExpression') receiver = receiver.object;
+    if (isIdentifier(receiver) && (checker.getSymbolAtLocation(receiver.tsNode)?.flags & ts.SymbolFlags.Alias)) return true;
+    return !!(checker.getTypeAtLocation(node.tsNode).flags & (ts.TypeFlags.Void | ts.TypeFlags.Never));
+  }
+  if (statement.type === 'VariableDeclaration') return statement.declarations.some(declaration => registers(declaration.init));
+  return statement.type === 'ClassProperty' && registers(statement.value);
+}
+
+function isRuntimeDependency(node: Statement): node is ModuleDependency {
+  if (node.type === 'ImportDeclaration') {
+    return node.importKind !== 'type' && !node.source.value.endsWith('.json')
+      && (isSideEffectImport(node) || node.specifiers.some(specifier => !isImportSpecifier(specifier) || specifier.importKind !== 'type'));
+  }
+  if (node.type === 'ExportAllDeclaration') return node.exportKind !== 'type';
+  return node.type === 'ExportNamedDeclaration' && !!node.source && node.exportKind !== 'type'
+    && node.specifiers.some(specifier => specifier.exportKind !== 'type');
+}
+
+function isSideEffectImport(node: ImportDeclaration) {
+  return ts.isImportDeclaration(node.tsNode) && !node.tsNode.importClause;
+}
+
 function isModuleSkipComment(comment: any) {
   return comment.value.includes('hs:no-module');
 }
