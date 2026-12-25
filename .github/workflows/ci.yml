@@ -9,14 +9,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number }}
+  group: ci-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && !github.event.changes.base && '-metadata' || '' }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: ${{ github.event.pull_request.draft && 'Draft build' || 'build' }}
+    name: ${{ !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base) && 'build' || 'Skipped build' }}
     runs-on: [self-hosted, mac-studio, hosanna-member-ci]
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base) }}
     steps:
       - name: Use job-scoped temporary storage
         shell: bash

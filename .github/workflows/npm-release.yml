@@ -37,7 +37,7 @@ on:
         type: boolean
 
 concurrency:
-  group: compiler-npm-${{ github.event_name == 'workflow_dispatch' && inputs.publish && 'publication' || github.ref }}
+  group: compiler-npm-${{ github.event_name == 'workflow_dispatch' && inputs.publish && 'publication' || github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && '-metadata' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -45,7 +45,8 @@ permissions:
 
 jobs:
   prepare:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Skipped prepare' || 'prepare' }}
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base))
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
@@ -79,6 +80,7 @@ jobs:
           fi
 
   validate:
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Skipped validate' || 'validate' }}
     needs: prepare
     runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","mac-studio","hosanna-member-ci"]') || 'ubuntu-22.04' }}
     timeout-minutes: 30
@@ -164,6 +166,7 @@ jobs:
           retention-days: 7
 
   packages:
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Skipped packages' || 'packages' }}
     needs: [prepare, binaries]
     runs-on: ubuntu-22.04
     timeout-minutes: 15

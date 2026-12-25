@@ -9,13 +9,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: regression-${{ github.event.pull_request.number }}
+  group: regression-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && !github.event.changes.base && '-metadata' || '' }}
   cancel-in-progress: true
 
 jobs:
   shard:
     name: Regression shard ${{ matrix.batch }}
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base) }}
     runs-on: [self-hosted, mac-studio, hosanna-member-ci]
     strategy:
       fail-fast: false
@@ -39,9 +39,9 @@ jobs:
       - run: npm run test:batch${{ matrix.batch }} -- --minWorkers=1 --maxWorkers=8
 
   regression:
-    name: ${{ github.event.pull_request.draft && 'Draft regression' || 'Full regression' }}
+    name: ${{ !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base) && 'Full regression' || 'Skipped regression' }}
     needs: shard
-    if: always() && !github.event.pull_request.draft
+    if: always() && !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base)
     runs-on: [self-hosted, mac-studio, hosanna-member-ci]
     steps:
       - name: Require every shard to pass
