@@ -1,4 +1,5 @@
 name: CI
+run-name: "${{ github.event.action == 'edited' && !github.event.changes.base && 'Verify' || 'Check' }} PR #${{ github.event.number }}"
 
 on:
   pull_request:
@@ -9,14 +10,32 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number }}
+  group: ci-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && !github.event.changes.base && '-metadata' || '' }}
   cancel-in-progress: true
 
 jobs:
+  verify:
+    name: ${{ !github.event.pull_request.draft && github.event.action == 'edited' && !github.event.changes.base && 'build' || 'Skipped verification' }}
+    if: ${{ !github.event.pull_request.draft && github.event.action == 'edited' && !github.event.changes.base }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/verify-pr-check.mjs
+          sparse-checkout-cone-mode: false
+      - run: node scripts/verify-pr-check.mjs ci.yml
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
   build:
-    name: ${{ github.event.pull_request.draft && 'Draft build' || 'build' }}
+    name: ${{ !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base) && 'build' || 'Skipped build' }}
     runs-on: [self-hosted, mac-studio, hosanna-member-ci]
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base) }}
     steps:
       - name: Use job-scoped temporary storage
         shell: bash
@@ -46,6 +65,7 @@ jobs:
       - name: Type check
         run: npm run type-check
 
-      - uses: ./.github/actions/runtime-benchmarks
+      - name: Run runtime benchmarks
+        uses: ./.github/actions/runtime-benchmarks
         with:
           mode: ${{ contains(github.event.pull_request.labels.*.name, 'bench:in-depth') && 'in-depth' || 'canary' }}

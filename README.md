@@ -134,8 +134,13 @@ all three batches of `npm test` in parallel regardless of label, including
 `ci:full` and `ci:fast`. Merging requires both `build` and `Full regression`
 from GitHub Actions. Every batch must pass.
 
-Adding labels does not restart or replace either required check. On a ready
-PR to `main`, adding `bench:in-depth` requests a separate runtime comparison.
+Editing the PR title or description leaves the original jobs running.
+GitHub evaluates only the latest run of each required workflow, so lightweight
+checks wait for the original build and all regression shards on the same PR
+and commit. Missing or unsuccessful results block merging.
+
+Adding labels leaves both required checks alone. On a ready PR to `main`,
+adding `bench:in-depth` requests a separate runtime comparison.
 Scheduled and manual benchmarks also use the Runtime benchmarks workflow
 (`benchmarks.yml`).
 
