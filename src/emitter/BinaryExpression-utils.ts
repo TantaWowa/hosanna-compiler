@@ -2,7 +2,7 @@
  * Mediates types for binary expressions.
  *******************************************************************/
 
-import { isIdentifier, isStringLiteral, isUnaryExpression, type BinaryExpression, type Expression } from '../ir/index.js';
+import { isIdentifier, isStringLiteral, isUnaryExpression, type BinaryExpression, type Expression, type NodePath } from '../ir/index.js';
 import ts from 'typescript';
 import { EmissionNode } from '../interfaces.js';
 import { Op } from '../ir/instructions.js';
@@ -22,6 +22,49 @@ const MIN_WIDENED_MULTIPLIER_LITERAL = 1000;
 const MIN_INT32 = -2147483648;
 const MAX_INT32 = 2147483647;
 const PLAIN_INT_LITERAL_RE = /^-?\d+$/;
+
+const arithmetic = new Set(['+', '-', '*', '/']);
+const comparisons = new Set(['===', '!==', '==', '!=', '<', '>', '<=', '>=']);
+type LiteralTerm = 'number' | 'power' | 'powerArithmetic' | 'other';
+
+function literalTerm(path: NodePath): LiteralTerm {
+  const node = path.node;
+  if (node.type === 'NumericLiteral' && Number.isFinite(node.value)) return 'number';
+  if (node.type === 'UnaryExpression' && (node.operator === '+' || node.operator === '-')) {
+    return literalTerm(path.get('argument'));
+  }
+  if (node.type !== 'BinaryExpression' || (node.operator !== '**' && !arithmetic.has(node.operator))) return 'other';
+  const cached = path.getData<LiteralTerm>('literalTerm');
+  if (cached) return cached;
+  const left = literalTerm(path.get('left'));
+  const right = literalTerm(path.get('right'));
+  let result: LiteralTerm = 'other';
+  if (left !== 'other' && right !== 'other') {
+    if (node.operator === '**') {
+      if (left !== 'powerArithmetic' && right !== 'powerArithmetic') result = 'power';
+    } else if (left !== 'number' || right !== 'number') {
+      result = 'powerArithmetic';
+    }
+  }
+  path.setData('literalTerm', result);
+  return result;
+}
+
+export function literalPowerRole(path: NodePath): 'exponent' | 'operand' | undefined {
+  const literal = path.node;
+  while (path.parent?.type === 'UnaryExpression' && (path.parent.operator === '+' || path.parent.operator === '-')) {
+    path = path.parentPath;
+  }
+  const parent = path.parent;
+  if (parent?.type !== 'BinaryExpression') return;
+  if (parent.operator === '**') {
+    if (literalTerm(path.parentPath) === 'power') return parent.right === path.node ? 'exponent' : 'operand';
+  } else if (literal.type === 'NumericLiteral' && !Number.isSafeInteger(literal.value) &&
+             (arithmetic.has(parent.operator) || comparisons.has(parent.operator))) {
+    const peer = literalTerm(path.parentPath.get(parent.right === path.node ? 'left' : 'right'));
+    if (peer === 'power' || peer === 'powerArithmetic') return 'operand';
+  }
+}
 
 interface PlainIntegerLiteralOperand {
   value: number;

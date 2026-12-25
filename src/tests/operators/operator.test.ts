@@ -179,6 +179,76 @@ describe('operator tests', async () => {
       ]);
     });
 
+    it('preserves exact literal powers in arithmetic and comparisons', async () => {
+      await transpileAndRunBrs([
+        new HsTestFile('source/main.ts', `// hs:no-module
+          function _main() {
+            const tiny = (+2) ** (-52);
+            const large = 3 ** 22;
+            ht_return([
+              tiny, 2 ** -24, 2 ** (+52), 2 ** 53, (-3) ** 21, large,
+              tiny === Number.EPSILON, 1 + tiny > 1, (1 + tiny) - 1 === tiny,
+              large - 3 * 3 ** 21, large === 31381059609
+            ]);
+          }
+        `)
+      ], [2 ** -52, 2 ** -24, 2 ** 52, 2 ** 53, (-3) ** 21, 3 ** 22, true, true, true, 0, true]);
+    });
+
+    it('keeps fractional, radix and scientific power literals at JavaScript precision', async () => {
+      await transpileAndRunBrs([
+        new HsTestFile('source/main.ts', `// hs:no-module
+          function _main() {
+            ht_return([
+              2 ** 0.5, 2 ** -0.5, 1.23456789 ** 2, 0b10 ** 0x34,
+              2 ** 1e-7, 2 ** 1.23456789012345e-7, 1.23456789012345e+25 ** 0.5
+            ]);
+          }
+        `)
+      ], [2 ** 0.5, 2 ** -0.5, 1.23456789 ** 2, 2 ** 52, 2 ** 1e-7, 2 ** 1.23456789012345e-7, 1.23456789012345e+25 ** 0.5]);
+    });
+
+    it('preserves literal power precision across nested signs, grouping and later arithmetic', async () => {
+      await transpileAndRunBrs([
+        new HsTestFile('source/main.ts', `// hs:no-module
+          function _main() {
+            const x = 2 ** -8;
+            const sum = 1 + x;
+            ht_return([
+              2 ** -(-52), (-(-3)) ** 21, (sum - 1) * 256,
+              (2 ** 12) ** 2 - 16777216, 2 ** 2 ** 6
+            ]);
+          }
+        `)
+      ], [2 ** 52, 3 ** 21, 1, 0, 2 ** 64]);
+    });
+
+    it('preserves literal precision on either side of a power calculation', async () => {
+      await transpileAndRunBrs([
+        new HsTestFile('source/main.ts', `// hs:no-module
+          function _main() {
+            ht_return([
+              1 + 2 ** -8 === 1.00390625, 1.00390625 - (2 ** -8 + 1),
+              2 ** -52 === 2.220446049250313e-16, 1.4142135623730951 - 2 ** 0.5
+            ]);
+          }
+        `)
+      ], [true, 0, true, 0]);
+    });
+
+    it('leaves nonliteral power operands unchanged', async () => {
+      const result = await transpileAndRunBrs([
+        new HsTestFile('source/main.ts', `// hs:no-module
+          function _main() {
+            const n = 1;
+            ht_return([n ** 52, 2 ** n, (n + 1) ** 3, 2 ** (n + 1)]);
+          }
+        `)
+      ], [1, 2, 8, 4]);
+      const main = result.files.find(file => file.path.endsWith('main.brs')).contents;
+      expect(main).not.toContain('#');
+    });
+
     it('evaluates exponent operands once from left to right', async () => {
       await transpileAndRunBrs([
         new HsTestFile('source/main.ts', `// hs:no-module

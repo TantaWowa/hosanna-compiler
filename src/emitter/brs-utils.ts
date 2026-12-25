@@ -97,6 +97,17 @@ export function formatWideNumberLiteral(value: number): string {
   return text.includes('e') ? text.replace('e', 'D') : `${text}#`;
 }
 
+export function formatPowerDouble(value: number): string {
+  const text = value.toString();
+  const [mantissa, exponent] = text.split('e');
+  if (!exponent) return `${text}#`;
+  const digits = mantissa.replace('.', '');
+  // brs-engine ends a literal after ten or more digits before looking for a D exponent.
+  if (digits.length < 10) return text.replace('e', 'D');
+  const shift = Number(exponent);
+  return shift < 0 ? `0.${'0'.repeat(-shift - 1)}${digits}#` : `${digits.padEnd(shift + 1, '0')}#`;
+}
+
 export const formatOperator = (op: any) => {
   if (op === '!') {
     op = 'not';

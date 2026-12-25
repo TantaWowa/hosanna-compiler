@@ -8,11 +8,11 @@ import {
 import { DiagnosticMessages } from '../DiagnosticMessages.js'
 import { TranspileState } from './TranspileState.js'
 import { addIndentationToStatements, childChunks, chunks, createSourceNode, emitToken, getTempVariableName, isNumericLiteralInRoLongIntegerCast } from './EmitUtils.js'
-import { formatWideNumberLiteral, getChunksText, isValidStandaloneBrsCallStatement, splitSurroundingCommentChunks } from './brs-utils.js'
+import { formatPowerDouble, formatWideNumberLiteral, getChunksText, isValidStandaloneBrsCallStatement, splitSurroundingCommentChunks } from './brs-utils.js'
 
 import { HsSourceNode } from './HsSourceNode.js'
 import { onSpreadElementExit } from './SpreadUtils.js'
-import { handleBinaryExpression } from './BinaryExpression-utils.js'
+import { handleBinaryExpression, literalPowerRole } from './BinaryExpression-utils.js'
 import { indentNode } from '../lib/SourceIndentationUtil.js'
 import { expressionMayHaveSideEffects, handleUnaryExpression, onEnterUnaryExpression } from './UnaryExpression-utils.js'
 import { UNSUPPORTED_REGEX_FLAGS } from '@tantawowa/hosanna-supported-apis'
@@ -361,7 +361,8 @@ export const traverseExitHandlers: EmitHandlers<HsSourceNode | undefined> = {
   },
 
   NumericLiteral: (node, state) => {
-    if (node.value > MAX_ROKU_SAFE_INT || node.extra?.isRoLongInteger) {
+    const wide = node.value > MAX_ROKU_SAFE_INT || node.extra?.isRoLongInteger;
+    if (wide) {
       const explicitlyCastAsRoLongInteger = !!node.extra?.isRoLongInteger || isNumericLiteralInRoLongIntegerCast(state);
       if (Number.isSafeInteger(node.value) && !node.extra?.isRoLongInteger) {
         if (!node.extra) {
@@ -374,9 +375,15 @@ export const traverseExitHandlers: EmitHandlers<HsSourceNode | undefined> = {
       if (node.value > MAX_ROKU_SAFE_INT && !explicitlyCastAsRoLongInteger) {
         addTranspileDiagnostic(DiagnosticMessages.numericLiteralExceedsMaxRokuSafeInt(node.value), state, false);
       }
-      return Number.isSafeInteger(node.value) ? emitToken(node, Op.Long, node.value.toString()) : createSourceNode(node, formatWideNumberLiteral(node.value));
     }
 
+    const role = literalPowerRole(state.nodePath);
+    if (role === 'exponent' || (role === 'operand' && !Number.isSafeInteger(node.value))) {
+      return createSourceNode(node, formatPowerDouble(node.value));
+    }
+    if (wide) {
+      return Number.isSafeInteger(node.value) ? emitToken(node, Op.Long, node.value.toString()) : createSourceNode(node, formatWideNumberLiteral(node.value));
+    }
     return createSourceNode(node, node.value.toString());
   },
 
