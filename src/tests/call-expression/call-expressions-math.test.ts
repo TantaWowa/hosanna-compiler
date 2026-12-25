@@ -301,7 +301,10 @@ describe('Math Call expressions', async () => {
       });
 
       it('returns the correct quadrant and shares inverse trig code across calls', async () => {
-        const values = [-0.9999999999999999, -0.75, -0.5, -0.25, 1e-14, 0.125, 0.25, 0.5, 0.75, 0.9999999999999999];
+        const values = [
+          -0.9999999999999999, -0.999999, -0.99, -0.75, -0.5, -0.25,
+          1e-14, 0.125, 0.25, 0.5, 0.75, 0.99, 0.999999, 0.9999999999999999
+        ];
         const result = await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
           function angles(x: number) { return [Math.asin(x), Math.acos(x)]; }
           function _main() {

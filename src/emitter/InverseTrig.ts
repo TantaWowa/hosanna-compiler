@@ -67,11 +67,16 @@ ${centeredAsinPolynomial()}
   correction = y * (z * p)
   halfPiLow = 0.00000000000000006123233995736766#
   if reduce
-    if cosine
-      if x < 0 then return ${Math.PI} - 2# * (y + (correction - halfPiLow))
-      return 2# * (y + correction)
+    if cosine and x < 0 then return ${Math.PI} - 2# * (y + (correction - halfPiLow))
+    split = y * ${2 ** 27 + 1}#
+    high = split - (split - y)
+    low = (z - high * high) / (y + high)
+    if cosine then return 2# * (high + (low + correction))
+    if y < ${Math.sqrt(1 / 80)}
+      angle = ${Math.PI / 2} - (2# * (y + correction) - halfPiLow)
+    else
+      angle = ${Math.PI / 4} - ((2# * correction - (halfPiLow - 2# * low)) - (${Math.PI / 4} - 2# * high))
     end if
-    angle = ${Math.PI / 4} - ((2# * correction - halfPiLow) + (2# * y - ${Math.PI / 4}))
     if x < 0 then return -angle
     return angle
   end if
