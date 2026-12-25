@@ -8,11 +8,11 @@ import {
 import { DiagnosticMessages } from '../DiagnosticMessages.js'
 import { TranspileState } from './TranspileState.js'
 import { addIndentationToStatements, childChunks, chunks, createSourceNode, emitToken, getTempVariableName, isNumericLiteralInRoLongIntegerCast } from './EmitUtils.js'
-import { formatPowerDouble, formatWideNumberLiteral, getChunksText, isValidStandaloneBrsCallStatement, splitSurroundingCommentChunks } from './brs-utils.js'
+import { formatNumberLiteral, getChunksText, isValidStandaloneBrsCallStatement, splitSurroundingCommentChunks } from './brs-utils.js'
 
 import { HsSourceNode } from './HsSourceNode.js'
 import { onSpreadElementExit } from './SpreadUtils.js'
-import { handleBinaryExpression, literalPowerRole } from './BinaryExpression-utils.js'
+import { handleBinaryExpression, literalPowerSide } from './BinaryExpression-utils.js'
 import { indentNode } from '../lib/SourceIndentationUtil.js'
 import { expressionMayHaveSideEffects, handleUnaryExpression, onEnterUnaryExpression } from './UnaryExpression-utils.js'
 import { UNSUPPORTED_REGEX_FLAGS } from '@tantawowa/hosanna-supported-apis'
@@ -377,14 +377,9 @@ export const traverseExitHandlers: EmitHandlers<HsSourceNode | undefined> = {
       }
     }
 
-    const role = literalPowerRole(state.nodePath);
-    if (role === 'exponent' || (role === 'operand' && !Number.isSafeInteger(node.value))) {
-      return createSourceNode(node, formatPowerDouble(node.value));
-    }
-    if (wide) {
-      return Number.isSafeInteger(node.value) ? emitToken(node, Op.Long, node.value.toString()) : createSourceNode(node, formatWideNumberLiteral(node.value));
-    }
-    return createSourceNode(node, node.value.toString());
+    const exponent = literalPowerSide(state.nodePath) === 'right';
+    if (wide && !exponent && Number.isSafeInteger(node.value)) return emitToken(node, Op.Long, node.value.toString());
+    return createSourceNode(node, formatNumberLiteral(node.value, exponent || wide));
   },
 
   CallExpression: (node, state) => {

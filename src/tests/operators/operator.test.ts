@@ -236,6 +236,46 @@ describe('operator tests', async () => {
       ], [true, 0, true, 0]);
     });
 
+    it('compares stored power results to the same threshold through locals, arguments and arrays', async () => {
+      await transpileAndRunBrs([
+        new HsTestFile('source/main.ts', `// hs:no-module
+          function check(value: number) {
+            return 1 + value === 1.00390625 ? 7 : 5;
+          }
+          function _main() {
+            const threshold = 1.00390625;
+            let x = 2 ** -8;
+            const sum = 1 + x;
+            const values = [x];
+            const result = check(x);
+            x = 3;
+            ht_return([sum === threshold, sum - 1.00390625, 1 + values[0] === threshold, result, x]);
+          }
+        `)
+      ], [true, 0, true, 7, 3]);
+    });
+
+    it('retains high-precision decimal and scientific literals when emitted or inlined', async () => {
+      const result = await transpileAndRunBrs([
+        new HsTestFile('source/values.ts', `
+          export const tiny = 2.220446049250313e-16;
+          export const threshold = 1.00390625;
+        `),
+        new HsTestFile('source/main.ts', `// hs:no-module
+          import { tiny, threshold } from './values';
+          function _main() {
+            ht_return([
+              tiny, tiny === Number.EPSILON, threshold, 1.23456, 1.234567, 1.23456789,
+              1.7777777778, 0.125, 1.234567e-7, 1e-100
+            ]);
+          }
+        `)
+      ], [Number.EPSILON, true, 1.00390625, 1.23456, 1.234567, 1.23456789, 1.7777777778, 0.125, 1.234567e-7, 1e-100]);
+      const main = result.files.find(file => file.path.endsWith('main.brs')).contents;
+      expect(main).toContain('1.00390625#');
+      expect(main).not.toMatch(/(?:1\.23456|1\.7777777778|0\.125)#/);
+    });
+
     it('leaves nonliteral power operands unchanged', async () => {
       const result = await transpileAndRunBrs([
         new HsTestFile('source/main.ts', `// hs:no-module

@@ -93,19 +93,25 @@ export function checkParamNamesDoNotMatchReservedWords(params: EmissionNode[], s
 // Wider numbers need Double precision before JavaScript bitwise conversion.
 export function formatWideNumberLiteral(value: number): string {
   if (Number.isSafeInteger(value)) return `${value}&`;
-  const text = value.toString();
-  return text.includes('e') ? text.replace('e', 'D') : `${text}#`;
+  return formatNumberLiteral(value, true);
 }
 
-export function formatPowerDouble(value: number): string {
+export function formatNumberLiteral(value: number, forceDouble = false): string {
   const text = value.toString();
+  if (!forceDouble && Number.isInteger(value)) return text;
   const [mantissa, exponent] = text.split('e');
-  if (!exponent) return `${text}#`;
   const digits = mantissa.replace('.', '');
-  // brs-engine ends a literal after ten or more digits before looking for a D exponent.
-  if (digits.length < 10) return text.replace('e', 'D');
-  const shift = Number(exponent);
-  return shift < 0 ? `0.${'0'.repeat(-shift - 1)}${digits}#` : `${digits.padEnd(shift + 1, '0')}#`;
+  // brs-engine reads ten or more digits as a Double before checking for an exponent.
+  if (digits.length >= 10) {
+    if (!exponent) return forceDouble ? `${text}#` : text;
+    const shift = Number(exponent);
+    return shift < 0 ? `0.${'0'.repeat(-shift - 1)}${digits}#` : `${digits.padEnd(shift + 1, '0')}#`;
+  }
+  // Its Float stores seven significant digits after binary32 rounding and prints six.
+  if (!forceDouble && Number(Math.fround(value).toPrecision(7)) === value && Number(value.toPrecision(6)) === value) {
+    return text;
+  }
+  return exponent ? text.replace('e', 'D') : `${text}#`;
 }
 
 export const formatOperator = (op: any) => {

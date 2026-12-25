@@ -260,8 +260,8 @@ describe('Math Call expressions', async () => {
               function _main() {
                 ht_return([
                   ht_testResult(Math.asin(0), 0, 'asin 0'),
-                  ht_testResult(Math.asin(1), 1.570796, 'asin 1'),
-                  ht_testResult(Math.asin(-1), -1.570796, 'asin -1')
+                  ht_testResult(Math.asin(1) === 1.570796, true, 'asin 1'),
+                  ht_testResult(Math.asin(-1) === -1.570796, true, 'asin -1')
                 ]);
               }
             `),
@@ -274,7 +274,7 @@ describe('Math Call expressions', async () => {
             `// hs:no-module
               function _main() {
                 ht_return([
-                  ht_testResult(Math.acos(0), 1.570796, 'acos 0'),
+                  ht_testResult(Math.acos(0) === 1.570796, true, 'acos 0'),
                   ht_testResult(Math.acos(1), 0, 'acos 1'),
 
                   //Not working
