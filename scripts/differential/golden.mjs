@@ -53,9 +53,15 @@ export function expectations() {
 }
 
 export function checkExpectation(row, expected, worker, parser) {
+  const actual = fingerprint(row.inputHash, row.snapshots.candidate, join(worker, 'compiler', 'dist'), join(worker, row.id), parser);
+  checkFingerprint(row, expected, actual);
+}
+
+export function checkFingerprint(row, expected, actual) {
   const pin = expected.get(row.id);
   assert(pin, 'No permanent expectation for ' + row.id);
-  const actual = fingerprint(row.inputHash, row.snapshots.candidate, join(worker, 'compiler', 'dist'), join(worker, row.id), parser);
+  assert(typeof actual === 'string' && /^[a-f0-9]{64}$/.test(actual), 'Missing candidate fingerprint for ' + row.id);
   row.golden = { ...pin, actual };
+  delete row.differences.golden;
   if (actual !== pin.hash) row.differences.golden = ['Output or input changed since ' + pin.revision];
 }
