@@ -154,7 +154,7 @@ export class ModuleManager {
     for (const statement of programPath.node.body) {
       if (statement.type === 'ImportDeclaration' && isSideEffectImport(statement)) {
         const target = this.importTarget(state.file, statement);
-        if (target && this.getInitializerModules().has(target)) {
+        if (target && (this.getInitializerModules().has(target) || hasRuntimeInitializer(target))) {
           addTranspileDiagnostic(DiagnosticMessages.topLevelRuntimeInNoModule(), state, false, statement.source.tsNode);
         }
       }
@@ -685,14 +685,15 @@ export class ModuleManager {
     const importers = new Map<HsFile, HsFile[]>();
     for (const file of this.files.values()) {
       if (file.isExcludedFromPlatform || file.isNotWriting || file['hs-skip-module']) continue;
-      const runtime = file.moduleOtherStatements.filter(statement =>
-        (statement.type !== 'ImportDeclaration' || this.isJsonImport(statement))
-        && statement.type !== 'TSTypeAliasDeclaration' && statement.type !== 'EmptyStatement');
-      if (!isModuleInitShallowlyPure(file.moduleDeclarations, runtime, file.moduleStaticStatements)) required.add(file);
+      if (file.moduleOtherStatements.some(statement => isExpressionStatement(statement))
+          || file.moduleDeclarations.some(statement => hasRegistration(statement, file.typeChecker))
+          || file.moduleOtherStatements.some(statement => hasRegistration(statement, file.typeChecker))
+          || file.moduleStaticStatements.some(statement => hasRegistration(statement, file.typeChecker))) required.add(file);
       for (const statement of file.ast.program.body) {
         if (!isRuntimeDependency(statement)) continue;
         const target = this.importTarget(file, statement);
         if (!target) continue;
+        if (statement.type === 'ImportDeclaration' && isSideEffectImport(statement) && hasRuntimeInitializer(target)) required.add(target);
         const parents = importers.get(target) ?? [];
         parents.push(file);
         importers.set(target, parents);
@@ -1320,6 +1321,27 @@ export class ModuleManager {
     this.initializerModules = undefined;
   }
 
+}
+
+function hasRuntimeInitializer(file: HsFile) {
+  const runtime = file.moduleOtherStatements.filter(statement =>
+    (statement.type !== 'ImportDeclaration' || statement.source.value.endsWith('.json'))
+    && statement.type !== 'TSTypeAliasDeclaration' && statement.type !== 'EmptyStatement');
+  return !isModuleInitShallowlyPure(file.moduleDeclarations, runtime, file.moduleStaticStatements);
+}
+
+function hasRegistration(statement: Node, checker: ts.TypeChecker): boolean {
+  function registers(node: Node): boolean {
+    if (!node) return false;
+    if (node.type === 'AssignmentExpression' || node.type === 'UpdateExpression') return true;
+    if (node.type !== 'CallExpression' && node.type !== 'OptionalCallExpression') return false;
+    let receiver = node.callee;
+    while (receiver.type === 'MemberExpression' || receiver.type === 'OptionalMemberExpression') receiver = receiver.object;
+    if (isIdentifier(receiver) && (checker.getSymbolAtLocation(receiver.tsNode)?.flags & ts.SymbolFlags.Alias)) return true;
+    return !!(checker.getTypeAtLocation(node.tsNode).flags & (ts.TypeFlags.Void | ts.TypeFlags.Never));
+  }
+  if (statement.type === 'VariableDeclaration') return statement.declarations.some(declaration => registers(declaration.init));
+  return statement.type === 'ClassProperty' && registers(statement.value);
 }
 
 function isRuntimeDependency(node: Statement): node is ModuleDependency {
