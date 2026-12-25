@@ -29,29 +29,64 @@ function staleBuild(files) {
 }
 
 const moduleTests = ['declarations', 'dependencies', 'outputs', 'ownership'].map(part => 'sanity/module-cache-' + part);
+const cacheTests = ['build-cache', 'sanity/build-cache', 'sanity/emission-cache'];
+const diagnosticTests = ['diagnostics/typescript-validation-diagnostics', 'diagnostics/diagnostic-filters'];
+const expressionTests = ['brs/hs_type-check-helpers', 'operators/runtime-fast-paths'];
 const recovery = { selector: { case: 'recovery-edit-annotation-direct-bundle' }, cost: '~4 s for 7 builds' };
-const regressions = { selector: { suite: 'regressions' }, cost: 'several seconds for 20 cases' };
+const regressions = { selector: { suite: 'regressions' }, cost: '~6 s for 20 cases' };
+const suppression = { selector: { case: 'suppression-next-method-bounded' }, cost: '~1 s' };
+const suppressionGroup = { selector: { group: 'suppression' }, cost: 'about a minute for 192 cases' };
+const runtime = { selector: { group: 'runtime' }, cost: '~26 s for 96 cases' };
+const order = { selector: { group: 'ts-order' }, cost: 'about a minute for 192 cases' };
+const severity = { selector: { group: 'severity' }, cost: 'about a minute for 192 cases' };
+const narrowing = { selector: { group: 'narrowing' }, cost: 'about a minute for 192 cases' };
+const syntax = { selector: { suite: 'legacy', group: 'syntax' }, cost: 'tens of seconds for 96 cases' };
 const checks = [
   [/^src\/diagnostic-path\.ts$/, 'diagnostic paths', ['diagnostics/diagnostic-path', 'diagnostics/diagnostic-exclude-paths']],
-  [/^src\/(diagnostic|cli-error|eslintMappings|emitter\/(validation|UnsafeAnyOperation))/i,
-    'diagnostic ranges and filtering', ['diagnostics/typescript-validation-diagnostics', 'diagnostics/diagnostic-filters'],
-    { selector: { case: 'suppression-next-method-bounded' }, cost: '~1 s' }],
-  [/^src\/(hs_bridge_.*\.brs|emitter\/(BinaryExpression|UnaryExpression|LogicalExpression|CallExpression|Object-utils))/,
-    'runtime helpers and expressions', ['brs/hs_type-check-helpers', 'operators/runtime-fast-paths'],
-    { selector: { group: 'runtime' }, cost: '~26 s for 96 cases' }],
-  [/^src\/(SourceMapUtil|lib\/(MappedSourceNode|SourceIndentationUtil)|emitter\/(BundleWriter|HsSourceNode))/,
-    'generated positions and bundles', ['source-map-paths', 'sanity/brightscript-writer'],
+  [/^src\/(DiagnosticMessages|emitter\/UnsafeAnyOperation)/,
+    'diagnostic messages and unsafe operations', diagnosticTests, suppression,
+    { selector: { group: 'unsafe' }, cost: 'about a minute for 192 cases' }],
+  [/^src\/(diagnostic|cli-error|eslintMappings|emitter\/validation)/i,
+    'diagnostic order, ranges and filtering', diagnosticTests, suppression, order, severity],
+  [/^src\/cli\.ts$/, 'CLI output and exit status', ['sanity/cli-diagnostics'], runtime, order],
+  [/^src\/(emitter\/EmitVisitor|typescript\/TSProgram)\.ts$/, 'expression statements and guards',
+    ['sanity/unsafe-any-operation', 'member-expressions/unused-access'], suppressionGroup, narrowing],
+  [/^src\/emitter\/(FunctionManager|FunctionDeclaration-utils|LiveClosureBindings)/,
+    'closures and parameters', ['closures/closure-arrow-sanity', 'sanity/closure-mechanics'],
+    { selector: { suite: 'focused', group: 'closures' }, cost: 'about a minute for 256 cases' }],
+  [/^src\/emitter\/(ModuleManager|Identifier-utils)/, 'imports and module resolution', ['sanity/modules-imports', 'modules/module-codegen-regressions'],
+    { selector: { suite: 'focused', group: 'modules' }, cost: '~13 s for 48 cases' }],
+  [/^src\/emitter\/(ClassManager|Class-utils|class-builder)/, 'class names and declarations', ['sanity/classes-oop'],
+    { selector: { suite: 'focused', group: 'syntax' }, cost: 'tens of seconds for 128 cases' }],
+  [/^src\/(TypeUtils|emitter\/(MemberExpression|Assginment-utils))/, 'union narrowing and indexed access',
+    ['member-expressions/general-member-expressions', 'operators/union-primitive-equality'],
+    { selector: { group: 'union' }, cost: 'tens of seconds for 60 cases' }],
+  [/^src\/emitter\/(BinaryExpression|UnaryExpression)/, 'operator semantics', [...expressionTests, 'operators/operator', 'operators/unary'], runtime,
+    { selector: { suite: 'upstream', group: 'test262', upstream: '../fixtures' }, cost: 'tens of seconds for 120 cases with pinned fixtures' }],
+  [/^src\/emitter\/(CallExpression|Object-utils)/, 'calls and unsupported APIs', [...expressionTests, 'call-expression/call-expressions-object'],
+    runtime, syntax, { selector: { group: 'hs-order' }, cost: 'about a minute for 192 cases' }],
+  [/^src\/(hs_bridge_.*\.brs|emitter\/LogicalExpression)/, 'runtime helpers and expressions', expressionTests, runtime],
+  [/^src\/(Roku)?SourceGenerator\.ts$/, 'generated code and XML', ['sanity/brightscript-writer'], runtime],
+  [/^src\/(HsFile|SourceMapUtil|lib\/(MappedSourceNode|SourceIndentationUtil)|emitter\/(BundleWriter|HsSourceNode))/,
+    'generated positions and bundles', ['source-map-paths', 'sanity/brightscript-writer'], runtime,
     { selector: { group: 'maps' }, cost: 'about a minute for 192 cases' }],
   [/^src\/((module|declaration)-cache|tests\/sanity\/module-cache-project)/,
     'module cache and importers', moduleTests, recovery],
-  [/^(src\/(build-cache|build-outputs|emission-cache|lib\/span-cache)|scripts\/verify-incremental)/,
-    'incremental output and recovery', ['build-cache', 'sanity/build-cache', 'sanity/emission-cache'], recovery],
+  [/^src\/build-outputs\.ts$/, 'output cleanup on success and failure', cacheTests, recovery, runtime, order],
+  [/^(src\/(build-cache|emission-cache|lib\/span-cache)|scripts\/verify-incremental)/,
+    'incremental output and recovery', cacheTests, recovery],
   [/^scripts\/differential\//, 'comparison harness', ['sanity/differential', 'sanity/differential-coverage'], regressions],
   [/^scripts\/test-plan\.mjs$/, 'planner behavior', ['scripts/test-plan']],
+];
+const relatedChecks = [
+  [/^src\/typescript\/TSProgram\.ts$/, 'parser recovery and type checking', ['diagnostics/typescript-validation-diagnostics', 'sanity/typed-ir'], regressions],
+  [/^src\/(hs_bridge_core\.brs|emitter\/CallExpression)/, 'array method return values', ['call-expression/call-expressions-array-method'], narrowing],
+  [/^src\/emitter\/MemberExpressionHandler\.ts$/, 'numeric constants', ['member-expressions/member-expression-Number-constants'], syntax],
 ];
 const broad = [null, 'shared or unknown impact', ['sanity/typed-ir', 'sanity/diagnostics', 'sanity/core-operations'], regressions];
 const packageInputs = /^(package(-lock)?\.json|\.nvmrc|distribution\/|\.github\/workflows\/npm-release|tsconfig-distro|LICENS)/;
 const packageScripts = /^scripts\/.*(npm|distro|Distro|generateBuildInfo|generateEmbeddedBrsFiles|release\.sh)/;
+const isFile = file => statSync(file, { throwIfNoEntry: false })?.isFile();
 
 export function selectTests(files, incomplete = false) {
   const tests = new Set();
@@ -60,16 +95,16 @@ export function selectTests(files, incomplete = false) {
   let shared = incomplete;
   let consumer = incomplete;
   let packaging = incomplete;
-  function include([, reason, names, comparison]) {
+  function include([, reason, names, ...selections]) {
     reasons.add(reason);
     for (const name of names) tests.add('src/tests/' + name + '.test.ts');
-    if (comparison) comparisons.set(comparison, { ...comparison, reason });
+    for (const comparison of selections) comparisons.set(comparison, { ...comparison, reason });
   }
   for (const file of files) {
     if (packageInputs.test(file) || packageScripts.test(file)) packaging = true;
     if (file.endsWith('.md')) continue;
     if (/^src\/tests\/.*\.(test|spec)\.ts$/.test(file)) {
-      if (existsSync(file)) {
+      if (isFile(file)) {
         tests.add(file);
         reasons.add('changed test files');
       } else shared = true;
@@ -78,11 +113,13 @@ export function selectTests(files, incomplete = false) {
     const match = checks.find(([rule]) => rule.test(file));
     if (match) include(match);
     else shared = true;
+    for (const check of relatedChecks) if (check[0].test(file)) include(check);
     if (!/^(src\/tests\/|scripts\/(?!generate)|\.github\/)/.test(file)) consumer = true;
   }
-  if ([...tests].some(file => !existsSync(file))) shared = true;
+  if ([...tests].some(file => !isFile(file))) shared = true;
   if (shared) include(broad);
-  return { tests: [...tests].filter(existsSync).sort(), reasons: [...reasons], comparisons: [...comparisons.values()], shared, consumer, packaging };
+  if (comparisons.has(suppressionGroup)) comparisons.delete(suppression);
+  return { tests: [...tests].filter(isFile).sort(), reasons: [...reasons], comparisons: [...comparisons.values()], shared, consumer, packaging };
 }
 
 function quote(path) {
@@ -106,13 +143,17 @@ function printPlan(base) {
     const cost = tests.some(file => file.includes('cache') || file.includes('differential')) ? 'tens of seconds' : 'a few seconds per file';
     step(reasons.join(', '), cost, 'TZ=UTC NODE_OPTIONS=--max-old-space-size=16000 npx --no-install vitest --run ' +
       tests.map(quote).join(' ') + ' --minWorkers=1 --maxWorkers=2 --silent --reporter=verbose');
-  } else if (files.size && !shared) {
+  } else if (shared) {
+    console.log('No local tests available. Check the checkout and plan again.');
+    process.exitCode = 1;
+  } else if (files.size) {
     step('Documentation only. Check tracked whitespace and review links and new files manually', '<1 s', 'git diff --check ' + fork + ' --');
-  } else if (!files.size && fork) console.log('No edits found. No focused run needed.');
+  } else console.log('No edits found. No focused run needed.');
   if (comparisons.length) console.log('Optional follow-up from a clean, built checkout. Use a new report directory for each run.');
   for (const { selector, reason, cost } of comparisons) {
-    const [[option, value]] = Object.entries(selector);
-    step(reason, cost, 'node scripts/differential/run.mjs --golden --candidate . --' + option + ' ' + value + ' --report ../report-' + value);
+    const options = Object.entries(selector).map(([key, value]) => '--' + key + ' ' + quote(value)).join(' ');
+    const name = [selector.suite, selector.group, selector.case].filter(Boolean).join('-');
+    step(reason, cost, 'node scripts/differential/run.mjs --golden --candidate . ' + options + ' --report ../report-' + name);
   }
   console.log('\nPR requirements (in order, in addition to local review and all CI checks on the PR head)');
   step('Lint', 'seconds', 'npm run lint');

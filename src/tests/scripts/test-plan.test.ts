@@ -18,9 +18,55 @@ it.each([
 ] as const)('recommends existing tests and a nonempty differential selection for %s', (file, test, selector, count) => {
   const plan = selectTests([file]);
   expect(plan.tests).toContain('src/tests/' + test + '.test.ts');
-  expect(plan.comparisons).toMatchObject([{ selector }]);
+  expect(plan.comparisons).toContainEqual(expect.objectContaining({ selector }));
   expect(selectCases(selector)).toHaveLength(count);
   expect(plan.consumer).toBe(true);
+});
+
+it.each([
+  ['src/emitter/EmitVisitor.ts', 'suppression-next-property-single', 'suppression-next-property-bounded', 'narrowing-defined-outside-unknown'],
+  ['src/emitter/CallExpressionExpressionHandler.ts', 'hs-order-api-api-across', 'hs-order-infinity-infinity-across', 'syntax-object-alone'],
+  ['src/emitter/FunctionManager.ts', 'closures-defaults-arrow-bundle', 'closures-sibling-arrow-bundle'],
+  ['src/emitter/ModuleManager.ts', 'modules-resolution-namespace-direct-bundle', 'modules-resolution-named-direct-bundle'],
+  ['src/emitter/ClassManager.ts', 'syntax-extra-collision-dependency', 'syntax-extra-collision-mixed'],
+  ['src/emitter/MemberExpressionHandler.ts', 'union-array-invalidated', 'union-array-guard'],
+  ['src/typescript/TSProgram.ts', 'parser-decorator-await', 'parser-unterminated-line', 'suppression-next-property-single', 'narrowing-defined-outside-unknown'],
+  ['src/emitter/BundleWriter.ts', 'runtime-0-inline-bundle', 'runtime-0-inline-individual'],
+  ['src/HsFile.ts', 'runtime-0-inline-bundle', 'runtime-0-inline-individual'],
+  ['src/RokuSourceGenerator.ts', 'runtime-0-inline-bundle', 'runtime-0-inline-individual'],
+  ['src/build-outputs.ts', 'runtime-0-inline-bundle', 'ts-order-arity-assignment-across', 'recovery-edit-annotation-direct-bundle'],
+  ['src/cli.ts', 'runtime-0-inline-bundle', 'ts-order-arity-assignment-across'],
+  ['src/diagnosticUtils.ts', 'ts-order-arity-assignment-across', 'severity-shifted-default-single'],
+  ['src/DiagnosticMessages.ts', 'unsafe-property-explicit', 'unsafe-property-implicit'],
+])('selects the affected family and controls for %s alone', (file, ...expected) => {
+  const { comparisons, tests } = selectTests([file]);
+  const ids = comparisons.flatMap(({ selector }) => selectCases(selector).map(fixture => fixture.id));
+  expect(tests.length).toBeGreaterThan(0);
+  expect(ids).toEqual(expect.arrayContaining(expected));
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(ids.length).toBeLessThan(selectCases({ suite: 'focused' }).length);
+});
+
+it('recommends overlapping groups only once and keeps both syntax suites', () => {
+  const { comparisons } = selectTests([
+    'src/diagnosticUtils.ts', 'src/emitter/EmitVisitor.ts', 'src/DiagnosticMessages.ts',
+    'src/emitter/ClassManager.ts', 'src/emitter/CallExpression-utils.ts', 'src/cli.ts', 'src/emitter/MemberExpressionHandler.ts',
+  ]);
+  const ids = comparisons.flatMap(({ selector }) => selectCases(selector).map(fixture => fixture.id));
+  expect(ids).toEqual(expect.arrayContaining(['suppression-next-method-bounded', 'syntax-object-alone', 'syntax-extra-collision-mixed']));
+  expect(new Set(ids).size).toBe(ids.length);
+});
+
+it.each([
+  ['src/emitter/CallExpressionExpressionHandler.ts', 'call-expression/call-expressions-array-method', 'narrowing-array-', 16],
+  ['src/emitter/CallExpression-utils.ts', 'call-expression/call-expressions-array-method', 'narrowing-array-', 16],
+  ['src/hs_bridge_core.brs', 'call-expression/call-expressions-array-method', 'narrowing-array-', 16],
+  ['src/emitter/MemberExpressionHandler.ts', 'member-expressions/member-expression-Number-constants', 'syntax-number-', 4],
+] as const)('includes all array push or numeric constant variants for %s', (file, test, prefix, count) => {
+  const { tests, comparisons } = selectTests([file]);
+  expect(tests).toContain('src/tests/' + test + '.test.ts');
+  const fixtures = comparisons.flatMap(({ selector }) => selectCases(selector));
+  expect(fixtures.filter(fixture => fixture.id.startsWith(prefix))).toHaveLength(count);
 });
 
 it('keeps cache callers and all recovery steps together without repeated selections', () => {
@@ -116,4 +162,36 @@ it('keeps documentation feedback cheap, all PR gates ordered and release checks 
   expect(missing.status).toBe(1);
   expect(missing.stdout).toContain('Cannot compare against the base');
   expect(missing.stdout).toContain('npm run test:sanity');
+});
+
+it('shows the pinned upstream command once for related operator edits', () => {
+  const { write, plan } = repository();
+  for (const operator of ['Binary', 'Unary']) {
+    const file = 'src/emitter/' + operator + 'Expression-utils.ts';
+    const { tests, comparisons } = selectTests([file]);
+    expect(tests).toContain('src/tests/operators/operator.test.ts');
+    expect(comparisons).toContainEqual(expect.objectContaining({
+      selector: { suite: 'upstream', group: 'test262', upstream: '../fixtures' },
+    }));
+    for (const test of tests) write(test);
+    write(file);
+  }
+  const { stdout, status } = plan();
+  expect(status).toBe(0);
+  const local = stdout.split('PR requirements')[0];
+  expect(local.match(/--suite upstream --group test262 --upstream \.\.\/fixtures/g)).toHaveLength(1);
+  expect(local.match(/--group runtime/g)).toHaveLength(1);
+  expect(local).not.toContain('--suite full');
+});
+
+it('fails when compiler changes have no available local tests in an incomplete checkout', () => {
+  const { plan, write } = repository();
+  expect(plan().status).toBe(0);
+  write('src/emitter/BundleWriter.ts');
+  write('src/tests/source-map-paths.test.ts/README.md');
+  const { status, stdout } = plan();
+  expect(status).toBe(1);
+  expect(stdout).toContain('No local tests available');
+  expect(stdout).toContain('npm run test:sanity');
+  expect(stdout).toMatch(/--reference .*--suite full/);
 });
