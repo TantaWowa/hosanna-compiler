@@ -744,7 +744,7 @@ function buildInfoChecksum(options: ts.CompilerOptions, data: string): string {
   return createHash('sha256').update(JSON.stringify(options)).update(data).digest('hex');
 }
 
-const CLOSURE_SCOPE_GLOBALS = ['Math', 'Object', 'Array', 'String', 'Number', 'Boolean', 'console'];
+const CLOSURE_SCOPE_GLOBALS = ['Math', 'Object', 'Array', 'String', 'Boolean', 'console'];
 
 function nodeContains(ancestor: ts.Node, node: ts.Node): boolean {
   let current: ts.Node | undefined = node;

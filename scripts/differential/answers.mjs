@@ -15,10 +15,10 @@ const severity = {
 };
 const modules = { function: 9, alias: 9, value: 10, enum: 9, typed: 7, shape: 7, factory: 7, generic: 7, callback: 8 };
 const syntax = {
-  loop: '0', computed: { key: 7 }, iife: 7, object: false, number: 0.0001, unsafe: 9007199254740992, void: 7, regex: true,
+  loop: '0', computed: { key: 7 }, iife: 7, object: false, number: Number.EPSILON, unsafe: 9007199254740992, void: 7, regex: true,
   json: '7', order: 2, string: 'A', extra: 8,
 };
-const narrowing = { text: 'CAFÉ', number: 8, array: null, typed: 7, callback: 42, compound: 'hello', union: 5, defined: 7 };
+const narrowing = { text: 'CAFÉ', number: 8, array: 3, typed: 7, callback: 42, compound: 'hello', union: 5, defined: 7 };
 const union = {
   discriminant: 8, primitive: 8, text: 5, array: 7, optional: 14, predicate: 7, nullable: 'YES', tuple: 7, three: 2, literal: 3,
 };

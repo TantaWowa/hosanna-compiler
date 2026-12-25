@@ -1091,7 +1091,7 @@ export const DiagnosticMessages = {
   },
   episilonKeywordNotSupported(): HsDiagnostic {
     return createDiagnosticHelper(
-      'EpisilonKeywordNotSupported: Epislon is not supported and is transpiled as 0.0000001',
+      'Number.EPSILON is emitted as the exact BrightScript Double 2^-52. Float calculations can round away this increment.',
       HsDiagnosticCode.EpisilonKeywordNotSupported,
       DiagnosticSeverity.Warning,
       createGenericLoc()

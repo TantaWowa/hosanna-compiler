@@ -106,6 +106,7 @@ export function handleIdentifier(node: IdentifierNode, state: TranspileState) {
     case 'Number':
     case 'Boolean':
     case 'String':
+      if (name === 'Number' && node.binding) break;
       if (parent.type !== 'BinaryExpression' || parent.operator !== 'instanceof') {
         return createSourceNode(node, [name === 'RegExp' ? 'hs_Regex' : 'hs_' + name]);
       }

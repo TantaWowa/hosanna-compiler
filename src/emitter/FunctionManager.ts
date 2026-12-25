@@ -1247,7 +1247,7 @@ function findCorrectEnclosingFunction(state: TranspileState): NodePath | null {
 
 // Helper function to check if an identifier is global
 function isGlobalIdentifier(name: string): boolean {
-  const globalObjects = ['Math', 'Object', 'Array', 'String', 'Number', 'Boolean']; // Add more as needed
+  const globalObjects = ['Math', 'Object', 'Array', 'String', 'Boolean'];
   return globalObjects.includes(name);
 }
 

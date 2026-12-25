@@ -332,8 +332,8 @@ describe('Array Method Call expressions', async () => {
 
     describe('push', async () => {
 
-      it('simple pushes', async () => {
-        await transpileAndRunBrs([
+      it('returns the new length and keeps discarded single pushes native', async () => {
+        const result = await transpileAndRunBrs([
 
           new HsTestFile('source/main.ts',
             `// hs:no-module
@@ -342,11 +342,82 @@ describe('Array Method Call expressions', async () => {
               arr.push(4);
               ht_return([
                 ht_testResult(arr, [3, 1, 2, 4], 'push arr'),
-                ht_testResult([1,2,3].push(4), undefined, '[1,2,3].push(4) - does not have return value for simple length'),
+                ht_testResult([1,2,3].push(4), 4, 'push array literal'),
               ]);
             }
           `),
         ]);
+        expect(result.files.find(file => file.path.endsWith('main.brs')).contents).toContain('arr.push(4)');
+      });
+
+      it('returns each length for single, multiple, spread and empty calls', async () => {
+        await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  const xs = [1];
+  const a = xs.push(2);
+  const b = xs.push(3, 4);
+  const c = xs.push(...[5, 6]);
+  const d = xs.push();
+  xs.push();
+  ht_return([a, b, c, d, xs]);
+}`)], [2, 4, 6, 6, [1, 2, 3, 4, 5, 6]]);
+      });
+
+      it('evaluates receivers and arguments once in order, including nested and discarded calls', async () => {
+        await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  const xs = [0];
+  const calls: number[] = [];
+  const pick = () => { calls.push(1); return xs; };
+  const tap = (n: number) => { calls.push(n); return n; };
+  const append = (n: number) => pick().push(tap(n));
+  const a = append(2);
+  const b = pick().push(xs.push(tap(3)));
+  pick().push(tap(4));
+  pick().push();
+  const c = pick().push(tap(5), ...[tap(6)], tap(7));
+  ht_return([a, b, c, xs, calls]);
+}`)], [2, 4, 8, [0, 2, 3, 3, 4, 5, 6, 7], [1, 2, 1, 3, 1, 4, 1, 1, 5, 6, 7]]);
+      });
+
+      it('keeps custom push methods on the receiver, including optional calls', async () => {
+        await transpileAndRunBrs([
+          new HsTestFile('source/Stack.ts', `export class Stack { push(n: number) { return n + 40; } }`),
+          new HsTestFile('source/main.ts', `// hs:no-module
+import { Stack } from './Stack';
+function _main() {
+  const stack = new Stack();
+  const add = (s?: Stack) => s?.push(2);
+  ht_return([stack.push(1), add(stack), add() === undefined]);
+}`),
+        ], [41, 42, true]);
+      });
+
+      it('skips push arguments when the optional receiver is absent', async () => {
+        await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  const calls: number[] = [];
+  const xs: number[] = [];
+  const add = (values?: number[]) => values?.push(calls.push(3));
+  const discard = (values?: number[]) => { values?.push(calls.push(4)); };
+  const size = (values?: number[]) => values?.push();
+  const a = add();
+  const b = add(xs);
+  discard();
+  discard(xs);
+  ht_return([a === undefined, b, size() === undefined, size(xs), xs, calls]);
+}`)], [true, 1, true, 2, [1, 2], [3, 4]]);
+      });
+
+      it('takes the spread snapshot before a later argument mutates the same array', async () => {
+        await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  const xs = [1, 2];
+  const ys = [1, 2];
+  const a = xs.push(...xs, xs.push(3));
+  const b = ys.push(3, ...ys, 4);
+  ht_return([a, xs, b, ys]);
+}`)], [6, [1, 2, 3, 1, 2, 3], 6, [1, 2, 3, 1, 2, 4]]);
       });
 
       it('variadic pushes', async () => {
