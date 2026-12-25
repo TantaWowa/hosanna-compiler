@@ -763,6 +763,39 @@ function _main() {
   ]);
 }`)]);
     });
+
+    it('forwards a local Object through nested closures', async () => {
+      await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  const Object = { is: (a: number, b: number) => a + b };
+  const makeAdder = () => () => Object.is(3, 4);
+  const add = makeAdder();
+  ht_return([add()]);
+}`)], [7]);
+    });
+
+    it('captures a parameter named Object for a method call', async () => {
+      await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+function apply(Object: { is: (a: number, b: number) => number }) {
+  const multiply = () => Object.is(3, 4);
+  return multiply();
+}
+function _main() {
+  ht_return([apply({ is: (a: number, b: number) => a * b })]);
+}`)], [12]);
+    });
+
+    it('keeps global Object.is as an identity comparison inside a closure', async () => {
+      const suite = await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  const value = {};
+  const same = (other: object) => Object.is(value, other);
+  ht_return([same(value), same({})]);
+}`)], [true, false]);
+      const code = suite.files.find(file => file.path === 'source/main.brs').contents;
+      expect(code).toContain('hs_strict_equal(');
+      expect(code).not.toContain('vars["Object"]');
+    });
   });
 
   describe('unsupported', async () => {
