@@ -2,7 +2,7 @@
  * Mediates types for binary expressions.
  *******************************************************************/
 
-import { isIdentifier, isStringLiteral, isUnaryExpression, type BinaryExpression, type Expression } from '../ir/index.js';
+import { isIdentifier, isStringLiteral, isUnaryExpression, type BinaryExpression, type Expression, type NodePath } from '../ir/index.js';
 import ts from 'typescript';
 import { EmissionNode } from '../interfaces.js';
 import { Op } from '../ir/instructions.js';
@@ -22,6 +22,30 @@ const MIN_WIDENED_MULTIPLIER_LITERAL = 1000;
 const MIN_INT32 = -2147483648;
 const MAX_INT32 = 2147483647;
 const PLAIN_INT_LITERAL_RE = /^-?\d+$/;
+
+function isLiteralPowerOperand(path: NodePath): boolean {
+  const node = path.node;
+  if (node.type === 'NumericLiteral') return Number.isFinite(node.value);
+  if (node.type === 'UnaryExpression' && (node.operator === '+' || node.operator === '-')) {
+    return isLiteralPowerOperand(path.get('argument'));
+  }
+  if (node.type !== 'BinaryExpression' || node.operator !== '**') return false;
+  const cached = path.getData<boolean>('literalPower');
+  if (cached !== undefined) return cached;
+  const result = isLiteralPowerOperand(path.get('left')) && isLiteralPowerOperand(path.get('right'));
+  path.setData('literalPower', result);
+  return result;
+}
+
+export function literalPowerSide(path: NodePath): 'left' | 'right' | undefined {
+  while (path.parent?.type === 'UnaryExpression' && (path.parent.operator === '+' || path.parent.operator === '-')) {
+    path = path.parentPath;
+  }
+  const parent = path.parent;
+  if (parent?.type === 'BinaryExpression' && parent.operator === '**' && isLiteralPowerOperand(path.parentPath)) {
+    return parent.right === path.node ? 'right' : 'left';
+  }
+}
 
 interface PlainIntegerLiteralOperand {
   value: number;

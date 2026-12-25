@@ -15,6 +15,7 @@ import { DiagnosticMessages } from '../DiagnosticMessages.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
 import { renderTypeofVoid, renderTypeof } from './TypeofExpression.js';
 import { formatOperator } from './brs-utils.js';
+import { literalPowerSide } from './BinaryExpression-utils.js';
 import { isBrsNodeMethodAccess } from './brs-node-utils.js';
 import { getTypeofRokuGlobalFunctionName } from './roku-global-functions.js';
 import { getBuildFlagName } from './build-flag-runtime-lookup.js';
@@ -73,6 +74,9 @@ function handleCompatibleUnaryExpression(
   }
 
   if (brsOperator === "-" && argumentIsNumberLike) {
+    if (argument.type === 'UnaryExpression' && argument.operator === '-' && literalPowerSide(state.nodePath)) {
+      return createSourceNode(node, ['-(', chunks(argument), ')']);
+    }
     return createSourceNode(node, [`${brsOperator}`, chunks(node.argument)]);
   }
 

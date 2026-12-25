@@ -2,7 +2,7 @@ import type { Node } from '../ir/index.js';
 import { ModuleItem } from '../interfaces.js';
 import { MAX_ROKU_SAFE_INT } from '../utils.js';
 import { escapeString } from './EmitUtils.js';
-import { formatWideNumberLiteral } from './brs-utils.js';
+import { formatNumberLiteral, formatWideNumberLiteral } from './brs-utils.js';
 import type { ModuleManager } from './ModuleManager.js';
 
 // Module-scope const literal inlining (perf/inline-module-consts).
@@ -53,7 +53,7 @@ export function renderInlinableLiteral(node: Node | undefined): string | null {
         return null;
       }
       const wide = node.extra?.isRoLongInteger || value > MAX_ROKU_SAFE_INT;
-      return wide ? formatWideNumberLiteral(value) : value.toString();
+      return wide ? formatWideNumberLiteral(value) : formatNumberLiteral(value);
     }
     case 'StringLiteral': {
       const value = (node as any).value as string;
