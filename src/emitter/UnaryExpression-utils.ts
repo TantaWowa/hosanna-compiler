@@ -67,6 +67,10 @@ function handleCompatibleUnaryExpression(
     addTranspileDiagnostic(DiagnosticMessages.unaryOperatorOnInvalidType(brsOperator), state, false);
   }
 
+  if (brsOperator === "+" && argumentIsNumberLike) {
+    return createSourceNode(node, ['+ ', chunks(argument)]);
+  }
+
   if (brsOperator === "-" && argumentIsNumberLike) {
     return createSourceNode(node, [`${brsOperator}`, chunks(node.argument)]);
   }

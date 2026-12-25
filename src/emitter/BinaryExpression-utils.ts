@@ -362,12 +362,11 @@ function handleCompatibleBinaryExpression(
   const isLeftNullish = (leftType.flags & ts.TypeFlags.Null) || (leftType.flags & ts.TypeFlags.Undefined);
   const isRightNullish = (rightType.flags & ts.TypeFlags.Null) || (rightType.flags & ts.TypeFlags.Undefined);
 
-  // const isParentParentesized = (state.nodePath.parentPath?.node as any)?.extra?.parenthesized;
-  // Determine if the original source had explicit parentheses
-  // const openParen = (!isParentParentesized && (node as any).extra?.parenthesized) ? '(' : '';
-
-
-  let nodeNeedsParen = false;
+  const parent = state.nodePath.parent;
+  let nodeNeedsParen = node.operator === '**' &&
+    ((parent.type === 'BinaryExpression' && parent.operator === '**') ||
+     (parent.type === 'AssignmentExpression' && parent.operator === '**=')) &&
+    parent.right === node;
   if ((node as any).extra?.parenthesized && !(node as any).extra.isParenUsed) {
     (node as any).extra.isParenUsed = true;
     nodeNeedsParen = true;

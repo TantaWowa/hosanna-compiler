@@ -154,6 +154,49 @@ describe('operator tests', async () => {
           `)
       ])
     );
+    it('preserves exponent grouping and numeric unary signs', async () => {
+      await transpileAndRunBrs([
+        new HsTestFile('source/main.ts', `// hs:no-module
+          function _main() {
+            let base = 2;
+            base **= 3 ** 2;
+            ht_return([
+              ht_testResult(+(3 ** 2), 9, 'unary plus'),
+              ht_testResult(+ +3, 3, 'nested unary plus'),
+              ht_testResult(2 ** +3, 8, 'positive exponent'),
+              ht_testResult(2 ** 3 ** 2, 512, 'right associative'),
+              ht_testResult((2 ** 3) ** 2, 64, 'explicit left'),
+              ht_testResult(2 ** (3 ** 2), 512, 'explicit right'),
+              ht_testResult(2 ** 2 ** 3 ** 1, 256, 'long chain'),
+              ht_testResult(base, 512, 'compound power'),
+              ht_testResult(-(3 ** 2), -9, 'negated power'),
+              ht_testResult((-3) ** 2, 9, 'negative base'),
+              ht_testResult(2 ** -2, 0.25, 'negative exponent'),
+              ht_testResult(5 + 4 * 3 ** 2 - 6 / 2, 38, 'arithmetic precedence')
+            ]);
+          }
+        `)
+      ]);
+    });
+
+    it('evaluates exponent operands once from left to right', async () => {
+      await transpileAndRunBrs([
+        new HsTestFile('source/main.ts', `// hs:no-module
+          function record(state: { log: string }, label: string, value: number) {
+            state.log += label;
+            return value;
+          }
+          function _main() {
+            const state = { log: '' };
+            const result = +(record(state, 'a', 2) ** record(state, 'b', 3) ** record(state, 'c', 2));
+            ht_return([
+              ht_testResult(result, 512),
+              ht_testResult(state.log, 'abc')
+            ]);
+          }
+        `)
+      ]);
+    });
     //END binary operators tests
   });
   describe('truthiness tests', async () => {
