@@ -18,6 +18,7 @@ import { CallExpressionExpressionHandler as CallExpressionHandler } from './Call
 import { getLazyExpressionCaptures } from './NullishCoalescing-utils';
 import { HsFile } from '../HsFile';
 import { resolveCallArguments } from './node-rendering-utils';
+import { checkArrowDefaultArguments } from './ArrowDefaultArguments.js';
 import { shouldUnbundleRokuSgVariadicCall } from './roku-sg-variadic-unbundle.js';
 
 const callExpressionHandler = new CallExpressionHandler();
@@ -157,6 +158,7 @@ export function handleCallExpression(node: Call, state: TranspileState, isOption
   }
 
   const callExpressionTsNode = node.tsNode as ts.CallExpression;
+  checkArrowDefaultArguments(node, state);
   resolveCallArguments(node, state);
 
   markExpressionStatementAsNeedingBrsIdentifierFix(state);

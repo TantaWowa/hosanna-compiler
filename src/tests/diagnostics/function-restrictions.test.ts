@@ -21,6 +21,17 @@ describe('Function Restrictions diagnostics', async () => {
   guard(null);
   const explicit: (x?: number | null) => number | null = (x = 7) => x;
   explicit(null);
+  const direct = ((x: number | null = 7) => x)(null);
+  explicit.call(undefined, null);
+  explicit.apply(undefined, [null]);
+  const tuple: [number | null] = [null];
+  explicit(...tuple);
+  if (absent !== null) explicit(absent);
+  const changed: [number | null] = [null];
+  changed[0] = 1;
+  explicit(...changed);
+  const same = (x: number | null = null) => x;
+  same(null);
   return read(1, 0);
 }`);
     const builder = new ProgramBuilder();
@@ -33,7 +44,12 @@ describe('Function Restrictions diagnostics', async () => {
         ['HS-1164', 1, 9, 10, 9, 16],
         ['HS-1164', 1, 11, 7, 11, 11],
         ['HS-1164', 1, 15, 11, 15, 15],
+        ['HS-1164', 1, 16, 47, 16, 51],
+        ['HS-1164', 1, 17, 27, 17, 31],
+        ['HS-1164', 1, 18, 29, 18, 33],
+        ['HS-1164', 1, 20, 11, 20, 19],
         ['HS-1112', 2, 12, 42, 12, 77],
+        ['HS-1030', 2, 16, 17, 16, 52],
       ]);
     } finally {
       builder.program?.cleanup();
