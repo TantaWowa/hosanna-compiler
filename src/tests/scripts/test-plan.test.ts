@@ -166,10 +166,15 @@ it('keeps documentation feedback cheap, all PR gates ordered and release checks 
 
 it('shows the pinned upstream command once for related operator edits', () => {
   const { write, plan } = repository();
-  for (const operator of ['Binary', 'Unary']) {
-    const file = 'src/emitter/' + operator + 'Expression-utils.ts';
+  for (const operator of ['BinaryExpression-utils', 'UnaryExpression-utils', 'TypeofExpression']) {
+    const file = 'src/emitter/' + operator + '.ts';
     const { tests, comparisons } = selectTests([file]);
-    expect(tests).toContain('src/tests/operators/operator.test.ts');
+    if (operator === 'TypeofExpression') {
+      expect(tests).toContain('src/tests/operators/typeof-object-guards.test.ts');
+      expect(tests).toContain('src/tests/operators/typeof-null-void.test.ts');
+    } else {
+      expect(tests).toContain('src/tests/operators/operator.test.ts');
+    }
     expect(comparisons).toContainEqual(expect.objectContaining({
       selector: { suite: 'upstream', group: 'test262', upstream: '../fixtures' },
     }));
