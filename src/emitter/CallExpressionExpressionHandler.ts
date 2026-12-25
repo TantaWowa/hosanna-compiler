@@ -3,8 +3,10 @@ import {
   type Call, type CallExpression, type Expression, type LogicalExpression, type NodePath, type StringLiteral,
   type TemplateElement, type TemplateLiteral,
 } from '../ir/index.js';
+import { operand } from './NullishValue.js';
+import { renderObjectIs } from './ObjectIs.js';
 import { getLazyExpressionCaptures } from './NullishCoalescing-utils.js';
-import { ClosureInfoFlag } from '../typescript/TSProgram.js';
+import { ClosureInfoFlag, isGlobalObjectConstructor } from '../typescript/TSProgram.js';
 import { EmissionNode } from '../interfaces.js';
 import { createSourceNode, childChunks, chunks, getNodeTypeString, getIdentifierNameFromExpression, escapeString, getTempVariableName, HsIndent, HsOutdent } from './EmitUtils.js';
 import { logLevelByName as logLevelByName, TranspilerOpCodes, TranspileState } from './TranspileState.js';
@@ -196,6 +198,12 @@ export class CallExpressionExpressionHandler {
   ];
 
   handleCallExpression(node: Call & EmissionNode, state: TranspileState) {
+    const member = operand(node.callee);
+    if ((isMemberExpression(member) || isOptionalMemberExpression(member)) && !member.computed &&
+        isIdentifier(member.property) && member.property.name === 'is' &&
+        isGlobalObjectConstructor(member.object.tsNode, state.file.tsProgram)) {
+      return renderObjectIs(node, state);
+    }
     const calleeObject = (node.callee as { object?: { type?: string; name?: string; expression?: unknown } })?.object;
     const objectName = calleeObject ? (typeof calleeObject.name === 'string' ? calleeObject.name : getIdentifierNameFromExpression(calleeObject)) : undefined;
     let functionName = ((node.callee as any)?.property as any)?.name;
@@ -1607,7 +1615,6 @@ class ObjectCallExpressionHandler extends BaseCallExpressionHandler {
 
     // create: "hs_object_create",
     // getPrototypeOf: "hs_object_getPrototypeOf",
-    // is: "hs_object_is",
     //best to not support these
     // freeze: "hs_object_freeze",
     // getOwnPropertyDescriptor: "hs_object_getOwnPropertyDescriptor",
@@ -1621,7 +1628,7 @@ class ObjectCallExpressionHandler extends BaseCallExpressionHandler {
   };
 
   override handleExpression(objectName: string, functionName: string, node: Call & EmissionNode, state: TranspileState): HsSourceNode | undefined {
-    if (objectName === 'Object') {
+    if (objectName === 'Object' && functionName !== 'is') {
       if (functionName === 'fromEntries') {
         return this.handleFromEntries(node, state);
       }

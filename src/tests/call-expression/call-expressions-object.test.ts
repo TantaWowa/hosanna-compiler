@@ -1,3 +1,5 @@
+import { SourceMapConsumer } from 'source-map';
+import { ProgramBuilder } from '../../ProgramBuilder';
 import { describe, expect, it } from 'vitest'
 import { HsTestFile } from '../../HsFile';
 import { transpileAndExpectBrsErrors, transpileAndRunBrs, transpileAndRunBrsWithoutVerifying } from '../../test-utils/test-utils';
@@ -622,26 +624,148 @@ describe('Object Method Call expressions', async () => {
     //End assign to SGNode
   });
 
-  describe('unsupported', async () => {
-    it('throws diagnostic for is', async () => {
-      await transpileAndExpectBrsErrors([
-        new HsTestFile('source/main.ts',
-          `// hs:no-module
-            function _main() {
-            const o:any = {
-            key: 'value',
-            key2: 'value2'
-            };
-            const o2:any = o;
-            const result = Object.is(o, o2);
-              ht_return([
-                ht_testResult(result, true),
-              ]);
-            };
-          `),
-      ], /ObjectStaticFunctionNotSupported.*function "is"*/);
+  describe('Object.is', () => {
+    it('compares primitive values and references even when object equality is structural', async () => {
+      const suite = await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  const a: any = { key: "value" };
+  const alias: any = a;
+  const b = { key: "value" };
+  const x: number[] = [];
+  const y: number[] = [];
+  const p = {};
+  const q = {};
+  ht_return([
+    ht_testResult(Object.is(a, alias), true),
+    ht_testResult(Object.is(a, b), false),
+    ht_testResult(Object.is(x, x), true),
+    ht_testResult(Object.is(x, y), false),
+    ht_testResult(Object.is(p, p), true),
+    ht_testResult(Object.is(p, q), false),
+    ht_testResult([x.length, y.length, Object.keys(p).length, Object.keys(q).length], [0, 0, 0, 0]),
+    ht_testResult(Object.is("1", 1), false),
+    ht_testResult(Object.is("A", "a"), false),
+    ht_testResult(Object.is(0, false), false),
+    ht_testResult(Object.is(true, true), true),
+    ht_testResult(Object.is(undefined, undefined), true)
+  ]);
+}`)]);
+      const code = suite.files.find(file => file.path === 'source/main.brs').contents;
+      expect(code).toContain('hs_strict_equal(a, alias)');
+      expect(code).not.toContain('Object.is(');
     });
 
+    it('maps an unused call and both arguments alongside an independent warning', async () => {
+      const file = new HsTestFile('source/main.ts', `export function first() {
+  const value = Infinity;
+}
+export function second(n: number) {
+  Object.is(1, 2);
+  return Object.is(n, 3);
+}`);
+      const builder = new ProgramBuilder();
+      try {
+        await builder.runTestFiles([file]);
+        expect(builder.program.getDiagnostics().map(d => d.code)).toEqual(['HS-1038']);
+        const lines = file.hsFile.transpiledCode.split('\n');
+        await SourceMapConsumer.with(file.hsFile.sourceMap.toJSON(), null, map => {
+          for (const [fragment, token, line, column] of [
+            ['hs_strict_equal(1, 2)', 'hs_strict_equal', 5, 2],
+            ['hs_strict_equal(1, 2)', '1', 5, 12],
+            ['hs_strict_equal(1, 2)', '2', 5, 15],
+            ['return hs_strict_equal(n, 3)', 'return', 6, 2],
+            ['return hs_strict_equal(n, 3)', 'hs_strict_equal', 6, 9],
+          ] as const) {
+            const row = lines.findIndex(text => text.includes(fragment));
+            expect(row).toBeGreaterThan(-1);
+            expect(map.originalPositionFor({ line: row + 1, column: lines[row].indexOf(token) }))
+              .toMatchObject({ line, column });
+          }
+        });
+      } finally {
+        builder.program?.cleanup();
+      }
+    });
+
+    it('evaluates both arguments once in order, including an unused result', async () => {
+      await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  const order: number[] = [];
+  const tap = (n: number) => { order.push(n); return n; };
+  const constant = (n: number) => { order.push(n); return 7; };
+  const result = Object.is(tap(1), tap(2));
+  Object.is(constant(3), constant(4));
+  const equal = Object.is(constant(5), constant(6));
+  ht_return([
+    ht_testResult(result, false),
+    ht_testResult(equal, true),
+    ht_testResult(order, [1, 2, 3, 4, 5, 6])
+  ]);
+}`)]);
+    });
+
+    it('distinguishes known signed zeros, null and undefined before erasure', async () => {
+      await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  const neg = -0;
+  const pos = +0;
+  const absent = null;
+  ht_return([
+    ht_testResult(Object.is(0, -0), false),
+    ht_testResult(Object.is(neg, pos), false),
+    ht_testResult(Object.is(neg, -0), true),
+    ht_testResult(Object.is(neg, neg), true),
+    ht_testResult(Object.is(neg, 1), false),
+    ht_testResult(Object.is(absent, undefined), false),
+    ht_testResult(Object.is(undefined, null), false),
+    ht_testResult(Object.is(absent, null), true)
+  ]);
+}`)]);
+    });
+
+    it('uses the JavaScript numeric values before rounding and keeps void effects', async () => {
+      await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  const taken: number[] = [];
+  const tap = (n: number) => { taken.push(n); return -0; };
+  const high = Infinity;
+  const one = +true;
+  ht_return([
+    Object.is(one, 1),
+    Object.is(+false, 0),
+    Object.is(+false, -0),
+    Object.is(...[0, -0] as const),
+    (Object.is as typeof Object.is)(3, 3),
+    globalThis.Object.is(3, 3),
+    Object.is(Number.POSITIVE_INFINITY, 2147483647),
+    Object.is(1.00000001, 1),
+    Object.is(high, 2147483647),
+    Object.is(tap(1), 0),
+    Object.is(void tap(2), undefined),
+    Object.is(null, void tap(3)),
+    taken
+  ]);
+}`)], [true, true, false, false, true, true, false, false, false, false, true, false, [1, 2, 3]]);
+    });
+
+    it('leaves a local or parameter named Object in control of its own method', async () => {
+      await transpileAndRunBrs([new HsTestFile('source/main.ts', `// hs:no-module
+function apply(Object: {is: (a: number, b: number) => number}) {
+  return Object.is(3, 4);
+}
+function _main() {
+  const Object = { is: (a: number, b: number) => a + b };
+  const local = Object.is;
+  ht_return([
+    ht_testResult(local(3, 4), 7),
+    ht_testResult(Object.is(1, 2), 3),
+    ht_testResult(apply({is: (a: number, b: number) => a * b}), 12)
+  ]);
+}`)]);
+    });
+  });
+
+  describe('unsupported', async () => {
     it('throws diagnostic for setPrototypeOf', async () => {
       await transpileAndExpectBrsErrors([
         new HsTestFile('source/main.ts',
