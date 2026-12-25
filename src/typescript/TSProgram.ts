@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { decoratorDiagnostics } from './decorator-diagnostics.js';
 import { sourceReadDirectory } from '../build-outputs.js';
 import { createHash } from 'crypto';
 import type { TypeScriptBuildInfo } from '../build-cache.js';
@@ -217,7 +218,20 @@ export class TSProgram {
 
     this.checker = this.tsProgram.getTypeChecker();
 
-    //Check for TypeScript compilation errors
+    this.validateDiagnostics(ts.getPreEmitDiagnostics(builder
+      ? { ...this.tsProgram, getSemanticDiagnostics: builder.getSemanticDiagnostics }
+      : this.tsProgram));
+    if (builder) {
+      const options = builder.getCompilerOptions();
+      builder.emit(undefined, (fileName, data) => {
+        if (fileName === options.tsBuildInfoFile) {
+          this.buildInfo = { data, checksum: buildInfoChecksum(options, data) };
+        }
+      }, undefined, true);
+    }
+  }
+
+  private validateDiagnostics(records: readonly ts.Diagnostic[]) {
     const ignoreSet = new Set((this.config.ignoreErrorCodes ?? []).map(c => c.toString()));
     // In virtual builds we intentionally allow missing global types (e.g. Buffer) so our own diagnostics can surface
     if (this.config.isVirtualBuild) {
@@ -225,9 +239,7 @@ export class TSProgram {
       ignoreSet.add('2591'); // Cannot find name 'X' (variant in some TS versions)
       console.info(`Virtual build: ignoring error codes 2304, and 2591 (cannot find name 'X')`);
     }
-    const diagnostics = ts.getPreEmitDiagnostics(builder
-      ? { ...this.tsProgram, getSemanticDiagnostics: builder.getSemanticDiagnostics }
-      : this.tsProgram)
+    const diagnostics = records
       .filter(diagnostic => {
         const codeStr = diagnostic.code?.toString?.() ?? '';
         return diagnostic.code !== 2578
@@ -240,13 +252,21 @@ export class TSProgram {
         throw new TypeScriptValidationError(reportedDiagnosticCount);
       }
     }
-    if (builder) {
-      const options = builder.getCompilerOptions();
-      builder.emit(undefined, (fileName, data) => {
-        if (fileName === options.tsBuildInfoFile) {
-          this.buildInfo = { data, checksum: buildInfoChecksum(options, data) };
-        }
-      }, undefined, true);
+  }
+
+  private parseProgram<T>(host: ts.CompilerHost, files: string[], options: ts.CompilerOptions, parse: () => T): T {
+    try {
+      return parse();
+    } catch (error) {
+      const { diagnostics, failure } = decoratorDiagnostics(error, host, files, options);
+      this.validateDiagnostics(diagnostics);
+      const file = this.program.getFile(failure.file.fileName);
+      const target = file && !file.isExcludedFromPlatform ? file : this.program.getFile('__project', true);
+      target.addDiagnostic({
+        ...DiagnosticMessages.genericParserMessage(`TypeScript ${ts.version} cannot parse a decorator followed by 'await'.`),
+        range: this.getDiagnosticRange(failure),
+      });
+      throw new TypeScriptValidationError(1);
     }
   }
 
@@ -287,7 +307,7 @@ export class TSProgram {
     const { fileNames, options } = parsedConfig;
     if (options.incremental !== undefined || options.composite || options.tsBuildInfoFile) {
       const host = this.preserveSourceByteOrderMarks(ts.createCompilerHost(options));
-      this.tsProgram = ts.createProgram(fileNames, options, host);
+      this.tsProgram = this.parseProgram(host, fileNames, options, () => ts.createProgram(fileNames, options, host));
       this.buildInfo = undefined;
       return;
     }
@@ -307,7 +327,8 @@ export class TSProgram {
     }
     // Without an old program TypeScript uses file versions as initial signatures, invalidating importers on the first body edit.
     previous ??= ts.createEmitAndSemanticDiagnosticsBuilderProgram([], compilerOptions, host);
-    const builder = ts.createEmitAndSemanticDiagnosticsBuilderProgram(fileNames, compilerOptions, host, previous);
+    const builder = this.parseProgram(host, fileNames, compilerOptions, () =>
+      ts.createEmitAndSemanticDiagnosticsBuilderProgram(fileNames, compilerOptions, host, previous));
     this.tsProgram = builder.getProgram();
     return builder;
   }
@@ -361,9 +382,10 @@ export class TSProgram {
 
     console.warn('using virtualized files for ts program');
     try {
-
-      this.tsProgram = getCompilerHost().createProgram(rootNames, parsedConfig.options);
+      const host = getCompilerHost();
+      this.tsProgram = this.parseProgram(host, rootNames, parsedConfig.options, () => host.createProgram(rootNames, parsedConfig.options));
     } catch (e: any) {
+      if (e instanceof TypeScriptValidationError) throw e;
       console.error(`Error creating program ${e}`);
       throw new Error('Failed to create the TypeScript Program. Please fix the errors and try again.');
     }
@@ -417,7 +439,7 @@ export class TSProgram {
     };
   }
 
-  private getDiagnosticRange(diagnostic: ts.Diagnostic) {
+  private getDiagnosticRange(diagnostic: Pick<ts.Diagnostic, 'file' | 'start' | 'length'>) {
     if (!diagnostic.file || diagnostic.start === undefined) {
       return createRange(0, 0, 0, 0);
     }
