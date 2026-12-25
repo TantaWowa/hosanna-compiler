@@ -94,7 +94,8 @@ export function generateNodeLibraryWrappers(program: Program): void {
     const xmlPath = `${NODE_LIBRARY_GENERATED_ROOT}/${nodeClass.nodeName}.xml`;
     const brsPath = `${NODE_LIBRARY_GENERATED_ROOT}/${nodeClass.nodeName}.brs`;
     addGeneratedTextFile(program, xmlPath, createXml(nodeClass), `${NODE_LIBRARY_DESTINATION_ROOT}/${nodeClass.nodeName}.xml`);
-    const wrapperFile = addGeneratedTextFile(program, brsPath, createBrs(nodeClass), `${NODE_LIBRARY_DESTINATION_ROOT}/${nodeClass.nodeName}.brs`);
+    const wrapper = createBrs({ ...nodeClass, className: program.moduleManager.emittedClassName(nodeClass.className) });
+    const wrapperFile = addGeneratedTextFile(program, brsPath, wrapper, `${NODE_LIBRARY_DESTINATION_ROOT}/${nodeClass.nodeName}.brs`);
     // every wrapper defines init() — mark it codebehind so script-import
     // injection links it ONLY into its own XML, never into sibling components
     // (duplicate init() definitions fail Roku compilation)

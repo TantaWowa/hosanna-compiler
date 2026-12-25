@@ -513,6 +513,11 @@ export function getReturnTypeOfNode(node: ts.CallExpression, checker: ts.TypeChe
 }
 
 export function getIdentifierBrsCode(node: EmissionNode & Identifier, state: TranspileState): string | HsSourceNode {
+  const parent = state.nodePath.parent;
+  if (parent.type === 'BinaryExpression' && parent.operator === 'instanceof' && parent.right === node) {
+    const className = state.moduleManager.referencedClassName(node, state.file.typeChecker);
+    if (className) return className;
+  }
   if (!node.isGlobalBrsFunc && node.isHSImport) {
     if (node.hsImportItem?.name === '*') {
       markExpressionStatementAsNeedingBrsIdentifierFix(state);
@@ -581,18 +586,19 @@ export function getIdentifierBrsCode(node: EmissionNode & Identifier, state: Tra
       // return `m.${node.name}`;
       // return `__hs_m_${node.hsImportItem!.moduleName}().${node.hsImportItem!.name}`;
       // If we are generating inside this module's create/init function, prefer local module access to avoid recursive __hs_m calls
+      const name = state.moduleManager.emittedClassName(node.hsImportItem.alias, node.hsImportItem.moduleName);
       const inOwnModuleCreate = (state as any).__moduleCreateContext === node.hsImportItem!.moduleName;
       const inOwnModuleInit = (state as any).__moduleInitContext === node.hsImportItem!.moduleName;
       if (inOwnModuleCreate) {
-        return `module.${node.hsImportItem!.alias}`;
+        return `module.${name}`;
       }
       if (inOwnModuleInit) {
-        return `m.${node.hsImportItem!.alias}`;
+        return `m.${name}`;
       }
       if (!(state.nodePath.parent.type === 'BinaryExpression' && state.nodePath.parent.operator === 'instanceof')) {
         markExpressionStatementAsNeedingBrsIdentifierFix(state);
 
-        return emitToken(node, Op.ModuleReference, node.hsImportItem.moduleName + '.' + node.hsImportItem.alias);
+        return emitToken(node, Op.ModuleReference, node.hsImportItem.moduleName + '.' + name);
       } else {
         //do not do this if we are part of instance of
         return node.name;
@@ -622,7 +628,6 @@ export function getIdentifierBrsCode(node: EmissionNode & Identifier, state: Tra
     // Property names in member access (dotted get): NEVER add & suffix.
     // obj.prop and prog.endSec use the property name as the AA/object key — keys are strings.
     // Adding & would produce prog.endSec& which is invalid (no such key).
-    const parent = state.nodePath.parent;
     const isMemberExpressionProperty =
       parent
       && ((parent as any).type === 'MemberExpression' || (parent as any).type === 'OptionalMemberExpression')
@@ -632,6 +637,10 @@ export function getIdentifierBrsCode(node: EmissionNode & Identifier, state: Tra
       return node.name;
     }
 
+    if (node.isGlobalBrsFunc && node.isHSOwnImport && state.file.classDeclarations.has(node.name) &&
+      !(parent.type === 'BinaryExpression' && parent.operator === 'instanceof')) {
+      return state.moduleManager.emittedClassName(node.name);
+    }
     const emittedName = resolveLocalIdentifierName(node, state);
 
     //is this a type of roLongInteger (marker interface?)

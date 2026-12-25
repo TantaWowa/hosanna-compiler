@@ -171,14 +171,24 @@ export function handleMemberExpression(
   }
 
   const namespace = (object as EmissionNode).hsImportItem;
-  if (namespace?.name === '*' && !node.computed && isIdentifier(property)) {
-    const member = state.moduleManager.getModuleReferenceText(namespace.moduleName, property.name);
-    if (member !== namespace.moduleName + '.' + property.name) return emitToken(node, Op.ModuleReference, member);
+  if (namespace?.name === '*') {
+    const name = !node.computed && isIdentifier(property)
+      ? property.name
+      : isStringLiteral(property) && state.moduleManager.referencedClassName(node, state.file.typeChecker)
+        ? property.value : undefined;
+    if (name) {
+      if (parent.type === 'BinaryExpression' && parent.operator === 'instanceof' && parent.right === node) {
+        const className = state.moduleManager.referencedClassName(node, state.file.typeChecker);
+        if (className) return createSourceNode(node, className);
+      }
+      const member = state.moduleManager.getModuleReferenceText(namespace.moduleName, name);
+      if (member !== namespace.moduleName + '.' + name) return emitToken(node, Op.ModuleReference, member);
+    }
   }
 
   const staticAccessImportItem = getHsModuleItemForStaticClassAccess(object as Identifier, property as any, state);
   if (staticAccessImportItem) {
-    const resolvedReference = state.moduleManager.getModuleReferenceText(staticAccessImportItem.moduleName, staticAccessImportItem.name);
+    const resolvedReference = state.moduleManager.getFinalImplementation(staticAccessImportItem.moduleName, staticAccessImportItem.name);
     const [resolvedModuleName, resolvedClassName] = resolvedReference.split('.');
 
     const fieldName = (property as any).name;
