@@ -851,7 +851,7 @@ describe('Call expressions', async () => {
                   ht_testResult(typeof y, 'string', 'y'),
                   ht_testResult(typeof z, 'boolean', 'z'),
                   ht_testResult(typeof a, 'undefined', 'a'),
-                  ht_testResult(typeof b, 'undefined', 'b'),
+                  ht_testResult(typeof b, 'object', 'b'),
                   ht_testResult(typeof c, 'object', 'c'),
                   ht_testResult(typeof d, 'object', 'd'),
                   ht_testResult(typeof e, 'function', 'e'),

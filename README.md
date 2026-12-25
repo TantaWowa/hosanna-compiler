@@ -49,6 +49,18 @@ The emitter resolves names and types, then writes BrightScript and source maps
 in the same process. See [debugging the transpiler](docs/developing/developer-tips.md)
 for the stages and source location conventions.
 
+### `typeof` on Roku
+
+BrightScript represents both `null` and `undefined` as `invalid`. HSC emits
+`"object"` for `typeof null` and `"undefined"` for `typeof void expression`,
+evaluating the discarded expression once. It can also use a known null
+declaration or a direct conditional to preserve the distinction.
+
+If an operand explicitly permits both values and the result depends on which
+one it holds, HSC reports HS-1070 at `typeof`. Carry a separate tag when storing
+or passing those values. An untyped dynamic `invalid` still reports
+`"undefined"`. Guards such as `typeof value === "string"` work for either value.
+
 ## Incremental builds
 
 Run `hsc` again after editing a project. Unchanged builds use the existing
