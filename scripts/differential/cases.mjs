@@ -297,23 +297,7 @@ function* semantics() {
       }
     }
   }
-  for (const [kind, body] of Object.entries(closures)) {
-    const owners = {
-      module: `export function probe(n: number) { ${body} }`,
-      method: `export class Holder { probe(n: number) { ${body} } }`,
-      arrow: `export const probe = (n: number) => { ${body} };`,
-      optional: `export function probe(n = 7) { ${body} }`,
-      local: `export function probe(input: number) { let n = input; ${body} }`,
-      parameter: `export function probe({ n }: { n: number }) { ${body} }`,
-      reserved: `export function probe(sub: number) { const n = sub; ${body} }`,
-      plain: `// hs:no-module\nfunction probe(n: number) { ${body} }`,
-    };
-    for (const [owner, text] of Object.entries(owners)) {
-      for (const sourceMode of ['individual', 'bundle']) {
-        yield make('closures', [kind, owner, sourceMode], text, { sourceGenerationOptions: { sourceMode } });
-      }
-    }
-  }
+  yield* closureCases(closures);
   for (const [kind, [declaration, imported, expression]] of Object.entries(imports)) {
     const wrappers = {
       module: `export function probe(n: number) { return ${expression}; }`,
@@ -327,6 +311,26 @@ function* semantics() {
           'main.ts': `import { ${imported} } from "./${file}";\n${text}`,
           [file + '.ts']: declaration,
         });
+      }
+    }
+  }
+}
+
+export function* closureCases(samples) {
+  for (const [kind, body] of Object.entries(samples)) {
+    const owners = {
+      module: `export function probe(n: number) { ${body} }`,
+      method: `export class Holder { probe(n: number) { ${body} } }`,
+      arrow: `export const probe = (n: number) => { ${body} };`,
+      optional: `export function probe(n = 7) { ${body} }`,
+      local: `export function probe(input: number) { let n = input; ${body} }`,
+      parameter: `export function probe({ n }: { n: number }) { ${body} }`,
+      reserved: `export function probe(sub: number) { const n = sub; ${body} }`,
+      plain: `// hs:no-module\nfunction probe(n: number) { ${body} }`,
+    };
+    for (const [owner, text] of Object.entries(owners)) {
+      for (const sourceMode of ['individual', 'bundle']) {
+        yield make('closures', [kind, owner, sourceMode], text, { sourceGenerationOptions: { sourceMode } });
       }
     }
   }
@@ -394,7 +398,9 @@ function* locations() {
         indented: fn.replace('  ', '\t\t'),
       };
       for (const [format, text] of Object.entries(formats)) {
-        yield make('unicode', [index, context, format], text);
+        const value = JSON.parse('"' + literal + '"') + (context === 'value' ? '7' : '');
+        const options = ['string', 'value'].includes(context) ? { expected: Buffer.from(value).toString('base64') } : {};
+        yield make('unicode', [index, context, format], text, {}, options);
       }
     }
   }
@@ -422,7 +428,7 @@ function* executable() {
   }
 }
 
-function make(group, parts, source, config = {}, options = {}) {
+export function make(group, parts, source, config = {}, options = {}) {
   const files = typeof source === 'string' ? { 'main.ts': source } : source;
   return { group, id: [group, ...parts].join('-'), files, config, ...options };
 }
@@ -453,15 +459,18 @@ export function* seeded(seed) {
       expr = `(${expr} ${op} ${value})`;
     }
     const variant = i % 4;
+    const operation = choose(Object.values(unsafe));
+    const shift = choose([1, 2, 3, 4]);
     const body = [
       `return ${expr};`,
       `const result: string = ${expr}; return result;`,
-      `const x: any = ${expr}; ${choose(Object.values(unsafe))}`,
-      `const n2 = ${expr}; return n2 >>> ${choose([1, 2, 3, 4])};`,
+      `const x: any = ${expr}; ${operation}`,
+      `const n2 = ${expr}; return n2 >>> ${shift};`,
     ][variant];
     const text = ['export function probe(n: number) {', '  ' + body, '}'].join(choose(['\r\n', '\n']));
     const config = { sourceGenerationOptions: { sourceMode: choose(['bundle', 'individual']) } };
-    yield make('seeded', [seed, i], text, config, variant === 0 ? { expected } : {});
+    yield make('seeded', [seed, i], text, config, variant === 0 ? { expected } :
+      variant === 3 ? { resultIfAccepted: expected >>> shift } : {});
   }
 }
 
@@ -485,7 +494,9 @@ export function* recovery() {
       };
       const config = { sourceGenerationOptions: { sourceMode } };
       yield make('recovery', [kind, sourceMode], files, config, {
+        expected: 8,
         broken: wrap(broken),
+        repairedExpected: 9,
         repaired: wrap('return n + 2;'),
       });
     }

@@ -6,6 +6,8 @@ import {
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import { answersFor } from './answers.mjs';
+import { checkRuntime } from './probes.mjs';
 import { capture, compare, digest } from './compare.cjs';
 
 const placeholder = '<!-- SCRIPTS -->';
@@ -32,7 +34,7 @@ export function project({ files, config }) {
   };
 }
 
-async function execute(cwd, argv) {
+async function execute(cwd, argv, env = {}) {
   const trace = join(cwd, 'trace.json');
   const fd = openSync(trace, 'w');
   let child;
@@ -40,7 +42,7 @@ async function execute(cwd, argv) {
     child = spawn(process.execPath, argv, {
       cwd, stdio: ['ignore', 'pipe', 'pipe', fd], timeout: 180000,
       env: {
-        PATH: process.env.PATH, HOME: process.env.HOME, TZ: 'UTC', FORCE_COLOR: '0',
+        ...env, PATH: process.env.PATH, HOME: process.env.HOME, TZ: 'UTC', FORCE_COLOR: '0',
         HSC_EMITTER: 'js', HSC_CONFIG: join(cwd, 'diagnostics.json'),
       },
     });
@@ -60,9 +62,14 @@ async function execute(cwd, argv) {
   return { exit, trace: JSON.parse(json), stdout, stderr };
 }
 
-export async function build(cwd, cli, fixture) {
+export class TrialExitMismatch extends Error {}
+
+export async function build(cwd, cli, fixture, originalExit) {
   const args = ['--require', fileURLToPath(new URL('capture-cli.cjs', import.meta.url)), cli, '--project', 'hsconfig.json'];
-  const { exit, trace, stdout, stderr } = await execute(cwd, args);
+  const { exit, trace, stdout, stderr } = await execute(cwd, args, fixture.edited ? { HSC_TRACE_CACHE: '1' } : {});
+  if (originalExit !== undefined && originalExit !== exit) {
+    throw new TrialExitMismatch('Trial exited with ' + exit + ' instead of ' + originalExit);
+  }
   const output = join(cwd, 'output');
   const received = trace.displayed.map((text, index) => {
     const offset = trace.offsets[index];
@@ -70,10 +77,13 @@ export async function build(cwd, cli, fixture) {
     return stdout.subarray(offset, offset + Buffer.byteLength(text)).toString();
   });
   const result = capture({ output, exit, ...trace, received, stderr: stderr.toString() });
+  if (fixture.edited) result.reused = trace.reused;
   result.dropped = { stdout: trace.stdoutBytes - stdout.length, stderr: trace.stderrBytes - stderr.length };
-  if (!exit && fixture.expected !== undefined) {
+  if (!exit && (fixture.group || fixture.expected !== undefined)) {
+    assert(!fixture.parseOnly, 'Unexpected success for parse-negative input, refusing execution');
     const runner = fileURLToPath(new URL('runtime.mjs', import.meta.url));
-    const run = await execute(cwd, [runner, cli, fixture.member ?? 'probe(7)']);
+    const { id = 'standalone', group = 'standalone', member, probe, declarations } = fixture;
+    const run = await execute(cwd, [runner, cli, JSON.stringify({ id, group, member, probe, declarations })]);
     assert.equal(run.exit, 0, run.stderr.toString());
     result.runtime = run.trace;
   }
@@ -84,20 +94,22 @@ function clean(cwd) {
   for (const name of ['output', 'node_modules', 'entry.brs', 'trace.json']) rmSync(join(cwd, name), { recursive: true, force: true });
 }
 
-function runtimeMatches({ runtime }, expected) {
-  const prints = runtime?.filter(s => s.startsWith('print,RESULT:'));
-  return prints?.length === 1 && !runtime.some(s => s.startsWith('error,')) &&
-    runtime.filter(s => s.startsWith('end,')).join('').trim() === 'end,EXIT_USER_NAV' &&
-    prints[0].trim() === `print,RESULT:[${expected}]`;
+export function inputHash(fixture) {
+  const steps = [project(fixture), fixture.broken, fixture.repaired];
+  if (fixture.edited) steps.push(fixture.edited);
+  return digest(JSON.stringify(steps));
 }
 
-export async function runCase(root, fixture, sides, evidence) {
-  const { group, id, files, broken, repaired, expected } = fixture;
+export async function runCase(root, fixture, sides, evidence, originalSnapshots) {
+  const { group, id, files, edited, broken, repaired, expected } = fixture;
   const cwd = join(root, id);
+  const active = join(root, 'compiler');
+  let staged;
   mkdirSync(cwd);
   const inputs = project(fixture);
   const snapshots = {};
   const differences = {};
+  const runtimeFailures = {};
   function check(key, a, b) {
     const result = compare(a, b);
     if (result.length) differences[key] = result;
@@ -105,18 +117,18 @@ export async function runCase(root, fixture, sides, evidence) {
   try {
     for (const [file, contents] of Object.entries(inputs)) writeFileSync(join(cwd, file), contents);
     const main = join(cwd, 'main.ts');
-    const active = join(root, 'compiler');
     const cli = join(active, 'dist/cli.js');
     for (const side of sides) {
       if (side === 'cleanup' && !broken) continue;
       renameSync(join(root, side), active);
+      staged = side;
       clean(cwd);
       if (broken) writeFileSync(main, files['main.ts']);
       const current = snapshots[side] = {};
       async function record(step) {
         let snapshot;
         try {
-          snapshot = current[step] = await build(cwd, cli, fixture);
+          snapshot = current[step] = await build(cwd, cli, fixture, originalSnapshots?.[side][step].exit);
         } catch (error) {
           throw new Error(`Unable to run ${side} ${step}`, { cause: error });
         }
@@ -124,7 +136,17 @@ export async function runCase(root, fixture, sides, evidence) {
             snapshot.displayed.some((text, i) => snapshot.received[i] !== text)) {
           differences[side + '.' + step + '.stream'] = [snapshot.dropped];
         }
+        if (step === 'initial' && fixture.expectedExit !== undefined && fixture.expectedExit !== snapshot.exit) {
+          differences[side + '.exit'] = [`Expected ${fixture.expectedExit}, got ${snapshot.exit}`];
+        }
+        if (!snapshot.exit) {
+          const problem = checkRuntime(snapshot.runtime, answersFor(fixture, step));
+          if (problem) runtimeFailures[side + '.' + step] = problem;
+        } else if (step === 'initial' && expected !== undefined) {
+          differences[side + '.runtime'] = ['Compiler rejected an executable example'];
+        }
         const names = Object.keys(snapshot.files);
+        if (snapshot.exit && names.length) differences[side + '.' + step + '.outputsOnFailure'] = names;
         if (!snapshot.exit) {
           const missing = [];
           if (!names.includes('components/probe.xml')) missing.push('XML');
@@ -136,28 +158,39 @@ export async function runCase(root, fixture, sides, evidence) {
         if (evidence && existsSync(output)) cpSync(output, join(evidence, side, step), { recursive: true });
       }
       await record('initial');
-      if (expected !== undefined && !runtimeMatches(current.initial, expected)) {
-        differences[side + '.runtime'] = [`Expected probe(7) to return ${expected}`];
-      }
       if (broken) {
-        for (const [step, text] of Object.entries({ failed: broken, repaired, cleanFailed: broken, cleanRepaired: repaired })) {
-          if (step.startsWith('clean')) clean(cwd);
-          writeFileSync(main, text);
-          await record(step);
+        const sequence = [
+          ['failed', broken],
+          ['repaired', repaired],
+        ];
+        if (edited) sequence.unshift(['edited', edited]);
+        for (const reset of [false, true]) {
+          for (const [name, text] of sequence) {
+            const step = reset ? 'clean' + name[0].toUpperCase() + name.slice(1) : name;
+            if (reset) clean(cwd);
+            writeFileSync(main, text);
+            await record(step);
+            if (reset) check(side + '.' + name, current[step], current[name]);
+          }
         }
         const exits = Object.values(current).map(snapshot => snapshot.exit);
-        if (exits.join() !== '0,1,0,1,0') differences[side + '.exits'] = [`Unexpected recovery exits ${exits}`];
-        check(side + '.failed', current.cleanFailed, current.failed);
-        check(side + '.repaired', current.cleanRepaired, current.repaired);
+        if (exits.join() !== (edited ? '0,0,1,0,0,1,0' : '0,1,0,1,0')) {
+          differences[side + '.exits'] = [`Unexpected recovery exits ${exits}`];
+        }
+        if (edited && !(current.edited.reused > 0 && current.cleanEdited.reused === 0)) {
+          differences[side + '.reuse'] = ['Expected module reuse only in the warm edit'];
+        }
       }
       renameSync(active, join(root, side));
+      staged = undefined;
     }
-    for (const [step, reference] of Object.entries(snapshots.reference)) {
+    for (const [step, reference] of Object.entries(snapshots.reference ?? {})) {
       check(step, reference, snapshots.candidate[step]);
       if (snapshots.cleanup) check('cleanup.' + step + '.candidate', snapshots.cleanup[step], snapshots.candidate[step]);
     }
-    return { id, group, inputHash: digest(JSON.stringify([inputs, broken, repaired])), snapshots, differences };
+    return { id, group, inputHash: inputHash(fixture), snapshots, differences, runtimeFailures };
   } finally {
+    if (staged) renameSync(active, join(root, staged));
     rmSync(cwd, { recursive: true, force: true });
   }
 }
