@@ -6,6 +6,7 @@ macOS or Linux development machines.
 
 - `generateBuildInfo.js` and `generateEmbeddedBrsFiles.js` prepare build metadata and the embedded BrightScript runtime.
 - `install-local-hsc.js` links the compiler into a consumer project without changing its manifest.
+- [Differential checks](differential/README.md) compare two built CLI checkouts on the same TypeScript inputs.
 - `check-hs-bridge-data-neutral.mjs` checks that the checked-in runtime metadata contains no machine-specific build data.
 - `buildDistroBundle.js` builds the native distribution bundle and collects third-party notices.
 - `package-npm.cjs` stages and inspects the native npm packages; `publish-npm.cjs` previews or explicitly publishes them.
