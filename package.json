@@ -39,6 +39,7 @@
     "_test": "TZ=UTC HS_LOG_LEVEL=debug HS_ECHO_BRS_OUTPUT=true HS_PRINT_CODE=true NODE_OPTIONS='--max-old-space-size=16000' vitest --no-coverage --run",
     "test": "TZ=UTC npm run test:batches",
     "test:quiet": "TZ=UTC HS_LOG_LEVEL=quiet npm run test:batches",
+    "test:plan": "node scripts/test-plan.mjs",
     "test:sanity": "npm run check:bridge-data && TZ=UTC NODE_OPTIONS='--max-old-space-size=16000' vitest --config vitest.sanity.config.mjs --testNamePattern=\"sanity: \" --reporter=dot --silent --no-coverage --run",
     "test:sanity:baseline": "node scripts/run-sanity-with-baseline.mjs",
     "bench": "TZ=UTC node dist/benchmarks/cli.js --mode canary",

@@ -17,6 +17,27 @@ Use [focused tests](../AGENTS.md#focused-tests) while developing and
 `npm run test:sanity` for the routine compiler check. Run the full local
 suite (`npm test`) only on explicit request.
 
+## Plan tests for the current change
+
+Run `npm run test:plan` from the repository root. It reads Git and file
+timestamps without installing, building or testing. It combines commits
+since the merge base with `origin/main` and staged, unstaged and untracked
+paths. Both names of a rename inform the selection. To choose another base,
+use `npm run test:plan -- --base HEAD~2`. An unavailable base produces a
+broader plan and a nonzero exit.
+
+Start with the local commands. Check the named tests and counts, including
+nearby callers. A missing or possibly stale CLI needs a build before CLI
+tests. Timestamps are a warning only. For differential checks, use a clean
+built checkout and new report directories as described in the
+[comparison guide](differential/README.md). Inspect failures even when
+the compilers agree.
+
+Estimates vary by machine. With two workers on Node 24, the diagnostic
+pair took about 4 seconds, the runtime pair about 3 seconds and the four
+module cache files about 36 seconds. Recommendations are advisory.
+Keep the PR checks and fresh release comparisons separate.
+
 ## Standalone CLI regression cases
 
 Build the TypeScript candidate in its own checkout, then run

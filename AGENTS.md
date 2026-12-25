@@ -21,6 +21,7 @@ Treat Roku as the only supported Hosanna UI application platform. Browser toolin
 | Build | `npm run build` |
 | Lint | `npm run lint` |
 | Sanity tests | `npm run test:sanity` |
+| Recommend focused tests without running them | `npm run test:plan` |
 | Test file or named example | [Focused tests](#focused-tests) |
 | Type check | `npm run type-check` |
 | CLI help | `hsc --help` (after `npm link`) |
