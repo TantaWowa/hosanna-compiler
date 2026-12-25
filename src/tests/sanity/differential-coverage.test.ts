@@ -102,6 +102,29 @@ it('sanity: pins raw diagnostics, streams, runtime and file contents while allow
   ]) expect(pin(change)).not.toBe(pin());
 });
 
+it('sanity: rejects modules-resolution-unused-direct-bundle before execution in the default project', async () => {
+  const fixture = corpus.find(f => f.id === 'modules-resolution-unused-direct-bundle');
+  expect(fixture.files).toEqual({
+    'main.ts': 'import { read as get } from "./bridge";\nexport type Id = number;\nexport function probe(n: number) { return get(n); }',
+    'bridge.ts': 'import "./missing"; export function read(n: number) { return n; }',
+    'data.ts': 'export const value = 2; export function read(n: number) { return n + value; }',
+  });
+  const row = await runCase(worker, fixture, ['candidate']);
+  const result = row.snapshots.candidate.initial;
+  expect(row.differences).toEqual({});
+  expect(result.exit).toBe(1);
+  expect(result.files).toEqual({});
+  expect(result.runtime).toBeUndefined();
+  expect(result.diagnostics).toEqual([{
+    file: 'bridge.ts', code: 'HS-1165', severity: 1,
+    message: 'UnresolvedSideEffectImport: Cannot resolve side-effect import "./missing".',
+    range: { start: { line: 1, character: 7 }, end: { line: 1, character: 18 } },
+  }]);
+  expect(result.displayed.join('')).toContain('bridge.ts lines 1-1, cols 7-18 - error HS-1165');
+  expect(result.received).toEqual(result.displayed);
+  expect(result.dropped).toEqual({ stdout: 0, stderr: 0 });
+}, 30000);
+
 it('sanity: verifies stricter side-effect import checking without changing the default project', async () => {
   const fixture = corpus.find(f => f.id === 'modules-resolution-unused-direct-bundle');
   const cwd = join(root, 'strict-imports');
@@ -168,7 +191,7 @@ it.each([
   'closures-shared-module-bundle', 'async-branch-method-true', 'control-flow-catch-module',
   'modules-alias-arrow-Thing2', 'modules-resolution-default-direct-individual', 'maps-object-crlf-comments',
   'unicode-11-string-astral', 'suppression-next-method-single', 'recovery-edit-annotation-direct-bundle',
-  'generated-1196769618-5', 'modules-resolution-unused-direct-bundle', 'recovery-mixed-individual',
+  'generated-1196769618-5', 'modules-resolution-named-direct-bundle', 'recovery-mixed-individual',
 ])('sanity: replays the permanent standalone CLI expectation for %s', async id => {
   const fixture = corpus.find(f => f.id === id);
   const row = await runCase(worker, fixture, ['candidate']);
