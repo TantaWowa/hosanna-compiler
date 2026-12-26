@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { runtimeParameters } from '../typescript/runtime-parameters.js';
 import type * as ir from './nodes.js';
 import { attachComments, skipTrivia } from './comments.js';
 
@@ -421,7 +422,7 @@ class Lowerer {
   private callable(node: ts.FunctionLikeDeclaration) {
     return {
       typeParameters: this.constraints(node),
-      params: node.parameters.map(param => this.parameter(param)),
+      params: runtimeParameters(node.parameters).map(param => this.parameter(param)),
       generator: !!node.asteriskToken,
       async: !!(flags(node) & ts.ModifierFlags.Async),
       returnType: this.annotation(node.type),

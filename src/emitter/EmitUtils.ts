@@ -18,6 +18,7 @@ import { Op, renderToken } from '../ir/instructions.js';
 export { escapeString } from '../ir/instructions.js';
 import { HsSourceNode, type ResolvedExpression } from './HsSourceNode.js';
 import ts from 'typescript';
+import { runtimeParameters } from '../typescript/runtime-parameters.js';
 import { HsFile } from '../HsFile.js';
 import { EmissionNode, HsTSNode, LogicalExpressionNodeType } from '../interfaces.js';
 import { TranspileState } from './TranspileState.js';
@@ -1028,42 +1029,7 @@ export function isUserDefinedFunction(signatureDeclaration: ts.SignatureDeclarat
 
 export function getVariadicIndex(signatureDeclaration: ts.SignatureDeclaration): number {
   if (!signatureDeclaration.parameters) return -1;
-
-  // const isUserDefined = isUserDefinedFunction(signatureDeclaration);
-  // const name = signatureDeclaration.name?.getText();
-  // if (
-  //   !isUserDefined
-  //   && !(
-  //     (includeArrayFuncs && !(
-  //       name === 'push'
-  //       // || name === 'add'
-  //       // || name === 'append'
-  //       // || name === 'concat'
-  //       // || name === 'insert'
-  //       // || name === 'insertAt'
-  //     ))
-  //   )
-  //   || signatureDeclaration.parameters.length === 0
-  // ) {
-  //   return -1; // Ignore built-in functions
-  // }
-
-  if (signatureDeclaration.parameters.length === 0) {
-    return -1; // No parameters, no variadic argument
-  }
-
-
-  // Loop over the parameters to find a rest element (variadic argument)
-  for (let i = 0; i < signatureDeclaration.parameters.length; i++) {
-    const param = signatureDeclaration.parameters[i];
-
-    // Check if the parameter is a RestElement (variadic argument)
-    if (param.dotDotDotToken) {
-      return i; // Return the index of the variadic parameter
-    }
-  }
-
-  return -1; // No variadic parameter found
+  return runtimeParameters(signatureDeclaration.parameters).findIndex(param => !!param.dotDotDotToken);
 }
 
 

@@ -47,6 +47,7 @@ describe('Roku node library generation', () => {
           enabled: boolean;
           lastEvent: Record<string, unknown>;
           trackEvent(name: string, properties?: Record<string, unknown>): void;
+          onEvent(this: IAnalyticsNode, value: string): void;
         }
 
         @node('AnalyticsNode', 'Group')
@@ -59,6 +60,10 @@ describe('Roku node library generation', () => {
 
           trackEvent(name: string, properties: Record<string, unknown> = {}) {
             this.top.lastEvent = { name, properties };
+          }
+
+          onEvent(value: string) {
+            this.top.lastEvent = { value };
           }
         }
       `),
@@ -94,6 +99,8 @@ describe('Roku node library generation', () => {
     expect(brs).toContain('m.instance.start()');
     expect(brs).toContain('function trackEvent(name, properties = invalid)');
     expect(brs).toContain('m.instance.trackEvent(name, properties)');
+    expect(brs).toContain('function onEvent(value)');
+    expect(brs).toContain('m.instance.onEvent(value)');
     expect(brs).not.toContain('__hs_nodeLibrary_instance');
     expect(brs).not.toContain('top.trackEvent');
     expect(brs).not.toContain('observeField("trackingId"');

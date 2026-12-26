@@ -13,6 +13,7 @@ import {
   isTsTypeBooleanLikeType,
 } from '../TypeUtils';
 import ts from 'typescript';
+import { runtimeParameters } from '../typescript/runtime-parameters.js';
 
 export function wrapWithParensIfNeeded(node: EmissionNode, chunks: any): any {
   const needsParens = (node as any).extra?.parenthesized && !(node as any).extra?.isParenUsed;
@@ -195,9 +196,9 @@ function optionalParameter(node: ts.Node | undefined) {
 
 function optionalAt(decl: ts.Node | undefined, index: number, methodOnly = false) {
   if (!decl) return false;
-  if (ts.isMethodDeclaration(decl) || ts.isMethodSignature(decl)) return optionalParameter(decl.parameters[index]);
+  if (ts.isMethodDeclaration(decl) || ts.isMethodSignature(decl)) return optionalParameter(runtimeParameters(decl.parameters)[index]);
   if (!methodOnly && (ts.isFunctionDeclaration(decl) || ts.isFunctionExpression(decl) || ts.isArrowFunction(decl))) {
-    return optionalParameter(decl.parameters[index]);
+    return optionalParameter(runtimeParameters(decl.parameters)[index]);
   }
   return false;
 }

@@ -9,6 +9,7 @@ import { createSourceNode, chunks, HsIndent, HsOutdent, joinSourceNodes, isTempo
 import { HsSourceNode } from './HsSourceNode.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
 import { isFunctionLike, TypeFlags, type Node, type Type } from 'typescript';
+import { runtimeParameters } from '../typescript/runtime-parameters.js';
 import { getCachedType, isArrayType as isTsCheckerArrayType, isTsTypeStringLikeType } from '../TypeUtils.js';
 import { isTypeRoLongInteger } from './EmitUtils.js';
 import { EmissionNode, IClosureVarInfo } from '../interfaces.js';
@@ -439,7 +440,7 @@ export class FunctionManager {
 
 function getFunctionPointerArguments(declaration: Node | null): string {
   if (!declaration || !isFunctionLike(declaration)) return '';
-  return declaration.parameters.map((parameter, index) => parameter.dotDotDotToken
+  return runtimeParameters(declaration.parameters).map((parameter, index) => parameter.dotDotDotToken
     ? `hs_array_slice(arguments, ${index})`
     : `arguments[${index}]`).join(', ');
 }
