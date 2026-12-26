@@ -28,7 +28,8 @@ Treat Roku as the only supported Hosanna UI application platform. Browser toolin
 
 ### Focused tests
 
-Start with the affected file or a failing example. Run one of these commands
+Use `npm run test:plan` for suggestions. Start with the closest unit test or
+failing example before running optional comparisons. Run one of these commands
 from the repository root. Both use the sanity script's heap limit and cap
 Vitest at two workers.
 
@@ -57,6 +58,10 @@ Reuse a passing result while its code, inputs, dependencies and settings
 are unchanged. Rerun affected checks after a change. Before testing the CLI,
 run `npm run build` if `dist` is missing or stale. A normal `npm ci` already
 builds the compiler through `prepare`.
+
+While awaiting approval, continue independent tests and evidence collection.
+Keep merges, expectation changes and integration runs that depend on the
+decision on hold. Verify the combined compiler revision before claiming parity.
 
 ### Pull request readiness workflow
 
