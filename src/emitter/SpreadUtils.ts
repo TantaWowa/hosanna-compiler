@@ -3,7 +3,7 @@ import {
   type ArrayExpression, type ObjectExpression, type ObjectProperty, type SpreadElement,
 } from '../ir/index.js';
 import { TranspilerOpCodes, TranspileState } from './TranspileState.js';
-import { chunks, createSourceNode, childChunks, HsIndent, HsOutdent, joinSourceNodes, getInvokedFunctionNode } from './EmitUtils.js';
+import { chunks, createSourceNode, childChunks, HsIndent, HsOutdent, joinSourceNodes, getInvokedFunctionNode, getVariadicIndex } from './EmitUtils.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
 import { LiteralList } from '../lib/LiteralLayout.js';
@@ -14,6 +14,7 @@ import { isPlainDataObjectType } from './MemberExpression-utils.js';
 import { getCachedType, isSceneGraphNodeType } from '../TypeUtils.js';
 import { EmissionNode } from '../interfaces.js';
 import ts from 'typescript';
+import { runtimeParameters } from '../typescript/runtime-parameters.js';
 
 /** Render an already-composed chunk (string | HsSourceNode | array) to plain text. */
 function chunksToText(chunk: any): string {
@@ -91,8 +92,9 @@ export function onSpreadElementExit(node: SpreadElement, state: TranspileState) 
       }
       signatureDeclaration ??= getInvokedFunctionNode(tsCall as any, state, true) as ts.SignatureDeclaration | undefined;
     }
-    const signatureHasRestParam = signatureDeclaration?.parameters?.some((parameter: any) => parameter?.dotDotDotToken);
-    const isVariadicFunction = parentPath.node['_isVariadic'] || (asyncAwaitEnabled && signatureHasRestParam);
+    const signature = signatureDeclaration && !ts.isJSDocSignature(signatureDeclaration) ? signatureDeclaration : undefined;
+    const variadicIndex = signature ? getVariadicIndex(signature) : -1;
+    const isVariadicFunction = parentPath.node['_isVariadic'] || variadicIndex >= 0;
     // a. Variadic Function:
     //    - For variadic functions, the spread element is NOT immediately wrapped here.
     //    - Instead, we mark the parent CallExpression with `hasSpreadElementsThatNeedBundling = true`.
@@ -103,7 +105,6 @@ export function onSpreadElementExit(node: SpreadElement, state: TranspileState) 
 
     if (isVariadicFunction) {
       if (!parentPath.node['_isVariadic']) {
-        const variadicIndex = signatureDeclaration?.parameters?.findIndex(parameter => !!parameter.dotDotDotToken) ?? -1;
         parentPath.node['_isVariadic'] = true;
         parentPath.node['_variadicIndex'] = variadicIndex;
       }
@@ -142,7 +143,7 @@ export function onSpreadElementExit(node: SpreadElement, state: TranspileState) 
       const args: any[] = callNode.arguments ?? [];
       const spreadIndex = args.indexOf(node);
       const spreadCount = args.filter((a: any) => a?.type === 'SpreadElement').length;
-      const paramCount = signatureDeclaration?.parameters?.length;
+      const paramCount = signature ? runtimeParameters(signature.parameters).length : signatureDeclaration?.parameters?.length;
       const slots = typeof paramCount === 'number' ? paramCount - spreadIndex : -1;
       let arg: any = node.argument;
       // tuple casts are common here (TS requires a tuple type for fixed-arity

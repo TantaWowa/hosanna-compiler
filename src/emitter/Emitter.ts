@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { runtimeParameters } from '../typescript/runtime-parameters.js';
 import { HsFile } from '../HsFile.js';
 import { FinalizedHsConfig } from '../HsConfig.js';
 import { unsafeAnyOperation } from './UnsafeAnyOperation.js';
@@ -36,7 +37,7 @@ function prepareParameters(
   state: TranspileState,
   closure: boolean
 ) {
-  const parameters = fn.tsNode && ts.isFunctionLike(fn.tsNode) ? fn.tsNode.parameters : undefined;
+  const parameters = fn.tsNode && ts.isFunctionLike(fn.tsNode) ? runtimeParameters(fn.tsNode.parameters) : undefined;
   const indices: Record<string, number> = closure ? Object.create(null) : undefined;
   if (closure) {
     fn['isFunctionObject'] = true;

@@ -12,6 +12,7 @@ import { addTranspileDiagnostic } from '../diagnosticUtils';
 import { DiagnosticMessages } from '../DiagnosticMessages';
 import { UNSUPPORTED_REGEX_FLAGS } from '@tantawowa/hosanna-supported-apis';
 import ts from 'typescript';
+import { runtimeParameters } from '../typescript/runtime-parameters.js';
 import { getCachedType } from '../TypeUtils.js';
 
 function inheritedTypes(node: ts.ClassLikeDeclaration, state: TranspileState) {
@@ -75,7 +76,7 @@ export function computeMethodArityPadding(node: ClassMethod, state: TranspileSta
       const signature = ts.isPropertySignature(decl) ? decl.type : decl;
       if (!signature || !(ts.isMethodSignature(signature) || ts.isMethodDeclaration(signature) || ts.isFunctionTypeNode(signature))) continue;
 
-      const params = signature.parameters;
+      const params = runtimeParameters(signature.parameters);
       const rest = params.findIndex(p => !!p.dotDotDotToken);
       // A rest argument occupies one BrightScript slot. An override can ignore
       // that slot, but cannot read it as a positional parameter or vice versa.

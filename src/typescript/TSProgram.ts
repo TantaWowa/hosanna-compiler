@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { runtimeParameters } from './runtime-parameters.js';
 import { decoratorDiagnostics } from './decorator-diagnostics.js';
 import { sourceReadDirectory } from '../build-outputs.js';
 import { createHash } from 'crypto';
@@ -1178,7 +1179,8 @@ function assignClosureFlags(node: ts.Node, state: TranspileState, typeChecker: t
     // ✅ NEW: If the parameter comes from a function argument that requires closure handling, inherit the flag
     const parent = node.parent;
     if (ts.isFunctionDeclaration(parent) || ts.isFunctionExpression(parent) || ts.isArrowFunction(parent)) {
-      const paramIndex = parent.parameters.indexOf(node);
+      const paramIndex = runtimeParameters(parent.parameters).indexOf(node);
+      if (paramIndex < 0) return;
       const functionSymbol = getCachedTypeSymbol(typeChecker, parent.name!);
 
       if (functionSymbol) {

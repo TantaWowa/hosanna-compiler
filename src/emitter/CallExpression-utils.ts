@@ -6,7 +6,7 @@ import { addTranspileDiagnostic } from '../diagnosticUtils';
 import { EmissionNode } from '../interfaces';
 import { ClosureInfoFlag } from '../typescript/TSProgram';
 import { getCachedType, getCachedTypeSymbol, getCachedTypeOfSymbolAtLocation, isTsTypeNumberLikeType } from '../TypeUtils';
-import { isIIFE, hasIllegalChain, markExpressionStatementAsNeedingBrsIdentifierFix, chunks, processVariadicArguments, createSourceNode, emitExpression, joinSourceNodes, getTempVariableName, HsIndent, HsOutdent, isFunctionTypeVariableType, isFunctionTypeVariable, isIdentifier, getInvokedFunctionNode, isTsNodeDeclarationKind, isGetterOrSetter, isUserDefinedFunction, createArgumentSourceNode, getIdentifierNameFromExpression } from './EmitUtils';
+import { isIIFE, hasIllegalChain, markExpressionStatementAsNeedingBrsIdentifierFix, chunks, processVariadicArguments, createSourceNode, emitExpression, joinSourceNodes, getTempVariableName, HsIndent, HsOutdent, isFunctionTypeVariableType, isFunctionTypeVariable, isIdentifier, getInvokedFunctionNode, getVariadicIndex, isTsNodeDeclarationKind, isGetterOrSetter, isUserDefinedFunction, createArgumentSourceNode, getIdentifierNameFromExpression } from './EmitUtils';
 import { getChunksText, isValidStandaloneBrsCallStatement } from './brs-utils';
 import { indentNode } from '../lib/SourceIndentationUtil';
 import { TranspilerOpCodes, TranspileState } from './TranspileState';
@@ -123,16 +123,8 @@ function setFunctionInfoOnCallExpression(node: Call, state: TranspileState) {
   // Resolved function name (for native diagnostic - e.g. variable holding CreateObject)
   node['_invokedFunctionName'] = signatureDeclaration?.name?.getText();
 
-  //2. is this calling a variadic function?
-  for (let i = 0; i < signatureDeclaration.parameters?.length || 0; i++) {
-    const param = signatureDeclaration.parameters[i];
-    // Check if the parameter is a RestElement (variadic argument)
-    if (param.dotDotDotToken) {
-      node['_variadicIndex'] = i;
-      node['_isVariadic'] = true;
-      break;
-    }
-  }
+  node['_variadicIndex'] = getVariadicIndex(signatureDeclaration);
+  node['_isVariadic'] = node['_variadicIndex'] >= 0;
 }
 
 

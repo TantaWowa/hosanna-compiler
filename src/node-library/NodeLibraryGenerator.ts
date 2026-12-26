@@ -1,5 +1,6 @@
 import path from 'path';
 import ts from 'typescript';
+import { runtimeParameters } from '../typescript/runtime-parameters.js';
 import { HsFile } from '../HsFile.js';
 import { Program } from '../Program.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
@@ -720,7 +721,7 @@ function getFunctionTypeParams(type: ts.TypeNode): ExposedFunctionParam[] | unde
 }
 
 function getParameterNames(parameters: ts.NodeArray<ts.ParameterDeclaration>): ExposedFunctionParam[] {
-  return parameters
+  return runtimeParameters(parameters)
     .filter(param => ts.isIdentifier(param.name))
     .map(param => ({
       name: (param.name as ts.Identifier).text,
