@@ -9,14 +9,17 @@ development tools emulate Roku for development and testing.
 
 ## Developer guides
 
-- [How the compiler works](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-internals)
-  follows one TypeScript expression through to the generated Roku code.
-  [Debugging the transpiler](docs/developing/developer-tips.md) shows where
-  to set breakpoints in this checkout.
-- [Compiler test coverage](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-testing)
-  walks through an execution test and an incremental build. See
-  [testing the compiler](docs/developing/testing.md) for the test sources,
-  regression results and how to reproduce a failure.
+The [compiler handbook](https://tantawowa.github.io/hosanna-ui/docs/tools-transpiler)
+includes runnable examples and diagrams. The December 26, 2026 regression
+workflow passed **3,732 tests in 5 minutes 2 seconds**, with 53 skipped.
+A separate comparison checked **8,142 projects** against reviewed expectations.
+
+| In the handbook | In this checkout |
+| --- | --- |
+| [Architecture](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-internals) and [a two-module lab](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-output) | [Trace the compiler and debug generated code](docs/developing/developer-tips.md) |
+| [Language limits and workarounds](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-language) | [Check dynamic values](#migrating-unsafe-operations-on-any-hs-1163) and [choose equality semantics](#strict-object-equality) |
+| [Incremental builds](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-incremental) | [Compare an edit with a clean build](#check-an-edit-against-a-clean-build) |
+| [Test coverage](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-testing) and [how the tests stay fast](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-test-speed) | [Select tests and reproduce the results](docs/developing/testing.md) |
 
 ## Install the compiler
 
