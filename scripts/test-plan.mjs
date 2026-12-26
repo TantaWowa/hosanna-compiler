@@ -39,6 +39,7 @@ const suppressionGroup = { selector: { group: 'suppression' }, cost: 'about a mi
 const runtime = { selector: { group: 'runtime' }, cost: '~26 s for 96 cases' };
 const test262 = { selector: { suite: 'upstream', group: 'test262', upstream: '../fixtures' }, cost: 'tens of seconds for 120 cases with pinned fixtures' };
 const order = { selector: { group: 'ts-order' }, cost: 'about a minute for 192 cases' };
+const hsOrder = { selector: { group: 'hs-order' }, cost: 'about a minute for 192 cases' };
 const severity = { selector: { group: 'severity' }, cost: 'about a minute for 192 cases' };
 const narrowing = { selector: { group: 'narrowing' }, cost: 'about a minute for 192 cases' };
 const syntax = { selector: { suite: 'legacy', group: 'syntax' }, cost: 'tens of seconds for 96 cases' };
@@ -65,7 +66,7 @@ const checks = [
   [/^src\/emitter\/(BinaryExpression|UnaryExpression)/, 'operator semantics', [...expressionTests, 'operators/operator', 'operators/unary'], runtime, test262],
   [/^src\/emitter\/TypeofExpression\.ts$/, 'typeof and object guards', ['operators/typeof-null-void', 'operators/typeof-object-guards'], test262],
   [/^src\/emitter\/(CallExpression|Object-utils)/, 'calls and unsupported APIs', [...expressionTests, 'call-expression/call-expressions-object'],
-    runtime, syntax, { selector: { group: 'hs-order' }, cost: 'about a minute for 192 cases' }],
+    runtime, syntax, hsOrder],
   [/^src\/(hs_bridge_.*\.brs|emitter\/LogicalExpression)/, 'runtime helpers and expressions', expressionTests, runtime],
   [/^src\/(Roku)?SourceGenerator\.ts$/, 'generated code and XML', ['sanity/brightscript-writer'], runtime],
   [/^src\/(HsFile|SourceMapUtil|lib\/(MappedSourceNode|SourceIndentationUtil)|emitter\/(BundleWriter|HsSourceNode))/,
@@ -79,10 +80,39 @@ const checks = [
   [/^scripts\/differential\//, 'comparison harness', ['sanity/differential', 'sanity/differential-coverage'], regressions],
   [/^scripts\/test-plan\.mjs$/, 'planner behavior', ['scripts/test-plan']],
 ];
+
+function sources(...names) {
+  const files = new Set(names.map(name => 'src/' + name + '.ts'));
+  return file => files.has(file);
+}
+
+const numberTests = ['member-expressions/member-expression-Number-constants'];
 const relatedChecks = [
-  [/^src\/typescript\/TSProgram\.ts$/, 'parser recovery and type checking', ['diagnostics/typescript-validation-diagnostics', 'sanity/typed-ir'], regressions],
-  [/^src\/(hs_bridge_core\.brs|emitter\/CallExpression)/, 'array method return values', ['call-expression/call-expressions-array-method'], narrowing],
-  [/^src\/emitter\/MemberExpressionHandler\.ts$/, 'numeric constants', ['member-expressions/member-expression-Number-constants'], syntax],
+  [sources('typescript/TSProgram', 'typescript/decorator-diagnostics'), 'parser recovery and type checking',
+    ['diagnostics/typescript-validation-diagnostics', 'sanity/typed-ir', 'sanity/differential'], regressions],
+  [file => /^src\/(hs_bridge_core\.brs|emitter\/CallExpression)/.test(file), 'array method return values',
+    ['call-expression/call-expressions-array-method'], narrowing],
+  [sources('emitter/MemberExpressionHandler', 'DiagnosticMessages'), 'numeric constants', numberTests, syntax],
+  [sources('emitter/FunctionManager', 'emitter/Identifier-utils', 'typescript/TSProgram'), 'captured numeric constants', numberTests],
+  [sources('emitter/MemberExpressionHandler'), 'indexed union reads', ['member-expressions/string-array-index']],
+  [sources('emitter/ArrowDefaultArguments', 'emitter/CallExpression-utils', 'emitter/NullishValue'),
+    'arrow default diagnostics', ['diagnostics/function-restrictions']],
+  [sources('emitter/InlineArrayCallbackLowering', 'emitter/LocalIdentifierBindings', 'emitter/NullishCoalescing-utils', 'ir/bindings'),
+    'arrow bindings', ['closures/closure-arrow-sanity']],
+  [sources('ir/bindings'), 'async arrows', ['async/async-arrow-calls']],
+  [sources('emitter/NullishValue', 'emitter/NullishCoalescing-utils'), 'null and void checks', ['operators/typeof-null-void']],
+  [sources('emitter/EmitUtils', 'emitter/MemberExpression-utils', 'emitter/ModuleManager'), 'runtime imports', ['modules/import-runtime']],
+  [sources('typescript/im-memory-compiler-host'), 'virtual imports', ['sanity/modules-imports']],
+  [sources('Program', 'emitter/class-builder', 'emitter/EmitUtils', 'emitter/MemberExpression-utils', 'emitter/ModuleManager'),
+    'class name collisions', ['classes/class-name-collisions']],
+  [sources('node-library/NodeLibraryGenerator'), 'node library generation', ['node-library/node-library-generation']],
+  [sources('emitter/ObjectIs'), 'object identity', ['call-expression/call-expressions-object', 'diagnostics/api-restrictions'], syntax, hsOrder],
+  [sources('emitter/CallExpressionExpressionHandler', 'typescript/TSProgram'), 'identity diagnostics', ['diagnostics/api-restrictions']],
+  [sources('emitter/FunctionManager', 'typescript/TSProgram'), 'captured object methods', ['call-expression/call-expressions-object']],
+  [sources('emitter/EmitVisitor', 'emitter/brs-utils', 'emitter/module-const-inline'), 'literal powers', ['operators/operator']],
+  [sources('emitter/CallExpressionExpressionHandler', 'emitter/EmitVisitor', 'emitter/FunctionManager', 'emitter/InverseTrig',
+    'emitter/MemberExpression-utils', 'emitter/brs-utils', 'emitter/enumMap', 'emitter/module-const-inline', 'typescript/TSProgram'),
+    'math calls and precision', ['call-expression/call-expressions-math']],
 ];
 const broad = [null, 'shared or unknown impact', ['sanity/typed-ir', 'sanity/diagnostics', 'sanity/core-operations'], regressions];
 const packageInputs = /^(package(-lock)?\.json|\.nvmrc|distribution\/|\.github\/workflows\/npm-release|tsconfig-distro|LICENS)/;
@@ -114,7 +144,7 @@ export function selectTests(files, incomplete = false) {
     const match = checks.find(([rule]) => rule.test(file));
     if (match) include(match);
     else shared = true;
-    for (const check of relatedChecks) if (check[0].test(file)) include(check);
+    for (const check of relatedChecks) if (check[0](file)) include(check);
     if (!/^(src\/tests\/|scripts\/(?!generate)|\.github\/)/.test(file)) consumer = true;
   }
   if ([...tests].some(file => !isFile(file))) shared = true;

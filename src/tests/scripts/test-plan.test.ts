@@ -9,6 +9,60 @@ import { selectTests } from '../../../scripts/test-plan.mjs';
 const moduleTests = ['declarations', 'dependencies', 'outputs', 'ownership']
   .map(name => 'src/tests/sanity/module-cache-' + name + '.test.ts');
 
+const arrow = 'closures/closure-arrow-sanity';
+const defaults = 'diagnostics/function-restrictions';
+const imports = 'modules/import-runtime';
+const classNames = 'classes/class-name-collisions';
+const objectCalls = 'call-expression/call-expressions-object';
+const math = 'call-expression/call-expressions-math';
+const numbers = 'member-expressions/member-expression-Number-constants';
+const operators = 'operators/operator';
+const typeofNull = 'operators/typeof-null-void';
+const decorators = ['diagnostics/typescript-validation-diagnostics', 'sanity/differential'];
+
+it.each([
+  ['DiagnosticMessages', numbers],
+  ['Program', classNames],
+  ['emitter/ArrowDefaultArguments', defaults],
+  ['emitter/BinaryExpression-utils', operators],
+  ['emitter/CallExpression-utils', defaults],
+  ['emitter/CallExpressionExpressionHandler', 'diagnostics/api-restrictions', objectCalls, math, 'call-expression/call-expressions-array-method'],
+  ['emitter/EmitUtils', imports, classNames],
+  ['emitter/EmitVisitor', 'member-expressions/unused-access', operators, math],
+  ['emitter/FunctionManager', arrow, numbers, objectCalls, math],
+  ['emitter/Identifier-utils', numbers],
+  ['emitter/InlineArrayCallbackLowering', arrow],
+  ['emitter/InverseTrig', math],
+  ['emitter/LocalIdentifierBindings', arrow],
+  ['emitter/MemberExpression-utils', imports, classNames, math],
+  ['emitter/MemberExpressionHandler', 'member-expressions/string-array-index', numbers],
+  ['emitter/ModuleManager', imports, classNames],
+  ['emitter/NullishCoalescing-utils', arrow, typeofNull],
+  ['emitter/NullishValue', defaults, typeofNull],
+  ['emitter/ObjectIs', 'diagnostics/api-restrictions', objectCalls],
+  ['emitter/TypeofExpression', typeofNull, 'operators/typeof-object-guards'],
+  ['emitter/UnaryExpression-utils', operators],
+  ['emitter/brs-utils', operators, math],
+  ['emitter/class-builder', classNames],
+  ['emitter/enumMap', math],
+  ['emitter/module-const-inline', operators, math],
+  ['ir/bindings', arrow, 'async/async-arrow-calls'],
+  ['node-library/NodeLibraryGenerator', 'node-library/node-library-generation'],
+  ['typescript/TSProgram', ...decorators, 'diagnostics/api-restrictions', numbers, objectCalls, math],
+  ['typescript/decorator-diagnostics', ...decorators],
+  ['typescript/im-memory-compiler-host', 'sanity/modules-imports'],
+])('selects focused regressions when only src/%s.ts changes', (source, ...expected) => {
+  const { tests } = selectTests(['src/' + source + '.ts']);
+  expect(tests).toEqual(expect.arrayContaining(expected.map(name => 'src/tests/' + name + '.test.ts')));
+});
+
+it('adds just the arrow diagnostic file to the shared checks for known null arguments', () => {
+  const fallback = selectTests(['src/unknown.ts']);
+  const plan = selectTests(['src/emitter/ArrowDefaultArguments.ts']);
+  expect(plan.tests).toEqual(['src/tests/diagnostics/function-restrictions.test.ts', ...fallback.tests]);
+  expect(plan.comparisons).toEqual(fallback.comparisons);
+});
+
 it.each([
   ['src/DiagnosticMessages.ts', 'diagnostics/typescript-validation-diagnostics', { case: 'suppression-next-method-bounded' }, 1],
   ['src/hs_bridge_core.brs', 'operators/runtime-fast-paths', { group: 'runtime' }, 96],
@@ -26,11 +80,13 @@ it.each([
 it.each([
   ['src/emitter/EmitVisitor.ts', 'suppression-next-property-single', 'suppression-next-property-bounded', 'narrowing-defined-outside-unknown'],
   ['src/emitter/CallExpressionExpressionHandler.ts', 'hs-order-api-api-across', 'hs-order-infinity-infinity-across', 'syntax-object-alone'],
+  ['src/emitter/ObjectIs.ts', 'hs-order-api-infinity-across', 'hs-order-string-api-repeats', 'syntax-object-alone'],
   ['src/emitter/FunctionManager.ts', 'closures-defaults-arrow-bundle', 'closures-sibling-arrow-bundle'],
   ['src/emitter/ModuleManager.ts', 'modules-resolution-namespace-direct-bundle', 'modules-resolution-named-direct-bundle'],
   ['src/emitter/ClassManager.ts', 'syntax-extra-collision-dependency', 'syntax-extra-collision-mixed'],
   ['src/emitter/MemberExpressionHandler.ts', 'union-array-invalidated', 'union-array-guard'],
   ['src/typescript/TSProgram.ts', 'parser-decorator-await', 'parser-unterminated-line', 'suppression-next-property-single', 'narrowing-defined-outside-unknown'],
+  ['src/typescript/decorator-diagnostics.ts', 'parser-decorator-await', 'parser-unterminated-line'],
   ['src/emitter/BundleWriter.ts', 'runtime-0-inline-bundle', 'runtime-0-inline-individual'],
   ['src/HsFile.ts', 'runtime-0-inline-bundle', 'runtime-0-inline-individual'],
   ['src/RokuSourceGenerator.ts', 'runtime-0-inline-bundle', 'runtime-0-inline-individual'],
@@ -48,10 +104,12 @@ it.each([
 });
 
 it('recommends overlapping groups only once and keeps both syntax suites', () => {
-  const { comparisons } = selectTests([
+  const { comparisons, tests } = selectTests([
     'src/diagnosticUtils.ts', 'src/emitter/EmitVisitor.ts', 'src/DiagnosticMessages.ts',
     'src/emitter/ClassManager.ts', 'src/emitter/CallExpression-utils.ts', 'src/cli.ts', 'src/emitter/MemberExpressionHandler.ts',
+    'src/emitter/ObjectIs.ts', 'src/emitter/CallExpressionExpressionHandler.ts', 'src/tests/diagnostics/api-restrictions.test.ts',
   ]);
+  expect(new Set(tests).size).toBe(tests.length);
   const ids = comparisons.flatMap(({ selector }) => selectCases(selector).map(fixture => fixture.id));
   expect(ids).toEqual(expect.arrayContaining(['suppression-next-method-bounded', 'syntax-object-alone', 'syntax-extra-collision-mixed']));
   expect(new Set(ids).size).toBe(ids.length);
@@ -62,6 +120,7 @@ it.each([
   ['src/emitter/CallExpression-utils.ts', 'call-expression/call-expressions-array-method', 'narrowing-array-', 16],
   ['src/hs_bridge_core.brs', 'call-expression/call-expressions-array-method', 'narrowing-array-', 16],
   ['src/emitter/MemberExpressionHandler.ts', 'member-expressions/member-expression-Number-constants', 'syntax-number-', 4],
+  ['src/DiagnosticMessages.ts', 'member-expressions/member-expression-Number-constants', 'syntax-number-', 4],
 ] as const)('includes all array push or numeric constant variants for %s', (file, test, prefix, count) => {
   const { tests, comparisons } = selectTests([file]);
   expect(tests).toContain('src/tests/' + test + '.test.ts');
