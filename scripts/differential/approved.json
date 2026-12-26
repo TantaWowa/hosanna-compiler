@@ -808,6 +808,239 @@
         "test262-parse-b3e1b9e04c4b": "5893035afaaf193542d1f7e456fe41853b8c739054074b9494f51dd5f11e1657",
         "test262-parse-fc3fae0f513b": "0763eb08e3a88823c98bb387ce7a9a5d6f60f76dee500de8b274bb8e74cf67e2"
       }
+    },
+    {
+      "revision": "784d022f837acf8fd31d1fd9800cafa74a282cdf",
+      "reason": "Evaluate standalone property, index and cast expressions once with hs_discard so the generated BrightScript is valid and preserves side effects.",
+      "cases": {
+        "narrowing-defined-outside-unknown": "c677c2628545335d114eda7cedb15edadfdb8f74ec78381bb9eb39adf7b04c57",
+        "suppression-all-cast-result-single": "4408ac90159be318969864738e2106db84314dc704872dc2fd83b8d975bd3eb4",
+        "suppression-all-index-single": "6c6c13128c341d03c2acc733ccff54d519986c9687455c58e0e3e686b8609fb2",
+        "suppression-all-property-single": "8641ce7df77c214a4e11703d311f2d623ce45095d4f49fce2ada9ad6df5b1367",
+        "suppression-block-cast-result-single": "64a5bcb0a00cf813566595b0927b6ada9351f4ff52e2124ea7d0862d4c3c1b3a",
+        "suppression-block-index-single": "b16ff4d4e0354f95d9c9240c10d016ee20a35b7b182986572e207157c7cb0ea0",
+        "suppression-block-property-single": "e80c72bd53418aa2e459283f1dfaefcf7a7be9c4e61f845b571a88a39724e414",
+        "suppression-enum-cast-result-single": "31044460d31029198122b13b0b47b12e303169f1ff92d12966dc4e789f40322d",
+        "suppression-enum-index-single": "a4a5bbe4fe86c78b64f07855087924cc76b42a3db55abb5c38c6374abeae87bb",
+        "suppression-enum-property-single": "96dd70d84be9256a5ca14e719972222a8e539f7d2846598a700cf3d5f65121a7",
+        "suppression-lint-cast-result-single": "fcb5caf821167a83477938298b21e3d8ab58d1de23b36b6dc7087dc6550146bb",
+        "suppression-lint-index-single": "bf496817006994b4fe0cdb2fc90463ced6a15ca58989c8ae7cd4e670e54f8837",
+        "suppression-lint-property-single": "1326d0a093069dc9a0771de914b3f781f8ee202282e54872b82b56e252ae6e3d",
+        "suppression-list-cast-result-single": "a6f9566f2871278e234a7e5a0d334bfd941cec0830e07e89eaa7c1ea7b5b9e24",
+        "suppression-list-index-single": "a3af90b279a7ebc5cce2fac18d5756ea6a94fa8d6ce6196b9eb619f8923b25bc",
+        "suppression-list-property-single": "3a209c5f76da62efb73554b275619ba7677499fcdc38f7fd20fc6b8bb5c7a322",
+        "suppression-lower-cast-result-single": "4ed215707d9d4c754f6161f9872b2ca2ba9ffc9761ef31c7101cf13df9e9566a",
+        "suppression-lower-index-single": "81875532446760c62adfffeb58ab625ab259e94902a9572e3105c2f8016901bc",
+        "suppression-lower-property-single": "cdf086f60233c26d3bf2d206a6a5d9aefb3664f55838782b51715322e198e70c",
+        "suppression-multiline-cast-result-single": "d37ec2956b12c57719b923d7ddaf0d731f8c6552d06f42142963ac41fe9c05e0",
+        "suppression-multiline-index-single": "2cb9339cd5300f72ecf91f4ce5fef17ea247e050d09c3827570266c237a683bf",
+        "suppression-multiline-property-single": "d13ad305bc7cfecbb6737423d70346238f29c7b210a07ed41e0886fca6a66518",
+        "suppression-next-cast-result-single": "c19904805afa3924f81f673f87642ab698776b4e8a409e33a5bdcf2acc3845eb",
+        "suppression-next-index-single": "20f39d135cea96c0efe03b77f273d86b3d002bda1c91ae67972a459023bf8781",
+        "suppression-next-property-single": "d0ed790df2f3dfe40a243db1c70a5dbd51a0eb2e14cdde98e5bffcd93270258d",
+        "suppression-rule-cast-result-single": "d777f533fa9ee7e4d234a93795b3abdedfdf2b2e0fee3a5a4ab781fc3c74b959",
+        "suppression-rule-index-single": "72a355112ebf35f090619ed16726089d19e3347e0ac588874dbfa617391fa848",
+        "suppression-rule-property-single": "7c6b3d2e6c989da620e67207d92e8f3364fd1993b8c54c3c52a6dbe06652f24e",
+        "suppression-wildcard-cast-result-single": "f40041666728c89d66e76c4cc17322392ed5238c7f2ae5282249fdc78024d29e",
+        "suppression-wildcard-index-single": "7f18ce85e9155dbe223144cf7daa518a492e5e905d9b8787c503d750ed5bf617",
+        "suppression-wildcard-property-single": "0648b296207d82f36b27497993ca127c707e346e9e335244dea979fd8e1016e3"
+      }
+    },
+    {
+      "revision": "784d022f837acf8fd31d1fd9800cafa74a282cdf",
+      "reason": "Use the supported Object.is implementation for identity comparisons. These calls execute successfully and no longer produce HS-1051.",
+      "cases": {
+        "hs-order-api-api-across": "a8939cefce195471fb0076f991eb3a19ad334b41c485504272bf166158ce8f26",
+        "hs-order-api-api-adjacent": "b89f798a4433321fcfc126a687d860652c1ccbfd9127f39d9cb4b3b203df08be",
+        "hs-order-api-api-repeats": "ad2bf44e5a012640f288ab6eac9f2d8f6663ade957771649beef60cf406267d2",
+        "hs-order-api-infinity-across": "e2d3f8afdf989cd2d7f3b65abbb4bb029457d7a16835b8fd41670534ab911f6e",
+        "hs-order-api-infinity-adjacent": "86eecb87e4bae6947dbc8624756e0fa8f7444b209beab65cc98110b44de503d1",
+        "hs-order-api-infinity-repeats": "13033342f60341c31ac1b2c96936070145b6a2c14b3c23c0d81499f078859baa",
+        "hs-order-api-string-across": "232c4211ad0d0b9d410f1b5bbf6e5f87b7dc971b7081454d292efc563dd200e8",
+        "hs-order-api-string-adjacent": "836fe671b714b3c6d33280c18f3fd57efa3da1fd7ca46e96bd2908c5e100d4dd",
+        "hs-order-api-string-repeats": "129c1acfca36ce5c167b4ff41a83f4ea86525742a47bf3e3e8650db652aefbc0",
+        "hs-order-infinity-api-across": "8aa8db375f26a9f426052077e0f736b4b716fc73770c12bbd6741010cf2d1818",
+        "hs-order-infinity-api-adjacent": "29ea3f7ed03919611944c36c5b9943ca52774ca17d400277c6ddf4cb4c6612a9",
+        "hs-order-infinity-api-repeats": "38c7c3aa94ad21967b0f3dc19496e750ff8d96d25d3c6954a1c51c7c28d6e471",
+        "hs-order-string-api-across": "b2d52a48dd7baf8b6306073508a93bde183063f5590b4e51fa2e306b2a814384",
+        "hs-order-string-api-adjacent": "3a54493dd64ef63cd44224f533f4c6466e45f91a292a1a07cb7bbcaed319763c",
+        "hs-order-string-api-repeats": "ca45c200e48b760d90088aad161b4d6361ebb29e31448c489837369bbb3a3caa",
+        "syntax-object-alone": "55914c63f383132ab7071220f01b960e61705cf8a4720e6d1874d342278a955b",
+        "syntax-object-async": "acdcfdfdeb329203bc2e50d77c42911b1d46997400d9cdbd3cc4d1731d1fb9d9",
+        "syntax-object-prior": "c3e1ded8a3dce1219cd628c7fb2dbc51647f7149bf5cbf1101d939263a035022"
+      }
+    },
+    {
+      "revision": "784d022f837acf8fd31d1fd9800cafa74a282cdf",
+      "reason": "Remove HS-1051 for supported Object.is calls in rejected programs. Preserve every unrelated diagnostic, its order and range, and the failed exit.",
+      "cases": {
+        "hs-order-any-api-across": "49e46717e72f9d0c8e44e3d95849f4d6c707dd57024e95e8374beb93fe948baa",
+        "hs-order-any-api-adjacent": "b58805aa9fc3a63a195ca411e067518e7f7696e4a4b0155c26b269ec13456b15",
+        "hs-order-any-api-repeats": "7e219ad881bfc2efe313aa45d35aba02d8a91b10c2b23079748d2f9916a3faf8",
+        "hs-order-api-any-across": "3997008ad350b948501bfe98549f57c28d1a0fc4159493b3f05340ccad211efd",
+        "hs-order-api-any-adjacent": "1e2d26b9870d52db30a08719faa5339496d3bcc274d6910ace883d24e6388c7e",
+        "hs-order-api-any-repeats": "a7fcf05ae71416040b7f93301114a0e29ad0c114d08b8b80d35615ef2a9b64ea",
+        "hs-order-api-array-across": "d2dc36b33185228d30ec51e08cf29292cb44378492afe145cce78199ec1302d4",
+        "hs-order-api-array-adjacent": "06295cfa0bdc4cc068335a33c30b8f351a2c2f02b25e9d4ffd32e6b1e1601089",
+        "hs-order-api-array-repeats": "5cc518fd0f2df480a9fc9474761360236f61cddafabcd8aa6222b2a5420de359",
+        "hs-order-api-date-across": "08c62ca3174a980a9734c4a57332c146875f6d0a03406799b972054bddf9891c",
+        "hs-order-api-date-adjacent": "f92cbf0485a295efaa1ec7a6dce12622c153deff14c9e2c873535a2e21c306bb",
+        "hs-order-api-date-repeats": "e6965e89bf1cb32eab3189b5dc61ce71c954b12db52ddf2787b9d6a2258971ab",
+        "hs-order-api-nan-across": "ee5334c557b991e38d46bb4ca9459bc8223525c17bd5b7184a23e0ecf4f9d621",
+        "hs-order-api-nan-adjacent": "5ce03c520dbbd526ee675960bb69104d3c9f0cb1a75f68022a78018788dbcb15",
+        "hs-order-api-nan-repeats": "2ea317573283d1211bdd374750b0cc0bb292708f19aaaa3327594040ce1aea09",
+        "hs-order-api-private-across": "57174cd1c3f87e523a76cb8ca9e50ac016139c528db3d3efd9922d9f4b666d1f",
+        "hs-order-api-private-adjacent": "f2ca1724147f96d65f12204d2a38c105f7b57564beabfa28801d2ec29ffe3fb7",
+        "hs-order-api-private-repeats": "8f9830348a76fbe42dcdbe82b3b40e5d1e6ba38ad5f466e9e4e3aa1dee5617d2",
+        "hs-order-array-api-across": "32e6e704eba503918368c0ad760b69e5e4bdbf990a33887136f7bdfbacbd1f7f",
+        "hs-order-array-api-adjacent": "c243d01a9a07261176a11d4db42e1cb810563a8501d0d29464477f2426fb485b",
+        "hs-order-array-api-repeats": "b86e8de8365378d3984a0437ff114cc74ce981184d08c04951d15267b5516e0c",
+        "hs-order-date-api-across": "ef472f57949982a92a75ab5f81f6fe772499535db5830a10e58822b3a7ca8399",
+        "hs-order-date-api-adjacent": "5500c866426235a1acdaf58f08c98a1f2e929f21cd64b648a5e56301c9de9efb",
+        "hs-order-date-api-repeats": "3fe052eed9c6f5a90b086ddf42a0bf2af4521bb0efa2b47b77dff0d830f982ec",
+        "hs-order-nan-api-across": "3c6c630a444e24f2248b80687301c7ad9ab40f6b454f1e1ad2a6abf18c91548f",
+        "hs-order-nan-api-adjacent": "92f12d785a2b55aecbaef9ceb8ed904e3075e700c6992d89b232e9eb3cab8b15",
+        "hs-order-nan-api-repeats": "b7c28a509402b8758dbb5d0fddb93f585c93dc51deaa99661c641840e54cb061",
+        "hs-order-private-api-across": "2ada6f08645c4a826a0d21e89e796e9c0b85484910ea8f38865fd665629cbaf9",
+        "hs-order-private-api-adjacent": "ee78b3e65a57e67ca80bc195dd237d143ee2bda8da85794aa4d1c6bdaf65f838",
+        "hs-order-private-api-repeats": "340b143066b023ede49e45be09c5db1ca7b7dca5ede3454952dd49a58867775c",
+        "syntax-object-later": "29dbd5e4a0a5755d2fbecf983efa74cce817384b993147976afbb3e50fd2de46"
+      }
+    },
+    {
+      "revision": "784d022f837acf8fd31d1fd9800cafa74a282cdf",
+      "reason": "Use the captured value for an omitted arrow function parameter. Each probe applies the default of 7 and returns 9 in both output modes.",
+      "cases": {
+        "closures-defaults-arrow-bundle": "29548275864c7bd72e46e8b27d7ca705a03642083f42c3cef322f3ab8da4cf17",
+        "closures-defaults-arrow-individual": "a0c1b32e93266a6e36cf6422232818aa97a738e03f3479204b68b51a5924c287",
+        "closures-defaults-local-bundle": "f09dd054bca7a6df9976074d708abc247e438a2d9bc93bcc6393e6cfa5410da1",
+        "closures-defaults-local-individual": "ef5d8915d6588859dd7f3cf0df6e5ef11288b2a8cc18862090e5eb6700a11cb9",
+        "closures-defaults-method-bundle": "0e7b24154f12cca6e1090a6b2085a9f973d6407e25165a56f0fe986e65cb8b81",
+        "closures-defaults-method-individual": "cd2223fe3760049a7a582c1854c3cef57954e54e98b4bb2ce2825e113af43152",
+        "closures-defaults-module-bundle": "dc403366388116d847e4a7f7e175fcf2915db5ff6f66886d90c4819d7f4eedd6",
+        "closures-defaults-module-individual": "cac32e35b83a4a3b38c228c7caa8ba2c0a4dd4b96b78b5d580fdc3934a307378",
+        "closures-defaults-optional-bundle": "4f90b2ee0369c9fd01a174e47d01b1785926838980c5b861c9dffe1d4550460a",
+        "closures-defaults-optional-individual": "ba31508dff719d554976b6c5f1bccb919e339a5a4c5b4da3b20125504ed253fd",
+        "closures-defaults-parameter-bundle": "e6050d2a1f7c90f3b599503ce79399a8b05e9f8b10f81350341227e39274f6da",
+        "closures-defaults-parameter-individual": "d833a9ea4d0887a7caec59ba0f4615d03db0a898729528810d62d016ea3be201",
+        "closures-defaults-plain-bundle": "0ab3c2ea75be9e84e6450d743616e5640cc46b862a1a864a33eebcd7989d9e9c",
+        "closures-defaults-plain-individual": "f6a74ae759ad66e5c45d6bdacf223caa69674bc4fd5c25394314a1f542decb4a",
+        "closures-defaults-reserved-bundle": "f309ba9843ed6564d645362d0c66416a9136334a1738682e9b643fc1f7eae008",
+        "closures-defaults-reserved-individual": "f0e5a2bc9f435b8cf729eef0cdcd0db2030caa4482f9789435410da59f572e10"
+      }
+    },
+    {
+      "revision": "784d022f837acf8fd31d1fd9800cafa74a282cdf",
+      "reason": "Resolve the namespace member to the exported function. Direct and captured calls return 9 in bundled and individual output.",
+      "cases": {
+        "modules-resolution-namespace-closure-bundle": "54311d39b6c4d0bbf7db4c210229865e4c02bd7c4f26b66f619a9c00e9d0e098",
+        "modules-resolution-namespace-closure-individual": "cfe73413524ac42ef7630f76a26bf26f069b9a9ad5e4ebb6fd12ba83ac0a50e7",
+        "modules-resolution-namespace-direct-bundle": "c3e80d8ede8daa039936b0fcc41da60948d87ce76e6d0d9e40b43fb3e614e620",
+        "modules-resolution-namespace-direct-individual": "c76231d46c7bd620322d4f9b0fd02206bb0424cda72059f6b19ecf807c6180ee"
+      }
+    },
+    {
+      "revision": "784d022f837acf8fd31d1fd9800cafa74a282cdf",
+      "reason": "Reject the unresolved side-effect import with HS-1165 at the module specifier in bridge.ts. Exit with status 1 before emitting files or running the program.",
+      "cases": {
+        "modules-resolution-unused-closure-bundle": "e9a0caf5ddad1f17873d2ecfe8c05e79210e2287047b1ff4cbae40b1c36fde51",
+        "modules-resolution-unused-closure-individual": "49ecb5ba3051ecb4286ddc7b30cf0e6c815c6e7bdc7e21c1f60cf6bd435b1d6c",
+        "modules-resolution-unused-direct-bundle": "2ff1ce2db6dfed65c8fc743706058dfcff7d172040658e3bd8524f18b4c05770",
+        "modules-resolution-unused-direct-individual": "484d3a4855cb0b36c39a54118a42556d1200130f0b3a0e1a115f3aaa98e45ae0"
+      }
+    },
+    {
+      "revision": "784d022f837acf8fd31d1fd9800cafa74a282cdf",
+      "reason": "Give classes whose names differ only in case distinct BrightScript builders and matching reflection entries. The program initializes and returns 8.",
+      "cases": {
+        "syntax-extra-collision-dependency": "c5966590688df7ed263a14b43a6f34e5c08540be4fc6e0b2e7f6ffcc058ae2e3",
+        "syntax-extra-collision-isolated": "ce428f5412ce55a773721212e3176b9b25eada767e0b0c549753ba3c0299ffae",
+        "syntax-extra-collision-prior": "2916c253e20f8b00b624ca04638aa298bfc294289afd25e0b9cd94800f3d292d"
+      }
+    },
+    {
+      "revision": "784d022f837acf8fd31d1fd9800cafa74a282cdf",
+      "reason": "After reassignment, use the current string or array value for indexed access. The array probe returns its first element, 7.",
+      "cases": {
+        "union-array-invalidated": "306bf27c12827deb3840bf0ebceb0b2302eda8dfbc108f119013b105deb6a163"
+      }
+    },
+    {
+      "revision": "784d022f837acf8fd31d1fd9800cafa74a282cdf",
+      "reason": "Preserve numeric unary plus and use a Double exponent. The expression +(3 ** 2) evaluates to 9.",
+      "cases": {
+        "test262-value-622-3879d5ba8b44": "af0197f69d8f196afd06718723cf2d66e302a52afa64dee128ce8b92618324e7"
+      }
+    },
+    {
+      "revision": "784d022f837acf8fd31d1fd9800cafa74a282cdf",
+      "reason": "Group exponentiation from the right and use Double exponents. The expression 2 ** 3 ** 2 evaluates to 512.",
+      "cases": {
+        "test262-value-743-ca32dbe23101": "5ce6969bb398bf2e34a971c559a811a0f66f8fba595d757af616596dbe8f6fb8"
+      }
+    },
+    {
+      "revision": "784d022f837acf8fd31d1fd9800cafa74a282cdf",
+      "reason": "Return the JavaScript typeof results for null and void 0, respectively \"object\" and \"undefined\".",
+      "cases": {
+        "test262-value-411-bea6f84403c1": "69b1cd508162ca9592c5f338fb317a0070839a24e0061fabdb19686f685ea951",
+        "test262-value-489-7f0220befcd4": "9be6b2f428a77350e2e65403e8e67a0b977e90a52748df0079e7a4333c8d1741"
+      }
+    },
+    {
+      "revision": "784d022f837acf8fd31d1fd9800cafa74a282cdf",
+      "reason": "Return the new array length when the result of push is used. Each probe appends one item to a two-element array and returns 3.",
+      "cases": {
+        "narrowing-array-alias-any": "1310e3d810c057d7637d78437258f31cb975ad86dee0484b3c2810b5afe3409a",
+        "narrowing-array-alias-unknown": "66f75d41014c384852fd41725e9369ceba8a0f2c85542c31f3f6a192920514cb",
+        "narrowing-array-branch-any": "9699e84791c648e9c35b81a9481e6da52adb4c4b3838c6f432004569937ab5f4",
+        "narrowing-array-branch-unknown": "c309083bb9acdce086891461b2e41bb0dad34a10faf9cbe2ff496d39ec6bd374",
+        "narrowing-array-closure-any": "20e3c03ff6ef68bf17a7b92f617c117a4edd767f8f3daec7170a1436e1d2a6e9",
+        "narrowing-array-closure-unknown": "5c8c72ebdcc0a5431696463024f96b61cf84cc6b82a45ae813bfd8812e42d543",
+        "narrowing-array-conditional-any": "5129c01381966064f59a8c59ed80581b57d86e8fbaeb2a69cbe22d432d03d897",
+        "narrowing-array-conditional-unknown": "4d5f681c3b1cec73605028c7a191e4fe25a99464019dd297047143098c660f8b",
+        "narrowing-array-exit-any": "1e324d50595f9a112a0b455f6c60dea210acd3d99214e433b2e7c84097919f30",
+        "narrowing-array-exit-unknown": "b7038c9f692fb4b8d25f74877635b80cb824a188204c8708997e00d017c8a7f9"
+      }
+    },
+    {
+      "revision": "784d022f837acf8fd31d1fd9800cafa74a282cdf",
+      "reason": "Emit the exact JavaScript Number.EPSILON value of 2^-52 as a BrightScript Double. Keep HS-1065 at the original range and describe Float rounding accurately.",
+      "cases": {
+        "syntax-number-alone": "f247ae556d1fa2a4685d029cf6cd3d24dad3058efd783dc22f018ac5fe07a9b1",
+        "syntax-number-async": "edca30f865c60a4eb2b91d9c2e5728754b60a75ba379c4230520e7bfe0428500",
+        "syntax-number-prior": "ad2c5282d2ce46cf3a417182af39b6ecbcc816923014bd1024db5354f24e4086"
+      }
+    },
+    {
+      "revision": "784d022f837acf8fd31d1fd9800cafa74a282cdf",
+      "reason": "Update the HS-1065 wording for the exact Number.EPSILON value. The preceding HS-1163 error still rejects this program without generating files.",
+      "cases": {
+        "syntax-number-later": "8aaaef55a88ceb4cc364fae07a2623d44520280b773791abd2598afac955a6a1"
+      }
+    },
+    {
+      "revision": "784d022f837acf8fd31d1fd9800cafa74a282cdf",
+      "reason": "Use Double exponents for literal powers and shift the corresponding generated map columns. These probes retain their JavaScript results and source locations.",
+      "cases": {
+        "test262-value-340-2352242f8837": "e5c199b50ac2a0b380d804a4863b68e4b11d29ab89e4ce05bb8c1b811dda4176",
+        "test262-value-387-8abdc0cea16c": "a135b825b3bacc659bda0268ecfdb9f2f30593b8817776e96968060ca249cebf",
+        "test262-value-509-a991fa7bb94d": "036cec879454bcca2678c09a5aebe31c1a19a257bb4d6b5fbdb5ee7ad1ba348f",
+        "test262-value-566-736ce3585969": "f86162bf8ee00a30a34215643d88469bbda1800ada5acee0675702e78cdb493b",
+        "test262-value-569-2e62679f33f1": "c1e264b516276f5f65f03aeca0acc8f9b2217f74ba5cf1f29e32c9bc0e98c17d",
+        "test262-value-623-24246739174c": "cf61711ffc7c55d4820ee2f033a686d3904e9cf9ecd0b27c531dd1fa1259bcae",
+        "test262-value-673-2712553f90fc": "0916b0ed8979bb228cb96a836dea00d02f84e384f2aa141024cbe1490a08594f",
+        "test262-value-678-a0a9a1d733cb": "826ef8653f6ea2bea0e18b4c99b5fd0cd80dbd5c260692193a3ea607ff1f151f",
+        "test262-value-728-b01f0d7fce53": "974f34abecd05327d75c2171b93146697db4007bc5ea6c87e7512bf3bc2aa0fa",
+        "test262-value-804-41b30730b502": "04ecf3185737214a6b4aeaf0bb0bdb04f2e966263ad72a4ee725398c24c89e79"
+      }
+    },
+    {
+      "revision": "784d022f837acf8fd31d1fd9800cafa74a282cdf",
+      "reason": "Recover the malformed decorator before await and replace the project-level HS-1000 assertion with TS1109, TS1146 and TS2304 in source order. Keep the failed exit and empty output.",
+      "cases": {
+        "parser-decorator-await": "c98c1a1b8a3711fee53d91acd1d18ccea8600ea22672427d93dd55854e300f0b"
+      }
     }
   ]
 }

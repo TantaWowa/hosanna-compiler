@@ -111,7 +111,9 @@ it('sanity: rejects modules-resolution-unused-direct-bundle before execution in 
   });
   const row = await runCase(worker, fixture, ['candidate']);
   const result = row.snapshots.candidate.initial;
+  checkExpectation(row, golden, worker);
   expect(row.differences).toEqual({});
+  expect(row.runtimeFailures).toEqual({});
   expect(result.exit).toBe(1);
   expect(result.files).toEqual({});
   expect(result.runtime).toBeUndefined();
