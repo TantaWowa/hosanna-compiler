@@ -294,11 +294,12 @@ function emitMember(node: MemberExpression | OptionalMemberExpression, state: Tr
 export const traverseExitHandlers: EmitHandlers<HsSourceNode | undefined> = {
   Program: (node, state) => {
     const path = state.nodePath as NodePath<Program>;
-    const body = state.moduleManager.createModuleInitializerFunction(path, state);
-    const indexHelper = path.getData<HsSourceNode>('stringArrayIndex');
-    const angleHelper = path.getData<HsSourceNode>('inverseTrig');
-    const moduleBody = indexHelper ? createSourceNode(node, [body, indexHelper]) : body;
-    return angleHelper ? createSourceNode(node, [moduleBody, angleHelper]) : moduleBody;
+    let body = state.moduleManager.createModuleInitializerFunction(path, state);
+    for (const key of ['stringArrayIndex', 'inverseTrig', 'receiverCall']) {
+      const helper = path.getData<HsSourceNode>(key);
+      if (helper) body = createSourceNode(node, [body, helper]);
+    }
+    return body;
   },
   ArrowFunctionExpression: (node, state) => {
     if ((node as any)['_hsInlineArrayCallback']) {
