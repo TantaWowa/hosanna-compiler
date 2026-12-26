@@ -21,6 +21,24 @@ such as `traverseExitHandlers.ForOfStatement`. Inspect `state.nodePath.node`
 and the generated chunks. Use `--forceRebuild` to inspect a module whose
 output would otherwise be restored from the incremental cache.
 
+### Trace an unsigned shift
+
+For the [compiler walkthrough](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-internals),
+start with the warning-only build in [differential.test.ts](../../src/tests/sanity/differential.test.ts).
+The test launches the CLI in a child process. Attach to that process to
+follow `n >>> 1` through these steps.
+
+1. In [the binary expression handler](../../src/emitter/BinaryExpression-utils.ts),
+   stop at `operator === '>>>'`. Inspect `node.tsNode` for the TypeScript
+   expression that receives [HS-1119](../../src/DiagnosticMessages.ts).
+2. In [the instruction renderer](../../src/ir/instructions.ts), find the
+   `Op.BinaryCall` mapping for `>>>`. Check the resulting helper call in
+   the bundle and the [script imports](../../src/RokuSourceGenerator.ts)
+   in the component XML.
+3. If the call is correct but its result is wrong, inspect
+   [`hs_unsigned_right_shift`](../../src/hs_bridge_core.brs) and the
+   [integer boundary tests](../../src/tests/operators/bitwise-int32.test.ts).
+
 ## Inspecting generated mappings
 
 [Resolved instructions](../../src/ir/instructions.ts) carry BrightScript
@@ -41,9 +59,8 @@ result with `source-map` for individual modules and multi-source bundles.
 
 ## Running tests
 
-Use the [focused Vitest commands](../../AGENTS.md#focused-tests) for a file
-or a named example. Keep the file path when filtering by name and check
-which examples ran. Use `npm run test:sanity` for routine validation.
+See [testing the compiler](testing.md) to select a regression test or
+compare two compiler builds. Use `npm run test:sanity` for routine validation.
 Reserve the full local suite (`npm test`) for an explicit request.
 
 Tests transpile TypeScript and execute the generated BrightScript in-process.

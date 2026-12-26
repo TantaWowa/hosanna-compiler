@@ -7,6 +7,17 @@ Hosanna compiles TypeScript to BrightScript for Roku. The package includes the
 Hosanna UI supports Roku as its only application platform. Browser-based
 development tools emulate Roku for development and testing.
 
+## Developer guides
+
+- [How the compiler works](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-internals)
+  follows one TypeScript expression through to the generated Roku code.
+  [Debugging the transpiler](docs/developing/developer-tips.md) shows where
+  to set breakpoints in this checkout.
+- [Compiler test coverage](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-testing)
+  walks through an execution test and an incremental build. See
+  [testing the compiler](docs/developing/testing.md) for the test sources,
+  regression results and how to reproduce a failure.
+
 ## Install the compiler
 
 Install the native compiler and pin the resolved version in your project.
