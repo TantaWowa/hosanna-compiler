@@ -128,6 +128,36 @@ describe('async/await: branches and classes', async () => {
     expectAllPass(suite);
   });
 
+  it('maps a required async method signature back to its method and parameter', async () => {
+    const source = new HsTestFile('source/main.ts', `
+      // hs:no-module
+      import { HsPromise } from './promises';
+      class Task { async loadValue(n: number) { return await n; } }
+      function _main() {
+        const output: number[] = [];
+        new Task().loadValue(7).then(n => { output.push(n); });
+        ht_asyncDrain();
+        ht_return(output);
+      }
+    `);
+    await transpileAndRunBrs([getPromisesCode(), source], [7], true, undefined, false, ASYNC_ON);
+
+    const signature = 'instance.loadValue = function(n)';
+    const lines = source.hsFile.transpiledCode.split('\n');
+    const row = lines.findIndex(line => line.includes(signature));
+    const original = source.contents.split('\n');
+    const method = original.findIndex(line => line.includes('async loadValue'));
+    expect(row).toBeGreaterThanOrEqual(0);
+    await SourceMapConsumer.with(source.hsFile.sourceMap.toJSON(), null, map => {
+      const start = lines[row].indexOf(signature);
+      const location = (offset: number) => map.originalPositionFor({ line: row + 1, column: start + offset });
+      const owner = { line: method + 1, column: original[method].indexOf('async') };
+      expect(location(0)).toMatchObject(owner);
+      expect(location(signature.length - 2)).toMatchObject({ line: method + 1, column: original[method].indexOf('n: number') });
+      expect(location(signature.length - 1)).toMatchObject(owner);
+    });
+  });
+
   it('retains the private step and the borrowed receiver across an await', async () => {
     await transpileAndRunBrs([
       getPromisesCode(),

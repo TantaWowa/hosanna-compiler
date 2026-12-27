@@ -192,7 +192,7 @@ export function generateClassBuilder(node: ClassDeclaration, className: string, 
           classChunks.push(indentNode(member, `instance.${methodName} = ${name}\n`));
           classChunks.push(indentNode(member, `instance.${asyncParts.stepName} = ${name}_step\n`));
         } else {
-          classChunks.push(indentNode(member, `instance.${methodName} = function(`), asyncParts.params, ')\n',
+          classChunks.push(indentNode(member, [`instance.${methodName} = function(`, asyncParts.params, ')\n']),
             asyncParts.wrapperBody(`m.${asyncParts.stepName}`), state.newline);
           classChunks.push(indentNode(member, `instance.${asyncParts.stepName} = `), asyncParts.step(), state.newline);
         }
