@@ -17,6 +17,8 @@ A separate comparison checked **8,142 projects** against reviewed expectations.
 | In the handbook | In this checkout |
 | --- | --- |
 | [Architecture](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-internals) and [a two-module lab](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-output) | [Trace the compiler and debug generated code](docs/developing/developer-tips.md) |
+| [Reporting a compiler bug](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-testing#report-a-compiler-bug-and-remove-the-workaround) | [Collect reports with `console.transpileError`](#collect-workaround-reports) and remove temporary polyfills |
+| [Linter and diagnostics](https://tantawowa.github.io/hosanna-ui/docs/tools-linter-and-diagnostics) | [Read ESLint and compiler output](#compiler-and-lint-diagnostics) |
 | [Language limits and workarounds](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-language) | [Check dynamic values](#migrating-unsafe-operations-on-any-hs-1163) and [choose equality semantics](#strict-object-equality) |
 | [Incremental builds](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-incremental) | [Compare an edit with a clean build](#check-an-edit-against-a-clean-build) |
 | [Test coverage](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-testing) and [how the tests stay fast](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-test-speed) | [Select tests and reproduce the results](docs/developing/testing.md) |
@@ -202,6 +204,176 @@ differences from JavaScript Promise and event-loop behavior.
 Read the [async/await reference](docs/async-await-status.md) for supported syntax,
 diagnostics, compatibility limits, and performance measurements before enabling
 the option.
+
+## Collect workaround reports
+
+If a compiler bug forces you to write a temporary polyfill or rewrite valid
+TypeScript, put `console.transpileError` beside the workaround. **The report
+doesn't block the build.** You can keep shipping the working code, gather
+the reports in one rebuild and find each workaround again after a fix ships.
+
+For example, an older compiler produced `64` for `2 ** 3 ** 2` instead of
+`512`. The [handbook example](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-testing#report-a-compiler-bug-and-remove-the-workaround)
+shows how to record that bug while computing the exponent separately.
+Save this as `src/app/probe.ts` to try it.
+
+```ts
+export function probe() {
+  console.transpileError(
+    "Chained powers return 64 on Roku. Expected 512.",
+    "return 2 ** 3 ** 2;",
+    "return 2 ^ 3 ^ 2",
+    "Calculate the exponent in a separate statement."
+  );
+  const exponent = 3 ** 2;
+  return 2 ** exponent;
+}
+```
+
+Pass the symptom and original TypeScript as string literals. The faulty
+BrightScript and the workaround description are optional. If you don't
+have the generated code, pass `undefined` third and describe the workaround
+fourth. The compiler reads the strings at build time, so keep runtime
+values out of them.
+
+### Gather and file reports
+
+From a Hosanna starter app with generated sources in place, force a rebuild
+to include unchanged files. Save the log locally.
+
+```sh
+npm exec -- hsc --version
+npm exec -- hsc --project platforms/hsconfig-roku.json --forceRebuild > hsc.log 2>&1
+```
+
+Search `hsc.log` for ` - transpileError`. The compiler prints the issue tracker
+URL, each report and nearby source lines. For single-line fields like these,
+this optional command extracts one copy of each report without the context.
+
+```sh
+awk 'BEGIN { RS = ""; ORS = "\n\n" } / - transpileError\n/ && !seen[$0]++' hsc.log
+```
+
+The report for `probe.ts` reads as follows.
+
+```text
+src/app/probe.ts lines 2-7, cols 2-3 - transpileError
+Description: Chained powers return 64 on Roku. Expected 512.
+Source Code: return 2 ** 3 ** 2;
+Transpiled Code: return 2 ^ 3 ^ 2
+Workaround: Calculate the exponent in a separate statement.
+```
+
+`Transpiled Code` is the **old output you supplied**. The marker emits
+no runtime log call. The compiler generates this BrightScript for the
+workaround.
+
+```brightscript
+exponent = 3 ^ 2#
+
+return 2 ^ exponent
+```
+
+Nothing gets submitted automatically. Check each report for private code
+and secrets, then paste it and the compiler version into a
+[compiler issue](https://github.com/TantaWowa/hosanna-compiler/issues).
+If you need to share details privately, [contact us](https://tantawowa.github.io/hosanna-ui/docs/thanks-contact-us).
+Keep the marker beside the workaround so a rebuild points back to it.
+
+### Retire the polyfill after upgrading
+
+Use the file and line in the report to find the temporary code. Restore
+the original TypeScript and run a regression test on the new compiler.
+For `probe`, replace the marker and temporary calculation with
+`return 2 ** 3 ** 2;`. The fixed compiler emits `return 2 ^ (3 ^ 2#)`.
+Verify that `probe()` returns `512` and the report disappears on rebuild.
+Keep the test. For a shared polyfill, migrate and test each caller before
+deleting the helper.
+
+## Compiler and lint diagnostics
+
+Run ESLint while editing for fast feedback, then build the Roku project.
+The compiler checks types and generated code across the project. A clean
+lint run alone can't tell you whether the app builds.
+
+In a Hosanna starter app, run `npm run lint` and `npm run build:roku` for
+the full app. For a single edit, lint that file and rebuild the prepared
+project directly. In this compiler checkout, `npm run lint` checks the
+compiler's own sources.
+
+```sh
+npm exec -- eslint src/app/probe.ts
+npm exec -- hsc --project platforms/hsconfig-roku.json --forceRebuild
+```
+
+### A warning about unsigned arithmetic
+
+Try this as the contents of `src/app/probe.ts`. Both commands exit `0`
+with the starter defaults. The following output excerpts show the same
+operation under the shared code `HS-1119`.
+
+```ts
+export function half(n: number) {
+  return n >>> 1;
+}
+```
+
+```text
+ESLint
+2:10  warning  HS-1119: Unsigned right shift (`>>>` / `>>>=`) is transpiled to hs_unsigned_right_shift (polyfill). …
+
+hsc
+src/app/probe.ts lines 2-2, cols 9-16 - warning HS-1119: UnsignedRightShiftPolyfill: …
+Warnings: 1
+Build succeeded
+```
+
+The compiler emits `return hs_unsigned_right_shift(n, 1)`. Check whether
+you want unsigned arithmetic. For example, `half(-1)` returns `2147483647`.
+If that's intentional, keep a test for it. If you meant division, use `n / 2`.
+
+### An error for an unsupported string method
+
+Replace the file with this example. Both commands exit `1` with the
+starter defaults.
+
+```ts
+export function title() {
+  return "Pilot".normalize();
+}
+```
+
+```text
+ESLint
+2:18  error  HS-1109: String instance method "normalize" is not supported in Hosanna/BrightScript  @hosanna-eslint/no-unsupported-string-methods
+
+hsc
+src/app/probe.ts lines 2-2, cols 9-28 - error HS-1109: StringInstanceMethodNotSupported: string instance method "normalize" is not supported on Roku
+Errors: 1
+```
+
+For this ASCII literal, return `"Pilot"` directly. If your app needs
+Unicode normalization, normalize the text before sending it to Roku.
+
+### How developers and agents should act on the output
+
+- **Check both exit codes.** Fix errors first, rerun both tools and test
+  the affected behavior. A search for `error` can flag a successful build.
+  The `console.transpileError` example above passes ESLint and `hsc` with
+  exit code `0`. Collect those reports separately from failures.
+- **Match by file, operation and `HS-` code.** Columns can differ as above.
+  For automation, run `npm exec -- eslint src/app/probe.ts --format json`.
+  Read `filePath` and each message's `ruleId`, `line`, `column`, `message` and
+  `severity` (`1` warning, `2` error). For example, the warning above has
+  `ruleId` `@hosanna-eslint/no-unsigned-right-shift` and `HS-1119` in its
+  message. Keep compiler-only findings too.
+- **Review warnings against the app's requirements.** ESLint's
+  `--max-warnings 0` makes warnings fail that lint run. In `hsc`,
+  `--diagnosticLevel error` hides ordinary warnings. To change the severity
+  of a particular diagnostic, use [diagnosticSeverityOverrides](#persistent-hsc-diagnostic-config).
+  Prefer a tested fix. If a warning is intentional, use the narrowest
+  [supported suppression](https://tantawowa.github.io/hosanna-ui/docs/tools-linter-and-diagnostics#suppression-syntax)
+  only after verifying the behavior.
 
 ## Persistent `hsc` diagnostic config
 
