@@ -68,8 +68,10 @@ export function receiverField(member: ClassMethod) {
   if (getChunksText(chunks(expr)) === `m.${field}`) return field;
 }
 
+type NativeReceiverMode = 'optional' | 'explicit' | 'unused';
+
 export function receiverMethod(node: Node, state: TranspileState, build: (id: string, receiver: string) => Chunks,
-  mode: 'optional' | 'explicit' | 'unused') {
+  mode: NativeReceiverMode) {
   const program = state.nodePath.findParent(path => path.isProgram());
   const definitions = program.getData<HsSourceNode[]>('receiverMethods') ?? [];
   const ids = state.file.receiverMethods ??= [];
@@ -78,22 +80,44 @@ export function receiverMethod(node: Node, state: TranspileState, build: (id: st
   const reserved = receiverBindings(state);
   while (reserved.has(id) || reserved.has(`${id}_impl`) || reserved.has(`${id}_step`)) id += '_';
   const receiver = receiverAlias(state);
-  if (mode === 'optional') state.file.requiresReceiverAbi = true;
+  if (mode !== 'unused') state.file.requiresReceiverAbi = true;
   ids.push(id);
   definitions.push(createSourceNode(node, build(id, receiver)));
   program.setData('receiverMethods', definitions);
   return id;
 }
 
-function hasReceiverParameter(parameters: string) {
+function nativeReceiverHeader(source: string): { signature: string; mode: NativeReceiverMode } | undefined {
+  const start = /^(?:function|sub)\s*\(\s*/i.exec(source);
+  if (!start) return;
+  const from = start[0].length;
   let depth = 0;
-  for (const match of parameters.matchAll(/"(?:[^"\r\n]|"")*"|[([{]|[)\]}]|(?:^|,)\s*m\s*=/gi)) {
-    const first = match[0][0];
-    if ('([{'.includes(first)) depth++;
-    else if (')]}'.includes(first)) depth--;
-    else if (first !== '"' && !depth) return true;
+  let receiverParameter = false;
+  const parameters = source.slice(from);
+  for (const match of parameters.matchAll(/"(?:[^"\r\n]|"")*"|[([{]|[)\]}]|(?:^|,)\s*m\s*=|['"\r\n]/gi)) {
+    const token = match[0];
+    if (token.startsWith('"') && token.length > 1) continue;
+    if ('([{'.includes(token)) {
+      depth++;
+    } else if (')]}'.includes(token)) {
+      if (depth > 0) {
+        depth--;
+        continue;
+      }
+      const suffix = /^\)(?:[ \t]+as[ \t]+\w+)?(?=[ \t]*(?:\r?\n|:|'))/i.exec(parameters.slice(match.index));
+      if (!suffix) return;
+      const optional = match.index > 0;
+      if (optional && !/^\w+[$%&!#]?\s*=/.test(parameters)) return;
+      return {
+        signature: source.slice(0, from + match.index + suffix[0].length),
+        mode: !optional ? 'explicit' : receiverParameter ? 'unused' : 'optional',
+      };
+    } else if (token.endsWith('=')) {
+      if (depth === 0) receiverParameter = true;
+    } else {
+      return;
+    }
   }
-  return false;
 }
 
 export function lowerNativeReceivers(text: string, node: Node, state: TranspileState) {
@@ -110,19 +134,19 @@ export function lowerNativeReceivers(text: string, node: Node, state: TranspileS
       const from = start.pop();
       const end = match.index + offset + token.length;
       const source = code.slice(from, end);
-      const header = /^(function|sub)\s*\(\s*(?:(\w+[$%&!#]?\s*=[^\r\n]*?)\s*)?\)(?:[ \t]+as[ \t]+\w+)?(?=[ \t]*(?:\r?\n|:|'))/i.exec(source);
+      const header = nativeReceiverHeader(source);
       if (!header) continue;
-      const mode = !header[2] ? 'explicit' : hasReceiverParameter(header[2]) ? 'unused' : 'optional';
+      const { mode } = header;
       const id = receiverMethod(node, state, (name, receiver) => {
-        let signature = header[0].replace(/\s*\(/, ` ${name}(`);
+        let signature = header.signature.replace(/\s*\(/, ` ${name}(`);
         if (mode === 'optional') {
           signature = signature.replace(/"(?:[^"\r\n]|"")*"|\.[ \t]*m\b|\bm\b/gi,
             token => token.toLowerCase() === 'm' ? 'hs_receiver_target(m)' : token);
           signature += ' : m = hs_receiver_target(m)';
         } else if (mode === 'explicit') {
-          signature = signature.replace(/\(\s*\)/, `(${receiver} = m)`) + ` : m = ${receiver}`;
+          signature = signature.replace(/\(\s*\)/, `(${receiver} = invalid)`) + ' : m = hs_receiver_target(m)';
         }
-        return `\n${signature}${source.slice(header[0].length)}\n`;
+        return `\n${signature}${source.slice(header.signature.length)}\n`;
       }, mode);
       code = code.slice(0, from) + id + code.slice(end);
       offset += id.length - source.length;

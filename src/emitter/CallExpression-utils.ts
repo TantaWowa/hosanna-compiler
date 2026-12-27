@@ -167,7 +167,7 @@ export function handleCallExpression(node: Call, state: TranspileState, isOption
     memberCallee.property.name === 'bind' &&
     node.arguments.length === 1 &&
     isThisExpression(node.arguments[0]) &&
-    (memberCallee.object as any)?.isSelfBoundClosureSlot === true
+    (memberCallee.object as any)?.isSelfBoundClosure === true
   ) {
     return createSourceNode(node, chunks(memberCallee.object));
   }

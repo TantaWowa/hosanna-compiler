@@ -192,7 +192,7 @@ describe('async/await: branches and classes', async () => {
     expect(expected).toHaveLength(2);
     await SourceMapConsumer.with(source.hsFile.sourceMap.toJSON(), null, map => {
       const actual = source.hsFile.transpiledCode.split('\n').flatMap((line, index) =>
-        [...line.matchAll(/hs_receiver_bind\(retained\["complete"\], retained\)/g)].map(match =>
+        [...line.matchAll(/hs_closure_pool_acquire\(retained\["complete"\], retained, invalid, "complete", true, 9\)/g)].map(match =>
           map.originalPositionFor({ line: index + 1, column: match.index + match[0].indexOf('complete') })));
       expect(actual).toMatchObject(expected);
     });

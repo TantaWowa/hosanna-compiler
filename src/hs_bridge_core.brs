@@ -12,6 +12,7 @@ function hs_core_init()
     m.__hs_receiverSources = []
     m.__hs_receiverMethods = invalid
     m.__hs_receiverPointers = []
+    m.__hs_receiverCursor = 0
     m.__hs_receiverKinds = []
     m.__hs_receiverMiss = {}
     m.__hs_receiverClasses = {}
@@ -1504,35 +1505,50 @@ function hs_receiver_resolve(fn, token)
         if m.__hs_receiverMethods[token] = fn then return fn
     end if
     methods = m.__hs_receiverPointers
-    for i = 0 to methods.count() - 1
+    kinds = m.__hs_receiverKinds
+    functions = m.__hs_receiverMethods
+    fields = m.__hs_receiverFields
+    start = m.__hs_receiverCursor
+    limitPos = methods.count()
+    if start < limitPos
+        if limitPos > start + 128 then limitPos = start + 128
+        for j = start to limitPos - 1
+            found = methods[j]
+            name = found.toStr()
+            functions[name] = found
+            field = kinds[j]
+            if type(field) = "String" or type(field) = "roString" then fields[name] = field else fields.Delete(name)
+        end for
+        m.__hs_receiverCursor = limitPos
+        if functions[token] = fn then return fn
+    end if
+    if functions[token] <> invalid then limitPos = 0
+    for i = limitPos to methods.count() - 1
         if methods[i] = fn
-            kind = m.__hs_receiverKinds[i]
-            if hs_isString(kind) then m.__hs_receiverFields[token] = kind else m.__hs_receiverFields.Delete(token)
-            m.__hs_receiverMethods[token] = fn
+            kind = kinds[i]
+            if hs_isString(kind) then fields[token] = kind else fields.Delete(token)
+            functions[token] = fn
             return fn
         end if
     end for
-    if m.__hs_receiverMiss.count() >= 64 then m.__hs_receiverMiss.clear()
-    m.__hs_receiverMiss[token] = true
+    if functions[token] = invalid
+        if m.__hs_receiverMiss.count() >= 64 then m.__hs_receiverMiss.clear()
+        m.__hs_receiverMiss[token] = true
+    end if
     return invalid
 end function
 
-function hs_receiver_bind(fn, target)
-    if not hs_isFunction(fn) then return hs_closure_bind(fn, target)
-    return hs_function_create(fn, target, invalid, false, invalid, true, 0)
-end function
-
-function hs_receiver_extract(owner, name)
+function hs_receiver_extract(owner, name, mode = 0)
     fn = owner[name]
     if not hs_isFunction(fn) then return fn
-    return hs_function_create(fn, owner, invalid, false, invalid, false, 0)
+    return hs_closure_pool_acquire(fn, owner, invalid, invalid, false, mode)
 end function
 
 function hs_receiver_invoke(fn, target, args, variadicIndex = -1)
     if m.__hs_receiverMethods <> invalid
         token = fn.toStr()
         method = m.__hs_receiverMethods[token]
-        if method <> fn and m.__hs_receiverMiss[token] = invalid then method = hs_receiver_resolve(fn, token)
+        if method <> fn and (method <> invalid or m.__hs_receiverMiss[token] = invalid) then method = hs_receiver_resolve(fn, token)
         if method = fn
             field = m.__hs_receiverFields[token]
             if field <> invalid
@@ -1540,11 +1556,9 @@ function hs_receiver_invoke(fn, target, args, variadicIndex = -1)
                 return target[field]
             end if
             if instr(1, token, "Function: __hsn") = 1 then return fn()
-            if instr(1, token, "Function: __hso") <> 1 then return fn(target)
-            if args.count() = 0 and variadicIndex < 0
-                callSite = { invoke: fn, receiver: target, __hsBorrow: hs_receiver_invoke }
-                return callSite.invoke()
-            end if
+            callSite = { invoke: fn, receiver: target, __hsBorrow: hs_receiver_invoke }
+            if instr(1, token, "Function: __hso") <> 1 then return callSite.invoke(true)
+            if args.count() = 0 and variadicIndex < 0 then return callSite.invoke()
         end if
     end if
     if variadicIndex >= 0
@@ -1561,7 +1575,7 @@ function hs_receiver_invoke(fn, target, args, variadicIndex = -1)
             if (kind = "Function" or kind = "roFunction") and member = fn then return target[field]()
         end for
         if hs_strict_equal(m, target) then return fn()
-        throw "Cannot borrow a zero-argument BrightScript method. Call it on its owner or pass the receiver as an explicit parameter."
+        throw "Cannot borrow a zero-argument BrightScript method. Call it on its owner, pass the receiver explicitly, or rebuild the library and host with the same compiler."
     end if
     key = "__hsCall"
     empty = true
@@ -1976,7 +1990,17 @@ function hs_closure_call(closure as dynamic, thisArg = invalid as dynamic, args 
     end if
     paramMode = closure.paramMode
     if thisArg = invalid or closure.isArrowFunc = true then thisArg = closure.context
+    if paramMode = 9
+        if type(fn) = "roAssociativeArray" then return hs_closure_call(fn, thisArg, args)
+        name = closure.scope
+        if thisArg = invalid then return fn()
+        member = thisArg[name]
+        kind = type(member)
+        if (kind = "Function" or kind = "roFunction") and member = fn then return thisArg[name]()
+        return hs_receiver_invoke(fn, thisArg, [])
+    end if
     if paramMode = 0
+        if type(fn) = "roAssociativeArray" then return hs_closure_call(fn, thisArg, args)
         if thisArg = invalid then return fn()
         return hs_receiver_invoke(fn, thisArg, [])
     end if
@@ -2010,6 +2034,33 @@ function hs_closure_call(closure as dynamic, thisArg = invalid as dynamic, args 
         end if
         if paramMode = 6 then return fn(thisArg, args)
         if paramMode = 7 then return fn(thisArg, closure.scope, args)
+        if paramMode <> invalid and paramMode >= 8
+            if type(fn) = "roAssociativeArray" then return hs_closure_call(fn, thisArg, args)
+            if paramMode > 9
+                maximum = paramMode mod 9
+                minimum = (paramMode \ 9) - 1
+                if args.count() > maximum
+                    args = hs_array_slice(args, 0, maximum)
+                else if args.count() < minimum
+                    padded = []
+                    padded.append(args)
+                    while padded.count() < minimum
+                        padded.push(invalid)
+                    end while
+                    args = padded
+                end if
+                if closure.scope <> invalid
+                    name = closure.scope
+                    member = thisArg[name]
+                    kind = type(member)
+                    if (kind = "Function" or kind = "roFunction") and member = fn
+                        if args.count() = 0 then return thisArg[name]()
+                        if args.count() = 1 then return thisArg[name](args[0])
+                    end if
+                end if
+            end if
+            return hs_receiver_invoke(fn, thisArg, args)
+        end if
     end if
     for each key in thisArg
         previous = thisArg[key]
@@ -2096,7 +2147,10 @@ end function
 function hs_closure_bind(closure as dynamic, thisArg = invalid as dynamic) as dynamic
     if closure = invalid then return invalid
     t = type(closure)
-    if t = "Function" or t = "roFunction" then return closure
+    if t = "Function" or t = "roFunction"
+        if type(thisArg) = "roAssociativeArray" then return hs_function_create(closure, thisArg, invalid, false, invalid, true, 8)
+        return closure
+    end if
     if t <> "roAssociativeArray" then return invalid
     if closure.__hsClosure <> true
         if closure.bind <> invalid
@@ -2113,7 +2167,7 @@ function hs_closure_bind(closure as dynamic, thisArg = invalid as dynamic) as dy
     if closure.isArrowFunc = true
         thisArg = closure.context
     end if
-    bound = hs_function_create(closure.func, thisArg, closure.initialArgs, false, closure.scope, closure.isArrowFunc, closure.paramMode)
+    bound = hs_function_create(closure.func, thisArg, closure.initialArgs, false, closure.scope, true, closure.paramMode)
     if closure.scope <> invalid then bound._hsSharedScope = true
     return bound
 end function
@@ -2137,6 +2191,7 @@ function hs_closure_rebind(closure as dynamic, thisArg = invalid as dynamic) as 
     end if
     if closure.isArrowFunc <> true
         closure.context = thisArg
+        closure.isArrowFunc = true
     end if
     return closure
 end function

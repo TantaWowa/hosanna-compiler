@@ -544,10 +544,13 @@ the original function. With at least one argument it restores the receiver
 before the method body starts. For zero arguments, the compiler identifies
 methods it can bind safely, including inline functions in `hs_native_roku`.
 
-Extracting a zero-parameter class method as a typed callback captures
-the selected function once. A later replacement on the owner does not
-change the saved callback. As with other Hosanna method callbacks,
-calling it without an explicit receiver retains the owner. Selecting a
+Extracting a typed class method with a fixed parameter list captures the
+selected function once. A later replacement on the owner does not change
+the saved callback. A callback such as an array mapper receives up to its
+declared number of arguments. Binding the method with `.bind(target)`
+also preserves that receiver across later `.call` and `.apply` calls.
+Calling a typed method callback without an explicit receiver retains
+the owner. Selecting a
 raw function through an untyped record and calling it detached keeps
 BrightScript's ordinary global `m` behavior. Use `.call(target)` to specify
 a different receiver.
@@ -568,7 +571,19 @@ tables also require ABI 2. An older callback that takes a scope or argument
 array still works. On a Roku Ultra, the compatibility path added about
 3 microseconds per call for those callbacks. An older zero-argument
 callback that needs an implicit receiver can hit the same borrowing
-restriction. Rebuild the library to use explicit receivers.
+restriction. For example, an older library can initialize successfully
+and still fail when an `AsyncCommand` registers a zero-argument
+`cancellationToken.onCancel` callback. Rebuild the library and host
+with the same compiler to use explicit receivers.
+
+The callback ABI keeps the original four scope and argument modes (0–3).
+Modes 4–7 pass the receiver first. Mode 8 forwards a raw bound method's
+arguments. Mode 9 stores a bound zero-argument method's property name in
+the closure scope slot and checks the current function identity before
+direct invocation. Higher modes encode the minimum and maximum argument counts as
+`9 * (minimum + 1) + maximum` for the runtime's zero-to-eight argument
+range. Missing required positions receive `invalid`, and omitted optional
+positions keep their defaults. These modes are internal to generated code.
 
 ## Strict object equality
 

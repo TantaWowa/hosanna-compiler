@@ -43,8 +43,8 @@ function isBareOptionalParam(param: any): boolean {
 function receiverWrapper(member: ClassMethod, state: TranspileState, params: Chunks, build: (id: string, receiver: string) => Chunks) {
   const optional = member.params.length > 0 || !!getArityPaddingText(member);
   return receiverMethod(member, state, (id, receiver) => [
-    `\nfunction ${id}(`, optional ? params : `${receiver} = m`, ')\n',
-    optional ? `  ${optionalReceiverEntry}\n` : `  m = ${receiver}\n`,
+    `\nfunction ${id}(`, optional ? params : `${receiver} = invalid`, ')\n',
+    optional ? `  ${optionalReceiverEntry}\n` : `  if ${receiver} <> invalid then m = hs_receiver_target(m)\n`,
     build(id, receiver),
   ], optional ? 'optional' : 'explicit');
 }
@@ -265,13 +265,10 @@ export function generateClassBuilder(node: ClassDeclaration, className: string, 
         methodTable ??= receiverAlias(state, '_r');
         const field = refs?.length === 1 ? receiverField(member) : undefined;
         const alias = refs?.length === 0 || field ? undefined : receiverAlias(state);
-        if (alias && refs) {
-          for (const ref of refs) ref.chunks = [alias];
-        }
         classChunks.push(indentNode(member, `instance.${methodName} = ${methodTable}[${methods.length}]\n`));
         methods.push(createSourceNode(member, [
-          indentNode(member, `function(${alias ? `${alias} = m` : ''})\n`),
-          refs ? '' : indentNode(member, `  m = ${alias}\n`),
+          indentNode(member, `function(${alias ? `${alias} = invalid` : ''})\n`),
+          alias ? indentNode(member, `  if ${alias} <> invalid then m = hs_receiver_target(m)\n`) : '',
           body,
         ]));
         methodKinds.push(alias ? '0' : JSON.stringify(field ?? ''));

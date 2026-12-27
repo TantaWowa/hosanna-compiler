@@ -268,6 +268,115 @@ function _main() {
 }`), [8, 10, 10]);
   });
 
+  it.each([
+    'alias.read(decoy)',
+    'alias?.read(decoy)',
+    'alias.read?.(decoy)',
+    'fields[key](decoy)',
+    '(fields["read"] as (ignored?: Handler) => number)(decoy)',
+    'alias.read(replace())',
+    'fields[key](replace())',
+  ])('keeps the selected receiver and method in %s', async call => {
+    await transpileAndRunBrs(receiverFiles(`
+interface Wider { read(ignored?: Handler): number; }
+class Handler {
+  value = 9;
+  read() { this.value++; return this.value; }
+}
+function _main() {
+  const item = new Handler();
+  const decoy = new Handler();
+  decoy.value = 70;
+  const alias: Wider = item;
+  const fields = item as unknown as Record<string, (ignored?: Handler) => number>;
+  const key = "read";
+  const replace = () => { fields[key] = () => 2; return decoy; };
+  const result = ${call};
+  ht_return([result, item.value, decoy.value]);
+}`), [10, 10, 70]);
+  });
+
+  it('keeps explicit binding across call, apply and subsequent method replacement', async () => {
+    await transpileAndRunBrs(receiverFiles(`
+interface Wider { read(ignored?: Handler): number; }
+class Handler {
+  value = 9;
+  read() { this.value++; return this.value; }
+  own() { return this.read.bind(this); }
+  choose(other: Handler) { return this.read.bind(other); }
+}
+function _main() {
+  const item = new Handler();
+  const other = new Handler();
+  other.value = 45;
+  const decoy = new Handler();
+  decoy.value = 70;
+  const alias: Wider = item;
+  const read = alias.read;
+  const fields = item as unknown as Record<string, (ignored?: Handler) => number>;
+  const key = "read";
+  const own = item.own();
+  const choose = item.choose(other);
+  const bound = fields[key].bind(other);
+  fields[key] = () => 1;
+  ht_return([own.call(decoy), choose.call(decoy), bound.call(decoy),
+    read.call(other, decoy), read.apply(other, [decoy]), item.value, other.value, decoy.value]);
+}`), [10, 46, 47, 48, 49, 10, 49, 70]);
+  });
+
+  it.each(['this.read', 'this.read.bind(this)', 'this.read.bind({ value: 77 })'])(
+    'preserves a replacement arrow captured by %s',
+    async expression => {
+      await transpileAndRunBrs(receiverFiles(`
+class Handler {
+  value = 9;
+  read() { return this.value; }
+  extract() { return ${expression}; }
+}
+function _main() {
+  const item = new Handler();
+  const fields = item as unknown as Record<string, unknown>;
+  const owned = { value: 23 };
+  const arrow = () => owned.value;
+  fields["read"] = arrow;
+  const read = item.extract();
+  fields["read"] = 32;
+  ht_return([read(), read.call({ value: 13 }), arrow(), fields["read"]]);
+}`), [23, 23, 23, 32]);
+    },
+  );
+
+  it('evaluates the owner exactly once when capturing a typed method', async () => {
+    await transpileAndRunBrs(receiverFiles(`
+class Handler {
+  value = 9;
+  read() { return this.value + 1; }
+}
+function getHandler(stat: { count: number }) { stat.count++; return new Handler(); }
+function _main() {
+  const stat = { count: 0 };
+  const read = getHandler(stat).read;
+  const other = { value: 8 };
+  ht_return([read(), read.call(other), stat.count]);
+}`), [10, 9, 1]);
+  });
+
+  it.each([1, 2, 3])('restores raw fields before an arity error with %i arguments', async count => {
+    const args = Array.from({ length: count }, (_, i) => i + 3);
+    await transpileAndRunBrs(receiverFiles(`
+function _main() {
+  const owner: Record<string, unknown> = {};
+  const target = { Delete: "keep", value: 19 };
+  hs_native_roku(\`
+    owner.read = function(i,j,k,n) : m.value = -1 : end function
+  \`);
+  const read = owner["read"] as (${args.map(i => 'a' + i + ': number').join(', ')}) => number;
+  let caught = false;
+  try { read.call(target, ${args.join(', ')}); } catch (e) { caught = true; }
+  ht_return([caught, target]);
+}`), [true, { Delete: 'keep', value: 19 }]);
+  });
+
   it('leaves a receiver-independent typed method callable after extraction', async () => {
     await transpileAndRunBrs(receiverFiles(`
 class Owner {
@@ -343,6 +452,164 @@ function _main() {
   const read = owner["read"] as () => unknown;
   ht_return([read.call(owner), read.call({ value: 9 })]);
 }`), [[5, "arg, m = none"], [9, "arg, m = none"]]);
+  });
+
+  it('clears cached method names when bound callbacks are recycled and respects re-binding', async () => {
+    await transpileAndRunBrs(receiverFiles(`
+class ReaderImpl {
+  value = 7;
+  read() { return this.value; }
+  doubled() { return this.value * 2; }
+}
+function _main() {
+  const owner = new ReaderImpl();
+  const other = new ReaderImpl();
+  other.value = 23;
+  const read = owner.read.bind(owner);
+  const boundAgain = read.bind(other);
+  const result = boundAgain.call(other);
+  let cleared = false;
+  hs_native_roku(\`
+    cleared = hs_closure_recycle(read) and read.scope = invalid and read.context = invalid and read.func = invalid
+  \`);
+  const doubled = other.doubled.bind(other);
+  ht_return([result, cleared, doubled.call(owner), boundAgain()]);
+}`), [7, true, 46, 7]);
+  });
+
+  it('binds one-parameter methods once and keeps the selected callback across replacement', async () => {
+    const files = receiverFiles(`
+class ReaderImpl {
+  value = 5;
+  optional(n = this.value) { return this.value + n; }
+  required(n: number) { return this.value * n; }
+  captureOptional() { return this.optional.bind(this); }
+  captureRequired() { return this.required.bind(this); }
+}
+function _main() {
+  const owner = new ReaderImpl();
+  const optional = owner.captureOptional();
+  const required = owner.captureRequired();
+  const before = [optional(), optional(2), required(3)];
+  owner.optional = () => 44;
+  owner.required = () => 55;
+  const other = new ReaderImpl();
+  other.value = 71;
+  ht_return([before, optional.call(other), optional(8), required.call(other, 4)]);
+}`);
+    await transpileAndRunBrs(files, [[10, 7, 15], 10, 13, 20]);
+    const emitted = files[1].hsFile.transpiledCode;
+    expect(emitted).toContain('hs_closure_pool_acquire(m.optional, m, invalid, "optional", true, 10)');
+    expect(emitted).toContain('hs_closure_pool_acquire(m.required, m, invalid, "required", true, 19)');
+  });
+
+  it('pads only required callback arguments without changing the apply array or an optional default', async () => {
+    await transpileAndRunBrs(receiverFiles(`
+class ReaderImpl {
+  value = 7;
+  read(value: void, n = this.value) { return value === undefined ? n : -1; }
+}
+function _main() {
+  const owner = new ReaderImpl();
+  const read = owner.read;
+  const bound = owner.read.bind(owner);
+  const empty = [] as unknown as [void];
+  const other = new ReaderImpl();
+  other.value = 15;
+  ht_return([bound(), read.apply(other, empty), empty.length, bound.apply(other, empty), empty.length]);
+}`), [7, 15, 0, 7, 0]);
+  });
+
+  it('checks method presence in either order without allocating closures or evaluating an owner twice', async () => {
+    const files = receiverFiles(`
+interface Row { index?(n: number): number; }
+class Item {
+  index(n: number) { return n; }
+}
+function getRow(row: Row, count: { calls: number }): Row {
+  count.calls++;
+  return row;
+}
+function present(row: Row) {
+  const count = { calls: 0 };
+  const missing = getRow(row, count).index === undefined;
+  const found = undefined !== getRow(row, count).index;
+  return [missing, found, count.calls];
+}
+function _main() {
+  ht_return([present({}), present(new Item())]);
+}`);
+    await transpileAndRunBrs(files, [[true, false, 2], [false, true, 2]]);
+    expect(files[1].hsFile.transpiledCode).not.toContain('hs_receiver_extract(');
+  });
+
+  it('does not bind an absent optional getter', async () => {
+    await transpileAndRunBrs(receiverFiles(`
+interface Descriptor { get?(): number; }
+function lookup(descriptor: Descriptor) {
+  const getter = descriptor.get?.bind({ value: 17 });
+  return getter ? getter() : -1;
+}
+class ReaderImpl {
+  value = 9;
+  get() { return this.value; }
+}
+function _main() {
+  ht_return([lookup({}), lookup(new ReaderImpl())]);
+}`), [-1, 17]);
+  });
+
+  it('keeps punctuation inside quoted native defaults out of the receiver prologue', async () => {
+    await transpileAndRunBrs(receiverFiles(`
+function _main() {
+  const owner: Record<string, unknown> = { value: 5 };
+  hs_native_roku(\`
+    owner.read = function(s = "ok):next") : return s : end function
+    owner.write = function(s = "quoted ""m"", m = ignored):next")
+      return [m.value, s]
+    end function
+  \`);
+  const read = owner["read"] as () => string;
+  const write = owner["write"] as () => unknown;
+  ht_return([read.call(owner), read.call({ value: 7 }), write.call({ value: 8 })]);
+}`), ["ok):next", "ok):next", [8, 'quoted "m", m = ignored):next']]);
+  });
+
+  it.each(['', ': Reader'])('captures the selected optional method before replacement on a reader%s', async type => {
+    await transpileAndRunBrs(receiverFiles(`
+interface Reader { read(n?: number): number; }
+class ReaderImpl {
+  value = 9;
+  read(n = this.value) { return this.value + n; }
+}
+function _main() {
+  const owner${type} = new ReaderImpl();
+  const other = new ReaderImpl();
+  other.value = 7;
+  const read = owner.read;
+  const bound = owner.read.bind(owner);
+  const mapped = [1, 2].map(owner.read, other);
+  owner.read = () => 99;
+  ht_return([mapped, [1, 2].map(read, other), [1, 2].map(bound), read.call(other), bound()]);
+}`), [[8, 9], [8, 9], [10, 11], 14, 18]);
+  });
+
+  it.each(['', ': Reader'])('forwards exactly the declared arguments of a required method on a reader%s', async type => {
+    await transpileAndRunBrs(receiverFiles(`
+interface Reader { read(n: number): number; }
+class ReaderImpl {
+  value = 9;
+  read(n: number) { return this.value + n; }
+}
+function _main() {
+  const owner${type} = new ReaderImpl();
+  const other = new ReaderImpl();
+  other.value = 7;
+  const read = owner.read;
+  const bound = owner.read.bind(other);
+  owner.read = () => 99;
+  ht_return([[1, 2].map(read, other), [1, 2].map(bound), read.call(other, 1), bound.call(owner, 2)]);
+}`), [[8, 9], [8, 9], 8, 9]);
   });
 
   it('uses the borrowed receiver in a raw optional default expression', async () => {
@@ -466,7 +733,7 @@ function _main() {
     ht_return([same, other, supplied, m.entries, errors, first.value, target, message])
   \`);
 }`)], [[2, owner], [3, owner], [10, snapshot(target)], 3, [true, true, true], 2, { ...target, value: 10 },
-      'Cannot borrow a zero-argument BrightScript method. Call it on its owner or pass the receiver as an explicit parameter.']);
+      'Cannot borrow a zero-argument BrightScript method. Call it on its owner, pass the receiver explicitly, or rebuild the library and host with the same compiler.']);
   });
 
   it('calls receiver-independent non-arrow functions with call, bind and map contexts', async () => {
@@ -584,6 +851,29 @@ function _main() {
         }
       });
     }
+  });
+
+  it('checks the function identity and refreshes its field metadata on a cached name collision', async () => {
+    await transpileAndRunBrs(receiverFiles(`
+class Handler {
+  value = 5;
+  read() { return this.value; }
+  add() { return this.value + 2; }
+}
+function _main() {
+  const fields = new Handler() as unknown as Record<string, () => number>;
+  const add = fields["add"];
+  const read = fields["read"];
+  const target = { value: 7 };
+  const first = read.call(target);
+  hs_native_roku(\`
+    token = add.toStr()
+    m.__hs_receiverMethods[token] = read
+    m.__hs_receiverFields[token] = "value"
+    m.__hs_receiverMiss[token] = true
+  \`);
+  ht_return([first, add.call(target), read.call(target), target]);
+}`), [7, 9, 7, { value: 7 }]);
   });
 
   it('resolves mixed methods from large classes independently of anonymous names and prior raw misses', async () => {

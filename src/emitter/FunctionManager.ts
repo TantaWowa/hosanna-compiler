@@ -8,7 +8,7 @@ import { TranspileState } from './TranspileState.js';
 import { createSourceNode, chunks, HsIndent, HsOutdent, joinSourceNodes, isTemporaryFunction, getInvokedFunctionNode, getSourceNodeAtEndOfBlockStatement, getRootOfMemberExpression, renderFunctionObjectParameterReference } from './EmitUtils.js';
 import { HsSourceNode } from './HsSourceNode.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
-import { isClassDeclaration, isFunctionLike, isMethodDeclaration, SyntaxKind, TypeFlags, type Node, type Type } from 'typescript';
+import { isClassDeclaration, isFunctionLike, isMethodDeclaration, isMethodSignature, SyntaxKind, TypeFlags, type Node, type Type } from 'typescript';
 import { runtimeParameters } from '../typescript/runtime-parameters.js';
 import { getCachedType, isArrayType as isTsCheckerArrayType, isTsTypeStringLikeType } from '../TypeUtils.js';
 import { isTypeRoLongInteger } from './EmitUtils.js';
@@ -392,20 +392,32 @@ export class FunctionManager {
     if (node.tsNode?.[ClosureInfoFlag.IsTranspiledAsFunctionCall] || node.tsNode?.[ClosureInfoFlag.IsTranspiledAsClosure]) {
 
       const declaration = getInvokedFunctionNode(node.tsNode, state);
-      if (declaration && isMethodDeclaration(declaration) && declaration.body && isClassDeclaration(declaration.parent)
-        && !declaration.modifiers?.some(modifier => modifier.kind === SyntaxKind.StaticKeyword)
-        && runtimeParameters(declaration.parameters).length === 0 && isMemberExpression(node) && !node.computed
-        && isIdentifier(node.property) && node.object.type !== 'Super') {
+      const instanceMethod = declaration && isMethodDeclaration(declaration) && declaration.body && isClassDeclaration(declaration.parent)
+        && !declaration.modifiers?.some(modifier => modifier.kind === SyntaxKind.StaticKeyword);
+      const parameters = instanceMethod || (declaration && isMethodSignature(declaration) && !declaration.getSourceFile().isDeclarationFile)
+        ? runtimeParameters(declaration.parameters) : undefined;
+      if (parameters && parameters.length <= maxReceiverArguments && !parameters.some(parameter => parameter.dotDotDotToken)
+        && isMemberExpression(node) && !node.computed && isIdentifier(node.property) && node.object.type !== 'Super') {
+        const parent = state.nodePath.parentPath.node;
+        if (parent.type === 'BinaryExpression' && (parent.operator === '===' || parent.operator === '!==')) {
+          const other = parent.left === node ? parent.right : parent.left;
+          if (other.type === 'Identifier' && other.name === 'undefined' && !other.binding) return brsCallCode;
+        }
         state.file.requiresReceiverAbi = true;
-        if (isThisExpression(node.object)) {
-          return createClosureSourceNode(node as any, state, false, undefined, false, brsCallCode, 'm', true);
+        const minimum = parameters.reduce((arity, parameter, i) =>
+          parameter.questionToken || parameter.initializer ? arity : i + 1, 0);
+        const methodMode = methodCallbackMode(minimum, parameters.length);
+        if (isThisExpression(node.object) && instanceMethod) {
+          return createClosureSourceNode(node as any, state, false, undefined, false, brsCallCode, 'm', methodMode);
         }
         const property = createSourceNode(node.property, node.property.name);
         if (node['bindTargetNode'] && node['bindTargetNode'].type !== 'SpreadElement') {
-          node['isReceiverBind'] = true;
+          node['receiverBind'] = { name: node.property.name, mode: methodMode };
           return createSourceNode(node, [chunks(node.object), '["', property, '"]']);
         }
-        return createSourceNode(node, ['hs_receiver_extract(', chunks(node.object), ', "', property, '")']);
+        return createSourceNode(node, [
+          'hs_receiver_extract(', chunks(node.object), ', "', property, methodMode ? `", ${methodMode})` : '")',
+        ]);
       }
       const args = getFunctionPointerArguments(declaration);
       const bodyChunks = [
@@ -451,6 +463,12 @@ export class FunctionManager {
     // For now, skip cleanup to prevent errors
   }
 
+}
+
+const maxReceiverArguments = 8;
+
+function methodCallbackMode(minimum: number, maximum: number) {
+  return maximum ? (maxReceiverArguments + 1) * (minimum + 1) + maximum : 0;
 }
 
 function getFunctionPointerArguments(declaration: Node | null): string {
@@ -648,7 +666,7 @@ function getArrowDefaultInitializers(node: ArrowFunctionExpression, state: Trans
   return initializers;
 }
 
-export function createClosureSourceNode(node: FunctionExpression | ArrowFunctionExpression | FunctionDeclaration, state: TranspileState, isTemporary: boolean = false, defaultArgs: any = undefined, isArrowFunc: boolean = false, customBodyChunks: any = undefined, customM: any = undefined, methodPointer = false): HsSourceNode {
+export function createClosureSourceNode(node: FunctionExpression | ArrowFunctionExpression | FunctionDeclaration, state: TranspileState, isTemporary: boolean = false, defaultArgs: any = undefined, isArrowFunc: boolean = false, customBodyChunks: any = undefined, customM: any = undefined, methodMode?: number): HsSourceNode {
   // Slow-path helpers in concise arrow expressions must be emitted inside the
   // generated closure. Temporarily remove the generic prefix metadata so
   // createSourceNode/indentNode do not also render it outside the closure.
@@ -841,10 +859,10 @@ export function createClosureSourceNode(node: FunctionExpression | ArrowFunction
     ? ['m', closureParamUsage.paramsText].filter(Boolean).join(', ')
     : closureParamUsage.paramsText;
   if (needsThisContext) state.file.requiresReceiverAbi = true;
-  const paramMode = methodPointer ? 0 : closureParamUsage.paramMode | (needsThisContext ? 4 : 0);
+  const paramMode = methodMode ?? (closureParamUsage.paramMode | (needsThisContext ? 4 : 0));
   const closureParamModeArg = paramMode !== 3 ? `, ${paramMode}` : '';
 
-  const fnExprChunks = methodPointer ? [customBodyChunks] : [
+  const fnExprChunks = methodMode !== undefined ? [customBodyChunks] : [
     HsIndent,
     `function(`,
     closureParamList,
@@ -859,17 +877,14 @@ export function createClosureSourceNode(node: FunctionExpression | ArrowFunction
   ];
 
   const reusePlan = resolveClosureReusePlan(state, closureVars, customM);
+  const member = node as unknown as MemberExpression & EmissionNode;
+  const isSelfBoundThisMethod = Boolean(customBodyChunks && isMemberExpression(member) &&
+    isThisExpression(member.object) && isThisExpression(member['bindTargetNode']));
   if (reusePlan) {
     node['isFreshClosureAllocation'] = false;
-    const isSelfBoundThisMethod = Boolean(
-      customBodyChunks &&
-      isMemberExpression(node as any) &&
-      isThisExpression((node as any).object) &&
-      isThisExpression((node as any).bindTargetNode)
-    );
     const effectiveIsArrowFunc = isSelfBoundThisMethod ? true : isArrowFunc;
     if (isSelfBoundThisMethod) {
-      node['isSelfBoundClosureSlot'] = true;
+      node['isSelfBoundClosure'] = true;
     }
 
     let reusedSourceNode: HsSourceNode;
@@ -933,6 +948,14 @@ export function createClosureSourceNode(node: FunctionExpression | ArrowFunction
       node['transpiledCodeBefore'] = bodyPrelude;
     }
     return reusedSourceNode;
+  }
+
+  if (isSelfBoundThisMethod && isIdentifier(member.property) &&
+    (methodMode === methodCallbackMode(0, 1) || methodMode === methodCallbackMode(1, 1))) {
+    node['isSelfBoundClosure'] = true;
+    return createSourceNode(node, [
+      'hs_closure_pool_acquire(', customBodyChunks, `, m, invalid, "${member.property.name}", true, ${methodMode})`,
+    ]);
   }
 
   const boundedOwnership = resolveBoundedClosureOwnership(node, state, customBodyChunks);

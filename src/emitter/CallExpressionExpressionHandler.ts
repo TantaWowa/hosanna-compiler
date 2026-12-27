@@ -2212,9 +2212,13 @@ class FunctionCallExpressionHandler extends BaseCallExpressionHandler {
       }
       const isArrow = Boolean(property.tsNode?.[ClosureInfoFlag.IsArrowFunction]);
       const isFresh = Boolean((node.callee as any)?.object?.isFreshClosureAllocation);
-      const helperName = (node.callee as any)?.object?.isReceiverBind ? 'hs_receiver_bind'
-        : (!isArrow && isFresh) ? 'hs_closure_rebind' : 'hs_closure_bind';
+      const binding = (node.callee as any)?.object?.receiverBind;
       const thisArgChunks = node.arguments.length > 0 ? chunks(node.arguments[0]) : ['invalid'];
+      if (binding) {
+        return ['hs_closure_pool_acquire(', ...receiverExpr, ', ', ...thisArgChunks,
+          binding.mode ? `, invalid, invalid, true, ${binding.mode})` : `, invalid, "${binding.name}", true, 9)`];
+      }
+      const helperName = (!isArrow && isFresh) ? 'hs_closure_rebind' : 'hs_closure_bind';
       return [
         `${helperName}(`,
         ...receiverExpr,
