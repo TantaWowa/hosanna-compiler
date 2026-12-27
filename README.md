@@ -7,6 +7,20 @@ Hosanna compiles TypeScript to BrightScript for Roku. The package includes the
 Hosanna UI supports Roku as its only application platform. Browser-based
 development tools emulate Roku for development and testing.
 
+## Developer guides
+
+The [compiler handbook](https://tantawowa.github.io/hosanna-ui/docs/tools-transpiler)
+includes runnable examples and diagrams. The December 26, 2026 regression
+workflow passed **3,732 tests in 5 minutes 2 seconds**, with 53 skipped.
+A separate comparison checked **8,142 projects** against reviewed expectations.
+
+| In the handbook | In this checkout |
+| --- | --- |
+| [Architecture](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-internals) and [a two-module lab](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-output) | [Trace the compiler and debug generated code](docs/developing/developer-tips.md) |
+| [Language limits and workarounds](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-language) | [Check dynamic values](#migrating-unsafe-operations-on-any-hs-1163) and [choose equality semantics](#strict-object-equality) |
+| [Incremental builds](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-incremental) | [Compare an edit with a clean build](#check-an-edit-against-a-clean-build) |
+| [Test coverage](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-testing) and [how the tests stay fast](https://tantawowa.github.io/hosanna-ui/docs/tools-compiler-test-speed) | [Select tests and reproduce the results](docs/developing/testing.md) |
+
 ## Install the compiler
 
 Install the native compiler and pin the resolved version in your project.
