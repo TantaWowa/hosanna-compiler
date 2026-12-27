@@ -18,6 +18,24 @@ All five packages use the same exact version and include the
 and a README linking to their exact source commit. No license key is required.
 Package inspection excludes source archives, JavaScript bundles and source maps.
 
+## Published binary releases
+
+[2.2.0](https://github.com/TantaWowa/hosanna-compiler/releases/tag/v2.2.0) and
+[2.3.0](https://github.com/TantaWowa/hosanna-compiler/releases/tag/v2.3.0) were
+individually authorized binary releases. Their `v<version>` tags identify
+private source revisions. Each npm archive includes the Hosanna Compiler
+Binary License, `LICENSE-0BSD`, the source terms in `source-licenses/` and
+third-party notices. The package README links to the exact revision.
+
+For 2.3.0, [the validated build](https://github.com/TantaWowa/hosanna-compiler/actions/runs/52087032721)
+produced the four executables and notices. To verify the release, compare
+the five registry tarballs with the corresponding release assets. For each
+platform, compare the unpacked executable with the build artifact. The
+distribution terms and packaging metadata differ from the workflow preview.
+
+The authorization for those versions does not carry forward. The standard
+publication workflow below requires publicly readable source.
+
 ## Source availability
 
 Before the first release under these terms, verify the rights to distribute

@@ -1,8 +1,8 @@
 # Hosanna compiler
 
-Hosanna compiles TypeScript to BrightScript for Roku. The package includes the
-[`hsc` compiler](LICENSE) (MPL-2.0) and its [runtime helpers](LICENSE-0BSD)
-(0BSD). See [licensing for generated applications](LICENSING.md).
+Hosanna compiles TypeScript to BrightScript for Roku. This repository contains
+the [compiler source](LICENSE) and its [runtime helpers](LICENSE-0BSD).
+See [licensing for generated applications](LICENSING.md).
 
 Hosanna UI supports Roku as its only application platform. Browser-based
 development tools emulate Roku for development and testing.
@@ -25,17 +25,18 @@ A separate comparison checked **8,142 projects** against reviewed expectations.
 
 ## Install the compiler
 
-Install the native compiler and pin the resolved version in your project.
+Install the native compiler and commit the manifest and lockfile together.
+Use your project's Roku config for the first clean build.
 
 ```sh
-npm install --save-dev --save-exact @tantawowa/hsc
-npm exec -- hsc --project hsconfig.json
+npm install --save-dev --save-exact --include=optional @tantawowa/hsc@2.3.0
+npm exec -- hsc --version
+npm exec -- hsc --project hsconfig.json --clearCache
 ```
 
 The launcher selects a native executable for macOS or glibc Linux on x64 or
-ARM64. All four targets compile for Roku. No license key is required. Check the
-license shipped with your installed version. Earlier binary releases retain
-their original terms. See the
+ARM64. All four targets compile for Roku. HSC 2.3.0 ships under the Hosanna
+Compiler Binary License and requires no key. See the
 [installation instructions](distribution/scripts/INSTALL-INSTRUCTIONS.md).
 
 ## Build from source
@@ -519,6 +520,18 @@ with old lowercased keys or provide case-sensitive semantics for dotted reads.
 The hardware benchmark and its limits are recorded in
 [`native-spikes/property-access-bench/RESULTS.md`](native-spikes/property-access-bench/RESULTS.md).
 
+## Method receivers on Roku
+
+In HSC 2.3.0, a TypeScript `this` parameter describes the receiver and takes
+no argument slot in BrightScript. An indexed call such as `row[key](value)`
+uses `row` as its receiver. Ordinary method calls need no changes.
+
+A borrowed raw BrightScript function can observe a temporary field if the
+new receiver has no matching method. The helper can temporarily reuse an
+existing `Delete` slot. The helper restores the receiver on return and on
+exception. If a function inspects its own fields during a call, keep the
+method on its receiver or pass the data the function needs explicitly.
+
 ## Strict object equality
 
 Set `transpileOptions.strictObjectEquality: true` (or CLI
@@ -558,7 +571,9 @@ and supported forms.
 
 ## License
 
-The compiler and launcher use the [Mozilla Public License 2.0](LICENSE).
+The compiler and launcher source in this repository use the
+[Mozilla Public License 2.0](LICENSE). For the installed binaries and launcher,
+read the `LICENSE` file in your version of `@tantawowa/hsc`.
 The BrightScript runtime and Hosanna code included in your generated app
 use [0BSD](LICENSE-0BSD). You can ship proprietary apps without publishing
 your application code. Dependencies such as Hosanna UI keep their own terms.

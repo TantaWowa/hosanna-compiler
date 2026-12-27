@@ -1,8 +1,45 @@
 # Changelog
 
+## [2.3.0](https://github.com/TantaWowa/hosanna-compiler/releases/tag/v2.3.0) (2026-12-27)
+
+- HSC now generates BrightScript and source maps from a typed intermediate
+  representation. [Incremental builds](README.md#incremental-builds) reuse
+  eligible analyses, modules and outputs. Use `--clearCache` for the first
+  comparison after upgrading.
+- A failed rebuild can remove stale, unchanged files that HSC created for
+  that target. HSC preserves edited and unrelated files.
+- Long literals can span lines. Source maps track the wrapped output.
+- Parser errors point to the source. The CLI finishes writing diagnostics
+  before exiting. Valid comments and UTF-8 byte order marks no longer cause
+  the parser failures seen in earlier versions.
+- JavaScript compatibility fixes include exponentiation, numeric precision,
+  expression side effects, default arguments, object identity, namespace
+  initialization and shadowed variables in nested callbacks.
+- TypeScript `this` parameters take no argument slot. Indexed method calls
+  retain their receiver. See [method receivers on Roku](README.md#method-receivers-on-roku)
+  for the limitation when borrowing raw BrightScript functions.
+
+See [installation](README.md#install-the-compiler) and the
+[binary release terms](release-process.md#published-binary-releases).
+
+## [2.2.0](https://github.com/TantaWowa/hosanna-compiler/releases/tag/v2.2.0) (2026-12-23)
+
+- With async enabled, `await` works in `finally` blocks, conditional
+  expressions and ordinary loop bodies. With async disabled, HS-1032
+  also applies to async functions without an `await`.
+- Native packages include TypeScript's default `lib.d.ts`. Changes to
+  extended TypeScript configuration files invalidate cached results.
+
+## [2.1.0](https://github.com/TantaWowa/hosanna-compiler/releases/tag/v2.1.0) (2026-12-22)
+
+- HS-1163 reports unsafe operations on `any`. Narrow the value or supply
+  a concrete type before accessing properties, indexing or calling it.
+- Typed array spreads, string operations and common Map operations use
+  faster paths. Typed object spreads preserve evaluation order.
+
 ## 2.0.0 (2026-12-17)
 
-This is the first public source release. The compiler and CLI use MPL-2.0.
+The compiler and CLI source now use MPL-2.0.
 Hosanna runtime helpers and code fragments included in generated applications
 use 0BSD. See [licensing](LICENSING.md) for details.
 
