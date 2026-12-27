@@ -391,7 +391,7 @@ export class FunctionManager {
   getMemberExpressionFunctionPointerSafeChunks(node: (MemberExpression | OptionalMemberExpression) & EmissionNode, state: TranspileState, brsCallCode: any): any {
     if (node.tsNode?.[ClosureInfoFlag.IsTranspiledAsFunctionCall] || node.tsNode?.[ClosureInfoFlag.IsTranspiledAsClosure]) {
 
-      const declaration = getInvokedFunctionNode(node.tsNode, state);
+      const declaration = getInvokedFunctionNode(node.tsNode, state) ?? optionalMethodSignature(node.tsNode, state);
       const instanceMethod = declaration && isMethodDeclaration(declaration) && declaration.body && isClassDeclaration(declaration.parent)
         && !declaration.modifiers?.some(modifier => modifier.kind === SyntaxKind.StaticKeyword);
       const parameters = instanceMethod || (declaration && isMethodSignature(declaration) && !declaration.getSourceFile().isDeclarationFile)
@@ -463,6 +463,16 @@ export class FunctionManager {
     // For now, skip cleanup to prevent errors
   }
 
+}
+
+function optionalMethodSignature(node: Node, state: TranspileState) {
+  const checker = state.file.typeChecker;
+  const type = getCachedType(checker, node);
+  if (!type?.isUnion()) return;
+  const declaration = checker.getNonNullableType(type).getCallSignatures()[0]?.declaration;
+  if (declaration && isMethodSignature(declaration) && declaration.questionToken && !declaration.getSourceFile().isDeclarationFile) {
+    return declaration;
+  }
 }
 
 const maxReceiverArguments = 8;

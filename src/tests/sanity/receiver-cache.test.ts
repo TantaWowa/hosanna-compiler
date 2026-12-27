@@ -1,3 +1,6 @@
+import { resolve } from 'node:path';
+import { build } from '../../../scripts/differential/build.mjs';
+import { checkRuntime } from '../../../scripts/differential/probes.mjs';
 import { expect, it } from 'vitest';
 import { createModuleCacheProject } from './module-cache-project.js';
 
@@ -23,4 +26,36 @@ it('sanity: caches only written receiver methods and preserves their lookup acro
   expect(edited.status, edited.output).toBe(0);
   expect(edited.output).toContain('Reused 1 of 2 BrightScript modules');
   check();
+}, 30000);
+
+it.each([true, false])('sanity: guards optional bound methods through the CLI with strictNullChecks=%s', async strictNullChecks => {
+  const { cwd, write } = createModuleCacheProject();
+  write('tsconfig.json', JSON.stringify({
+    compilerOptions: { strict: true, strictNullChecks, skipLibCheck: true, types: [], module: 'CommonJS', target: 'ES2022' },
+    files: ['main.ts', 'other.ts'],
+  }));
+  write('diagnostics.json', '{}');
+  write('main.ts', `
+interface Descriptor { get?(): number; }
+class Meter {
+  value = 9;
+  get() { return this.value; }
+}
+function getTarget(state: { calls: number }) {
+  state.calls++;
+  return { value: 23 };
+}
+function maybe(descriptor: Descriptor) {
+  const state = { calls: 0 };
+  const target = { value: 17 };
+  const simple = descriptor.get?.bind(target);
+  const computed = descriptor.get?.bind(getTarget(state));
+  if (!simple || !computed) return [-1, state.calls];
+  return [simple(), computed(), state.calls];
+}
+export function count() { return [maybe({}), maybe(new Meter())]; }
+`);
+  const result = await build(cwd, resolve('dist/cli.js'), { group: 'receiver', probe: '$module.count()' });
+  expect(result.exit, result.stderr).toBe(0);
+  expect(checkRuntime(result.runtime, [[[-1, 0], [17, 23, 1]]]), JSON.stringify(result.runtime)).toBeUndefined();
 }, 30000);
