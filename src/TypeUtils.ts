@@ -125,7 +125,7 @@ function isSceneGraphType(checker: ts.TypeChecker, state: TranspileState, type: 
   return matches;
 }
 
-function classifyForInRhsType(checker: ts.TypeChecker, type: ts.Type): ForInRhsClass {
+function classifyForInRhsType(type: ts.Type): ForInRhsClass {
   if (type.flags & ts.TypeFlags.Any || type.flags & ts.TypeFlags.Unknown) {
     return 'unsupported';
   }
@@ -138,7 +138,7 @@ function classifyForInRhsType(checker: ts.TypeChecker, type: ts.Type): ForInRhsC
     if (nonNullish.length === 0) {
       return 'unsupported';
     }
-    const parts = nonNullish.map(t => classifyForInRhsType(checker, t));
+    const parts = nonNullish.map(classifyForInRhsType);
     if (parts.some(p => p === 'unsupported')) {
       return 'unsupported';
     }
@@ -162,11 +162,13 @@ function classifyForInRhsType(checker: ts.TypeChecker, type: ts.Type): ForInRhsC
     return 'plain';
   }
 
-  const sym = type.getSymbol();
-  const symName = sym?.name ?? '';
-  const typeStr = checker.typeToString(type);
-  if (isSceneGraphNodeTypeLabel(symName) || isSceneGraphNodeTypeLabel(typeStr)) {
-    return 'sgnode';
+  if (type.isIntersection()) {
+    if (type.types.some(part => classifyForInRhsType(part) === 'sgnode')) return 'sgnode';
+    if (type.getStringIndexType()) return 'plain';
+  }
+
+  if (isSceneGraphNodeTypeLabel(type.getSymbol()?.name ?? '') || isSceneGraphNodeTypeLabel(type.aliasSymbol?.name ?? '')) {
+    return type.getStringIndexType() && type.getProperties().length === 0 ? 'plain' : 'sgnode';
   }
 
   if (type.flags & ts.TypeFlags.Object) {
@@ -198,7 +200,7 @@ export function classifyForInRhs(state: TranspileState, right: EmissionNode, ite
     return 'unsupported';
   }
 
-  const detailed = classifyForInRhsType(checker, nonNull);
+  const detailed = classifyForInRhsType(nonNull);
   if (detailed === 'sgnode') {
     return 'sgnode';
   }

@@ -7,6 +7,23 @@ import { transpileAndRunBrs } from '../../test-utils/test-utils.js';
  * string index list, empty iteration for unsupported runtime values.
  */
 describe('FOR-IN hs_for_in_rhs runtime', () => {
+  it('visits poster dictionary keys and reads the corresponding URIs', async () => {
+    await transpileAndRunBrs([
+      new HsTestFile('source/main.ts', `
+        // hs:no-module
+        interface ISGNPoster { uri: string }
+        function _main() {
+          const posters: Record<string, ISGNPoster> = { first: { uri: 'a' }, second: { uri: 'b' } };
+          const visited: Record<string, string> = {};
+          for (const key in posters) {
+            visited[key] = posters[key].uri;
+          }
+          ht_return([ht_testResult(visited, { first: 'a', second: 'b' })]);
+        }
+      `),
+    ], undefined, true, undefined, false, { diagnosticSeverityOverrides: { 'HS-1122': 'error' } });
+  });
+
   it('plain object for-in still visits keys and supports delete-during-loop (live AA)', async () => {
     await transpileAndRunBrs([
       new HsTestFile('source/main.ts', `
