@@ -299,7 +299,8 @@ export const traverseExitHandlers: EmitHandlers<HsSourceNode | undefined> = {
       const helper = path.getData<HsSourceNode>(key);
       if (helper) body = createSourceNode(node, [body, helper]);
     }
-    return body;
+    const receivers = path.getData<HsSourceNode[]>('receiverMethods');
+    return receivers ? createSourceNode(node, [body, receivers]) : body;
   },
   ArrowFunctionExpression: (node, state) => {
     if ((node as any)['_hsInlineArrayCallback']) {

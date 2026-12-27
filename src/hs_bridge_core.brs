@@ -8,7 +8,14 @@ function hs_core_init()
     m.funcId = 0
     m.__hs_container = {}
     ' registry/runtime compatibility marker for code libraries (hs_registerReflectionData)
-    m.__hs_core_abi = 1
+    m.__hs_core_abi = 2
+    m.__hs_receiverSources = []
+    m.__hs_receiverMethods = invalid
+    m.__hs_receiverPointers = []
+    m.__hs_receiverKinds = []
+    m.__hs_receiverMiss = {}
+    m.__hs_receiverClasses = {}
+    m.__hs_receiverFields = {}
 
     m.__hs_deviceInfo = CreateObject("roDeviceInfo")
 
@@ -31,6 +38,10 @@ function hs_core_init()
             m.__hs_enums = {}
         end if
         m.__hs_modules = data.modules
+        if data.receiverMethods <> invalid
+            m.__hs_receiverSources.push(data.receiverMethods)
+            m.__hs_receiverMethods = {}
+        end if
     else
         m.__hs_class_registry = {}
         m.__hs_class_constructors = {}
@@ -111,6 +122,11 @@ function hs_registerReflectionData(libName as string, data as dynamic) as boolea
                 m.__hs_enums[key] = data.enums[key]
             end if
         end for
+    end if
+    if data.receiverMethods <> invalid
+        m.__hs_receiverSources.push(data.receiverMethods)
+        m.__hs_receiverMiss = {}
+        if m.__hs_receiverMethods = invalid then m.__hs_receiverMethods = {}
     end if
     m.__hs_libs_registered[libName] = true
     return true
@@ -1459,6 +1475,113 @@ function hs_callable_invoke(target as dynamic, name as string, args as dynamic, 
     return invalid
 end function
 
+function hs_receiver_restore(target, key, previous, empty, value)
+    if empty then target.Delete(key) else target[key] = previous
+    return value
+end function
+
+function hs_receiver_target(owner)
+    if hs_isFunction(owner.__hsBorrow) and owner.__hsBorrow = hs_receiver_invoke then return owner.receiver
+    return owner
+end function
+
+function hs_receiver_register(id, kinds, methods)
+    m.__hs_receiverClasses[id] = methods
+    if m.__hs_receiverMethods = invalid then m.__hs_receiverMethods = {}
+    m.__hs_receiverPointers.append(methods)
+    m.__hs_receiverKinds.append(kinds)
+    m.__hs_receiverMiss = {}
+    return methods
+end function
+
+function hs_receiver_resolve(fn, token)
+    if instr(1, token, "Function: __hs") = 1
+        for each loadMethods in m.__hs_receiverSources
+            for each method in loadMethods(token)
+                m.__hs_receiverMethods[method.toStr()] = method
+            end for
+        end for
+        if m.__hs_receiverMethods[token] = fn then return fn
+    end if
+    methods = m.__hs_receiverPointers
+    for i = 0 to methods.count() - 1
+        if methods[i] = fn
+            kind = m.__hs_receiverKinds[i]
+            if hs_isString(kind) then m.__hs_receiverFields[token] = kind else m.__hs_receiverFields.Delete(token)
+            m.__hs_receiverMethods[token] = fn
+            return fn
+        end if
+    end for
+    if m.__hs_receiverMiss.count() >= 64 then m.__hs_receiverMiss.clear()
+    m.__hs_receiverMiss[token] = true
+    return invalid
+end function
+
+function hs_receiver_bind(fn, target)
+    if not hs_isFunction(fn) then return hs_closure_bind(fn, target)
+    return hs_function_create(fn, target, invalid, false, invalid, true, 0)
+end function
+
+function hs_receiver_extract(owner, name)
+    fn = owner[name]
+    if not hs_isFunction(fn) then return fn
+    return hs_function_create(fn, owner, invalid, false, invalid, false, 0)
+end function
+
+function hs_receiver_invoke(fn, target, args, variadicIndex = -1)
+    if m.__hs_receiverMethods <> invalid
+        token = fn.toStr()
+        method = m.__hs_receiverMethods[token]
+        if method <> fn and m.__hs_receiverMiss[token] = invalid then method = hs_receiver_resolve(fn, token)
+        if method = fn
+            field = m.__hs_receiverFields[token]
+            if field <> invalid
+                if field = "" then return fn()
+                return target[field]
+            end if
+            if instr(1, token, "Function: __hsn") = 1 then return fn()
+            if instr(1, token, "Function: __hso") <> 1 then return fn(target)
+            if args.count() = 0 and variadicIndex < 0
+                callSite = { invoke: fn, receiver: target, __hsBorrow: hs_receiver_invoke }
+                return callSite.invoke()
+            end if
+        end if
+    end if
+    if variadicIndex >= 0
+        fixedArgs = hs_array_slice(args, 0, variadicIndex)
+        fixedArgs.push(hs_array_slice(args, variadicIndex))
+        args = fixedArgs
+    end if
+    count = args.count()
+    if count > 8 then return invalid
+    if count = 0
+        for each field in target
+            member = target[field]
+            kind = type(member)
+            if (kind = "Function" or kind = "roFunction") and member = fn then return target[field]()
+        end for
+        if hs_strict_equal(m, target) then return fn()
+        throw "Cannot borrow a zero-argument BrightScript method. Call it on its owner or pass the receiver as an explicit parameter."
+    end if
+    key = "__hsCall"
+    empty = true
+    for each field in target
+        key = field
+        empty = false
+        exit for
+    end for
+    previous = target[key]
+    target[key] = fn
+    if count = 1 then return target[key](hs_receiver_restore(target, key, previous, empty, args[0]))
+    if count = 2 then return target[key](hs_receiver_restore(target, key, previous, empty, args[0]), args[1])
+    if count = 3 then return target[key](hs_receiver_restore(target, key, previous, empty, args[0]), args[1], args[2])
+    if count = 4 then return target[key](hs_receiver_restore(target, key, previous, empty, args[0]), args[1], args[2], args[3])
+    if count = 5 then return target[key](hs_receiver_restore(target, key, previous, empty, args[0]), args[1], args[2], args[3], args[4])
+    if count = 6 then return target[key](hs_receiver_restore(target, key, previous, empty, args[0]), args[1], args[2], args[3], args[4], args[5])
+    if count = 7 then return target[key](hs_receiver_restore(target, key, previous, empty, args[0]), args[1], args[2], args[3], args[4], args[5], args[6])
+    if count = 8 then return target[key](hs_receiver_restore(target, key, previous, empty, args[0]), args[1], args[2], args[3], args[4], args[5], args[6], args[7])
+end function
+
 ' Optional-chaining variant: returns invalid when the target or the member is
 ' invalid (obj?.prop(...), obj.prop?.(...)).
 function hs_callable_invoke_optional(target as dynamic, name as string, args as dynamic, variadicIndex = -1 as integer) as dynamic
@@ -1831,12 +1954,11 @@ function hs_closure_call_native(fn as dynamic, args as dynamic) as dynamic
 end function
 
 function hs_closure_call(closure as dynamic, thisArg = invalid as dynamic, args = invalid as dynamic) as dynamic
-    if closure = invalid then return invalid
     t = type(closure)
-    if t = "Function" or t = "roFunction"
-        return hs_closure_call_native(closure, args)
+    if t <> "roAssociativeArray"
+        if t = "Function" or t = "roFunction" then return hs_closure_call_native(closure, args)
+        return invalid
     end if
-    if t <> "roAssociativeArray" then return invalid
     if closure.__hsClosure <> true
         if closure.call <> invalid
             if args = invalid then return closure.call(thisArg)
@@ -1844,64 +1966,72 @@ function hs_closure_call(closure as dynamic, thisArg = invalid as dynamic, args 
         end if
         return invalid
     end if
-    if closure._hsRecycled = true
-        if m.__hs_is_dev = true
-            throw hs_error("TypeError: Invoked recycled closure after recycling")
-        end if
-        return invalid
-    end if
     fn = closure.func
-    if fn = invalid
+    if fn = invalid or closure._hsRecycled = true
         if m.__hs_is_dev = true
+            if closure._hsRecycled = true then throw hs_error("TypeError: Invoked recycled closure after recycling")
             throw hs_error("TypeError: Invoked released closure")
         end if
         return invalid
     end if
     paramMode = closure.paramMode
-    if paramMode = invalid then paramMode = 3
-    if thisArg = invalid or closure.isArrowFunc = true
-        thisArg = closure.context
-    end if
+    if thisArg = invalid or closure.isArrowFunc = true then thisArg = closure.context
     if paramMode = 0
-        if thisArg = invalid
-            return fn()
-        end if
-        thisArg.__hsFunc = fn
-        return thisArg.__hsFunc()
+        if thisArg = invalid then return fn()
+        return hs_receiver_invoke(fn, thisArg, [])
     end if
     if paramMode = 1
-        if thisArg = invalid
-            return fn(closure.scope)
+        if thisArg = invalid then return fn(closure.scope)
+    else if paramMode = 4
+        if thisArg = invalid then thisArg = m
+        return fn(thisArg)
+    else if paramMode = 5
+        if thisArg = invalid then thisArg = m
+        return fn(thisArg, closure.scope)
+    else
+        if args = invalid
+            args = []
+        else if type(args) <> "roArray"
+            args = [args]
         end if
-        thisArg.__hsFunc = fn
-        return thisArg.__hsFunc(closure.scope)
-    end if
-    if args = invalid
-        args = []
-    else if type(args) <> "roArray"
-        args = [args]
-    end if
-    initialArgs = closure.initialArgs
-    if initialArgs <> invalid and initialArgs.count() > 0
-        invokedArgs = []
-        invokedArgs.append(initialArgs)
-        for i = 0 to args.count() - 1
-            invokedArgs.push(args[i])
-        end for
-        args = invokedArgs
-    end if
-    if paramMode = 2
-        if thisArg = invalid
-            return fn(args)
+        initialArgs = closure.initialArgs
+        if initialArgs <> invalid and initialArgs.count() > 0
+            invokedArgs = []
+            invokedArgs.append(initialArgs)
+            for i = 0 to args.count() - 1
+                invokedArgs.push(args[i])
+            end for
+            args = invokedArgs
         end if
-        thisArg.__hsFunc = fn
-        return thisArg.__hsFunc(args)
+        if thisArg = invalid
+            if paramMode = 2 then return fn(args)
+            if paramMode = 3 or paramMode = invalid then return fn(closure.scope, args)
+            thisArg = m
+        end if
+        if paramMode = 6 then return fn(thisArg, args)
+        if paramMode = 7 then return fn(thisArg, closure.scope, args)
     end if
-    if thisArg = invalid
-        return fn(closure.scope, args)
-    end if
+    for each key in thisArg
+        previous = thisArg[key]
+        thisArg[key] = fn
+        if paramMode = 2 then return thisArg[key](hs_receiver_replace(thisArg, key, previous, args))
+        if paramMode = 1 then return thisArg[key](hs_receiver_replace(thisArg, key, previous, closure.scope))
+        return thisArg[key](hs_receiver_replace(thisArg, key, previous, closure.scope), args)
+    end for
     thisArg.__hsFunc = fn
-    return thisArg.__hsFunc(closure.scope, args)
+    if paramMode = 2 then return thisArg.__hsFunc(hs_receiver_remove(thisArg, args))
+    if paramMode = 1 then return thisArg.__hsFunc(hs_receiver_remove(thisArg, closure.scope))
+    return thisArg.__hsFunc(hs_receiver_remove(thisArg, closure.scope), args)
+end function
+
+function hs_receiver_replace(target, key, previous, arg)
+    target[key] = previous
+    return arg
+end function
+
+function hs_receiver_remove(target, arg)
+    target.Delete("__hsFunc")
+    return arg
 end function
 
 function hs_closure_call_any(target as dynamic, rawArgs as dynamic) as dynamic
@@ -2540,7 +2670,7 @@ function hs_resolveAsyncFunctionPointer(s as string) as dynamic
         end if
     end function
 
-    return hs_function_create(wrapped, module, invalid, true, { __asyncFn: fn }, false)
+    return hs_function_create(wrapped, invalid, invalid, true, { __asyncFn: fn }, false)
 end function
 
 ' __HS_ASYNC_RUNTIME_START__
@@ -2648,7 +2778,7 @@ function hs_async_tryRegisterScheduler(scheduler as dynamic, gaa as dynamic) as 
 
     try
         if scheduler.timerCallback = invalid
-            scheduler.timerCallback = hs_function_create(hs_async_timerDrainRaw, scheduler, invalid, true, invalid, true)
+            scheduler.timerCallback = hs_function_create(hs_async_timerDrainRaw, invalid, invalid, true, invalid, true, 0)
         end if
         scheduler.timerId = timerService.setTimer(scheduler.timerCallback, 0, false)
         scheduler.timerService = timerService
@@ -2658,7 +2788,7 @@ function hs_async_tryRegisterScheduler(scheduler as dynamic, gaa as dynamic) as 
     end try
 end function
 
-function hs_async_timerDrainRaw(__hsScope as dynamic, args as dynamic) as dynamic
+function hs_async_timerDrainRaw() as dynamic
     scheduler = hs_async_getScheduler()
     scheduler.registered = false
     scheduler.timerId = invalid
@@ -2912,7 +3042,7 @@ function hs_async_resolveFunctionPointer(s as string) as dynamic
         return result
     end function
 
-    return hs_function_create(wrapped, module, invalid, true, { __asyncFn: fn, __asyncModule: module }, false)
+    return hs_function_create(wrapped, invalid, invalid, true, { __asyncFn: fn, __asyncModule: module }, false)
 end function
 
 ' True when v looks like an HsPromise-style thenable: an AA whose `then` member
@@ -3176,8 +3306,8 @@ function hs_async_runPromiseAssimilate(job as dynamic) as void
         return
     end if
     adoption = { promise: p, ready: false }
-    resolveCb = hs_function_create(hs_async_promiseAdoptResolveRaw, adoption, invalid, true, invalid, true)
-    rejectCb = hs_function_create(hs_async_promiseAdoptRejectRaw, adoption, invalid, true, invalid, true)
+    resolveCb = hs_function_create(hs_async_promiseAdoptResolveRaw, adoption, invalid, true, invalid, true, 6)
+    rejectCb = hs_function_create(hs_async_promiseAdoptRejectRaw, adoption, invalid, true, invalid, true, 6)
     adoptionError = invalid
     value.__hsAsyncThen = thenMethod
     try
@@ -3378,13 +3508,13 @@ function hs_async_completePromiseAdoption(adoption as dynamic, isError as boolea
     end if
 end function
 
-function hs_async_promiseAdoptResolveRaw(__hsScope as dynamic, args as dynamic) as dynamic
-    hs_async_completePromiseAdoption(m, false, args[0])
+function hs_async_promiseAdoptResolveRaw(adoption as dynamic, args as dynamic) as dynamic
+    hs_async_completePromiseAdoption(adoption, false, args[0])
     return invalid
 end function
 
-function hs_async_promiseAdoptRejectRaw(__hsScope as dynamic, args as dynamic) as dynamic
-    hs_async_completePromiseAdoption(m, true, args[0])
+function hs_async_promiseAdoptRejectRaw(adoption as dynamic, args as dynamic) as dynamic
+    hs_async_completePromiseAdoption(adoption, true, args[0])
     return invalid
 end function
 
@@ -3467,8 +3597,8 @@ end function
 function hs_async_subscribe(s as dynamic, v as dynamic) as void
     waiter = { state: s, ready: false }
     s.__hsWaiter = waiter
-    s.__hsOnResolved = hs_function_create(hs_async_onResolvedRaw, waiter, invalid, false, invalid, true)
-    s.__hsOnRejected = hs_function_create(hs_async_onRejectedRaw, waiter, invalid, false, invalid, true)
+    s.__hsOnResolved = hs_function_create(hs_async_onResolvedRaw, waiter, invalid, false, invalid, true, 6)
+    s.__hsOnRejected = hs_function_create(hs_async_onRejectedRaw, waiter, invalid, false, invalid, true, 6)
     subscribeError = invalid
     try
         v.then(s.__hsOnResolved, s.__hsOnRejected)
@@ -3480,13 +3610,13 @@ function hs_async_subscribe(s as dynamic, v as dynamic) as void
     end if
 end function
 
-function hs_async_onResolvedRaw(__hsScope as dynamic, args as dynamic) as dynamic
-    hs_async_readyWaiter(m, false, args[0])
+function hs_async_onResolvedRaw(waiter as dynamic, args as dynamic) as dynamic
+    hs_async_readyWaiter(waiter, false, args[0])
     return invalid
 end function
 
-function hs_async_onRejectedRaw(__hsScope as dynamic, args as dynamic) as dynamic
-    hs_async_readyWaiter(m, true, args[0])
+function hs_async_onRejectedRaw(waiter as dynamic, args as dynamic) as dynamic
+    hs_async_readyWaiter(waiter, true, args[0])
     return invalid
 end function
 
@@ -3740,8 +3870,8 @@ function hs_async_settle(s as dynamic) as void
         ' Legacy HsPromise.then may invoke callbacks synchronously even when
         ' already settled. The bridge callbacks only enqueue adoption jobs.
         adoption = { state: s, ready: false }
-        resolveCb = hs_function_create(hs_async_adoptResolveRaw, adoption, invalid, true, invalid, true)
-        rejectCb = hs_function_create(hs_async_adoptRejectRaw, adoption, invalid, true, invalid, true)
+        resolveCb = hs_function_create(hs_async_adoptResolveRaw, adoption, invalid, true, invalid, true, 6)
+        rejectCb = hs_function_create(hs_async_adoptRejectRaw, adoption, invalid, true, invalid, true, 6)
         adoptionError = invalid
         try
             r.then(resolveCb, rejectCb)
@@ -3795,13 +3925,13 @@ function hs_async_queueAdoption(adoption as dynamic, isError as boolean, value a
     end if
 end function
 
-function hs_async_adoptResolveRaw(__hsScope as dynamic, args as dynamic) as dynamic
-    hs_async_queueAdoption(m, false, args[0])
+function hs_async_adoptResolveRaw(adoption as dynamic, args as dynamic) as dynamic
+    hs_async_queueAdoption(adoption, false, args[0])
     return invalid
 end function
 
-function hs_async_adoptRejectRaw(__hsScope as dynamic, args as dynamic) as dynamic
-    hs_async_queueAdoption(m, true, args[0])
+function hs_async_adoptRejectRaw(adoption as dynamic, args as dynamic) as dynamic
+    hs_async_queueAdoption(adoption, true, args[0])
     return invalid
 end function
 
@@ -3873,13 +4003,13 @@ function hs_async_genThrow(err = invalid as dynamic) as dynamic
     return hs_async_genEnqueueRequest(m.__hsGenState, "throw", err)
 end function
 
-function hs_async_genWrapDoneRaw(__hsScope as dynamic, args as dynamic) as dynamic
-    if m <> invalid then m.resolve({ value: args[0], done: true })
+function hs_async_genWrapDoneRaw(promise as dynamic, args as dynamic) as dynamic
+    if promise <> invalid then promise.resolve({ value: args[0], done: true })
     return invalid
 end function
 
-function hs_async_genRejectDoneRaw(__hsScope as dynamic, args as dynamic) as dynamic
-    if m <> invalid then m.reject(args[0])
+function hs_async_genRejectDoneRaw(promise as dynamic, args as dynamic) as dynamic
+    if promise <> invalid then promise.reject(args[0])
     return invalid
 end function
 
@@ -3889,8 +4019,8 @@ function hs_async_genResolveDone(promise as dynamic, value as dynamic) as void
         return
     end if
     adopted = hs_async_resolved(value)
-    onFulfilled = hs_function_create(hs_async_genWrapDoneRaw, promise, invalid, true, invalid, true)
-    onRejected = hs_function_create(hs_async_genRejectDoneRaw, promise, invalid, true, invalid, true)
+    onFulfilled = hs_function_create(hs_async_genWrapDoneRaw, promise, invalid, true, invalid, true, 6)
+    onRejected = hs_function_create(hs_async_genRejectDoneRaw, promise, invalid, true, invalid, true, 6)
     adopted.then(onFulfilled, onRejected)
 end function
 

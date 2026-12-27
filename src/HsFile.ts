@@ -44,6 +44,8 @@ export class HsFile implements ICodeModule {
 
   isExcludedFromPlatform: boolean;
   isNotWriting = false;
+  requiresReceiverAbi?: boolean;
+  receiverMethods?: string[];
   isExplicitInput = false;
   isErrorDetected: boolean;
   debugId: string;

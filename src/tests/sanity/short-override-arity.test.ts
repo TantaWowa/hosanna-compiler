@@ -38,7 +38,11 @@ describe('sanity: shorter instance method overrides', () => {
       `),
     ]);
     const generated = suite.files.find(file => file.path === 'source/main.brs').contents;
-    expect(generated.match(/instance\.configureHeader = function\(__hsArityPad1 = invalid\)/g)).toHaveLength(2);
+    const padded = [...generated.matchAll(/function (__hso\w+)\(__hsArityPad1 = invalid\)/g)].map(match => match[1]);
+    const assigned = [...generated.matchAll(/instance\.configureHeader = (__hso\w+)/g)].map(match => match[1]);
+    expect(padded).toHaveLength(2);
+    expect(new Set(padded).size).toBe(2);
+    expect(assigned.filter(name => padded.includes(name))).toEqual(padded);
   });
 
   it('accepts the packed rest argument even when a shorter override ignores it', async () => {

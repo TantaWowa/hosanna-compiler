@@ -403,6 +403,34 @@ function _main() {
     ]);
   });
 
+  it('sanity: borrowing render and release preserves the arena lifecycle on the actual receiver', async () => {
+    await transpileAndRunBrs([new HsTestFile('source/main.ts', `
+      // hs:no-module
+      ${REUSE_CLOSURES_DECL}
+      class View {
+        value = 1;
+        @reuseClosures
+        render() {
+          const amount = this.value;
+          return () => amount + this.value;
+        }
+        release() { this.value = 0; }
+      }
+      function _main() {
+        const owner = new View();
+        const methods = owner as unknown as Record<string, unknown>;
+        const render = methods["render"] as () => (() => number);
+        const release = methods["release"] as () => void;
+        const target = { value: 9 };
+        const callback = render.call(target);
+        const result = callback();
+        const active = Object.keys(target).includes('__hsRenderArena');
+        release.call(target);
+        ht_return([result, active, owner.value, target.value, Object.keys(target)]);
+      }
+    `)], [18, true, 1, 0, ['value']]);
+  });
+
   it('sanity: escaping closures nested inside event handlers do not touch the render arena', async () => {
     await transpileAndRunBrs([
       new HsTestFile('source/main.ts', `

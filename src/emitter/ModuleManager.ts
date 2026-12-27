@@ -1,4 +1,5 @@
 import * as ts from 'typescript';
+import { receiverTable } from './receiver-methods.js';
 import {
   isArrayPattern, isCallExpression, isClassDeclaration, isClassMethod, isClassProperty, isEmptyStatement,
   isExportAllDeclaration, isExportDeclaration, isExportDefaultDeclaration, isExportNamedDeclaration,
@@ -460,11 +461,14 @@ export class ModuleManager {
       });
       return `hs_create_record([\n${pairs.join(',\n')}\n])`;
     };
+    const emitted = this.program.getFiles().filter(file =>
+      !file.isEmptyModule && !file.isExcludedFromPlatform && !file.isNotWriting && !file.isErrorDetected);
+    const receivers = emitted.flatMap(file => file.receiverMethods ?? []);
     const dataLiteral = `{
         "hierarchy": ${classRecord(hierarchy)},
         "constructors": ${classRecord(constructors)},
         "modules": ${modulesDict},
-        "enums": ${enumsDict}
+        "enums": ${enumsDict}${receiverTable(receivers)}
       }`;
 
     // code libraries land in the consumer's component scope — a global
@@ -472,11 +476,15 @@ export class ModuleManager {
     // payload is push-registered through hs_registerReflectionData instead
     if (this.program.config.libraryMode === 'code' && this.program.config.libraryName) {
       const libName = this.program.config.libraryName.replace(/[^a-zA-Z0-9_]/g, '_');
+      const needsReceiverAbi = emitted.some(file => file.requiresReceiverAbi);
+      const checkCore = needsReceiverAbi ? `
+      if m.__hs_class_registry = invalid then hs_core_init()
+      if m.__hs_core_abi = invalid or m.__hs_core_abi < 2 then throw "${libName} requires Hosanna core ABI 2 or later"` : '';
       return `
     ' Call once per component scope (and once per Roku task thread) before
     ' using ${libName} classes. Requires the hosanna-core runtime
     ' (hs_bridge_core.brs) to be present in the scope.
-    function ${libName}_hs_lib_init() as boolean
+    function ${libName}_hs_lib_init() as boolean${checkCore}
       return hs_registerReflectionData("${libName}", ${dataLiteral})
     end function
     `.trim();

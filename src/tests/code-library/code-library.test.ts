@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { HsTestFile } from '../../HsFile';
 import { HsConfig } from '../../HsConfig';
 import { ProgramBuilder } from '../../ProgramBuilder';
+import { transpileAndRunBrs } from '../../test-utils/test-utils';
 
 const generationOptions: HsConfig = {
   sourceGenerationOptions: {
@@ -78,6 +79,38 @@ describe('code library mode', () => {
     const readme = readFileSync(path.join(outDir, 'CODE_LIBRARY_README.md'), 'utf8');
     expect(readme).toContain('MyLib_hs_lib_init()');
     expect(readme).toContain('hs_bridge_core.brs');
+  });
+
+  it.each([
+    ['read(n: number) { return this.value + n; }', false],
+    ['read() { return this.value; }', true],
+    ['read(n: number) { return () => this.value + n; }', true],
+  ] as const)('checks the host core before registering a library declaring %s', async (method, useReceiver) => {
+    await transpileAndRunBrs([
+      new HsTestFile('source/Reader.ts', `
+export class Reader {
+  value = 1;
+  ${method}
+}
+`),
+      new HsTestFile('source/main.ts', `// hs:no-module
+function _main() {
+  hs_native_roku(\`
+    version = m.__hs_core_abi
+    m.__hs_core_abi = 1
+    tooOld = false
+    try
+      ReaderLib_hs_lib_init()
+    catch caught
+      tooOld = instr(1, caught.message, "requires Hosanna core ABI 2") > 0
+    end try
+    unregistered = m.__hs_class_constructors.Reader = invalid
+    m.__hs_core_abi = version
+    ht_return([tooOld, unregistered, ReaderLib_hs_lib_init(), ReaderLib_hs_lib_init()])
+  \`);
+}
+`),
+    ], [useReceiver, useReceiver, true, true], true, undefined, false, { libraryMode: 'code', libraryName: 'ReaderLib' });
   });
 
   it('rejects @node/@taskNode entry points in code mode', async () => {
