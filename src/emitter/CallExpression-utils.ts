@@ -167,7 +167,7 @@ export function handleCallExpression(node: Call, state: TranspileState, isOption
     memberCallee.property.name === 'bind' &&
     node.arguments.length === 1 &&
     isThisExpression(node.arguments[0]) &&
-    (memberCallee.object as any)?.isSelfBoundClosureSlot === true
+    (memberCallee.object as any)?.isSelfBoundClosure === true
   ) {
     return createSourceNode(node, chunks(memberCallee.object));
   }
@@ -758,39 +758,21 @@ export function receiverCallHelper(node: Call, state: TranspileState): string {
     for (const key of Object.keys(scope.bindings)) bindings.add(key.toLowerCase());
   }
   while (bindings.has(name.toLowerCase())) name += '_';
+  state.file.requiresReceiverAbi = true;
   program.setData('receiverCallName', name);
   program.setData('receiverCall', createSourceNode(node.callee, `
 function ${name}(fn, args, target = invalid, name = invalid, variadicIndex = -1)
   if name = invalid
     if not hs_isFunction(fn) or type(args[0]) <> "roAssociativeArray" then return hs_closure_call_any(fn, args)
     target = args[0]
+    if args.count() = 1 then return hs_receiver_invoke(fn, target, [])
     args = hs_array_slice(args, 1)
     if args.count() > 8 then args = [args]
   else
     if type(fn) = "roAssociativeArray" then return hs_closure_call(fn, invalid, args)
     if hs_isFunction(target[name]) and target[name] = fn then return hs_callable_invoke(target, name, args, variadicIndex)
   end if
-  key = "__hsCall"
-  deleteKey = invalid
-  for each field in target
-    member = target[field]
-    if hs_isFunction(member) and member = fn then return hs_callable_invoke(target, field, args, variadicIndex)
-    if lcase(field) = "delete" then deleteKey = field
-    if len(field) >= len(key) and instr(1, lcase(field), "__hscall") = 1 then key = field + "_"
-  end for
-  if deleteKey <> invalid
-    key = deleteKey
-    previous = target[key]
-  end if
-  target[key] = fn
-  try
-    result = hs_callable_invoke(target, key, args, variadicIndex)
-  catch caught
-    if deleteKey <> invalid then target[key] = previous else target.Delete(key)
-    throw caught
-  end try
-  if deleteKey <> invalid then target[key] = previous else target.Delete(key)
-  return result
+  return hs_receiver_invoke(fn, target, args, variadicIndex)
 end function
 `));
   return name;

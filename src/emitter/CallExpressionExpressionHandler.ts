@@ -6,6 +6,7 @@ import {
 import { isWrapper, operand } from './NullishValue.js';
 import { onSpreadArrayExit } from './SpreadUtils.js';
 import { getChunksText } from './brs-utils.js';
+import { lowerNativeReceivers } from './receiver-methods.js';
 import { renderInverseTrig } from './InverseTrig.js';
 import { renderObjectIs } from './ObjectIs.js';
 import { getLazyExpressionCaptures } from './NullishCoalescing-utils.js';
@@ -594,10 +595,10 @@ class NativeCodeExpressionHandler extends BaseCallExpressionHandler {
         return undefined;
       }
 
-      // Create and return the source node with the transpiled native code
+      const result = lowerNativeReceivers(nativeText, node, state);
       const sourceNodes = indentNode(node, [
         state.newline,
-        nativeText,
+        result,
         state.newline
       ]);
 
@@ -2211,8 +2212,13 @@ class FunctionCallExpressionHandler extends BaseCallExpressionHandler {
       }
       const isArrow = Boolean(property.tsNode?.[ClosureInfoFlag.IsArrowFunction]);
       const isFresh = Boolean((node.callee as any)?.object?.isFreshClosureAllocation);
-      const helperName = (!isArrow && isFresh) ? 'hs_closure_rebind' : 'hs_closure_bind';
+      const binding = (node.callee as any)?.object?.receiverBind;
       const thisArgChunks = node.arguments.length > 0 ? chunks(node.arguments[0]) : ['invalid'];
+      if (binding) {
+        return ['hs_closure_pool_acquire(', ...receiverExpr, ', ', ...thisArgChunks,
+          binding.mode ? `, invalid, invalid, true, ${binding.mode})` : `, invalid, "${binding.name}", true, 9)`];
+      }
+      const helperName = (!isArrow && isFresh) ? 'hs_closure_rebind' : 'hs_closure_bind';
       return [
         `${helperName}(`,
         ...receiverExpr,
@@ -2245,7 +2251,8 @@ class FunctionCallExpressionHandler extends BaseCallExpressionHandler {
         const receiverChunks = chunks(node.callee.object);
         const methodName = property.name as 'bind' | 'call' | 'apply';
         const isOptional = isOptionalMemberExpression(node.callee) || (node as any).type === 'OptionalCallExpression';
-        if (isOptional && node.arguments.some((arg) => !isIdentifier(arg) && !isImmutable(arg))) {
+        const bindsCapturedMethod = methodName === 'bind' && node.callee.object['receiverBind'];
+        if (isOptional && (bindsCapturedMethod || node.arguments.some((arg) => !isIdentifier(arg) && !isImmutable(arg)))) {
           const fnTemp = getTempVariableName();
           const captures = getLazyExpressionCaptures(state.nodePath.get('arguments') as NodePath[], state);
           const captureParams = captures.length > 0 ? `, ${captures.join(', ')}` : '';

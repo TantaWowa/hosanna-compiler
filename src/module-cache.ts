@@ -27,6 +27,8 @@ interface Entry {
   switches: number;
   diagnostics: Omit<HsDiagnostic, 'file'>[];
   fragment?: Fragment;
+  requiresReceiverAbi?: boolean;
+  receiverMethods?: string[];
 }
 
 interface Snapshot {
@@ -215,6 +217,8 @@ export class ModuleCache {
       return this.skippedBodies.delete(file) ? 'prepare-body' : 'emit';
     }
     file.cachedSourceNode = this.emission.restore(entry.fragment);
+    file.requiresReceiverAbi = entry.requiresReceiverAbi;
+    file.receiverMethods = entry.receiverMethods;
     file.addDiagnostics(entry.diagnostics.map(d => ({ ...d, file })));
     advanceTempVariables(entry.temps);
     this.state.switchStatementCount += entry.switches;
@@ -234,6 +238,8 @@ export class ModuleCache {
       startSwitch: this.startSwitch,
       switches: this.state.switchStatementCount - this.startSwitch,
       diagnostics,
+      requiresReceiverAbi: file.requiresReceiverAbi,
+      receiverMethods: file.receiverMethods,
     });
   }
 

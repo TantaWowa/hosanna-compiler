@@ -532,15 +532,58 @@ The hardware benchmark and its limits are recorded in
 
 ## Method receivers on Roku
 
-In HSC 2.3.0, a TypeScript `this` parameter describes the receiver and takes
-no argument slot in BrightScript. An indexed call such as `row[key](value)`
-uses `row` as its receiver. Ordinary method calls need no changes.
+A TypeScript `this` parameter describes the receiver and takes no argument
+slot in BrightScript. An indexed call such as `row[key](value)` uses `row`
+as its receiver. Closures pass the receiver directly, so calls preserve its
+identity, keys and writes, even if a callback throws. This includes observer
+callbacks and objects with fields named `__hsFunc`, `__hsCall` or `Delete`.
 
-A borrowed raw BrightScript function can observe a temporary field if the
-new receiver has no matching method. The helper can temporarily reuse an
-existing `Delete` slot. The helper restores the receiver on return and on
-exception. If a function inspects its own fields during a call, keep the
-method on its receiver or pass the data the function needs explicitly.
+A raw BrightScript method already present on its receiver runs normally.
+When an extracted method is missing or has been replaced, the runtime binds
+the original function. With at least one argument it restores the receiver
+before the method body starts. For zero arguments, the compiler identifies
+methods it can bind safely, including inline functions in `hs_native_roku`.
+
+Extracting a typed class method with a fixed parameter list captures the
+selected function once. A later replacement on the owner does not change
+the saved callback. A callback such as an array mapper receives up to its
+declared number of arguments. Binding the method with `.bind(target)`
+also preserves that receiver across later `.call` and `.apply` calls.
+Calling a typed method callback without an explicit receiver retains
+the owner. Selecting a
+raw function through an untyped record and calling it detached keeps
+BrightScript's ordinary global `m` behavior. Use `.call(target)` to specify
+a different receiver.
+
+A borrowed zero-argument function from a separately built BrightScript file
+can lack this binding information. The runtime throws
+`Cannot borrow a zero-argument BrightScript method` before invoking the
+function or changing the receiver. Call it on its original owner or give
+the raw function an explicit receiver parameter and pass the object directly.
+
+### Code libraries and callbacks
+
+Rebuild the host and its code libraries with matching compiler versions.
+Libraries using explicit receivers check for core ABI 2 or newer during
+initialization. An older host must upgrade its single `hs_bridge_core.brs`
+in every scope that uses such a library. Libraries with registered method
+tables also require ABI 2. An older callback that takes a scope or argument
+array still works. On a Roku Ultra, the compatibility path added about
+3 microseconds per call for those callbacks. An older zero-argument
+callback that needs an implicit receiver can hit the same borrowing
+restriction. For example, an older library can initialize successfully
+and still fail when an `AsyncCommand` registers a zero-argument
+`cancellationToken.onCancel` callback. Rebuild the library and host
+with the same compiler to use explicit receivers.
+
+The callback ABI keeps the original four scope and argument modes (0–3).
+Modes 4–7 pass the receiver first. Mode 8 forwards a raw bound method's
+arguments. Mode 9 stores a bound zero-argument method's property name in
+the closure scope slot and checks the current function identity before
+direct invocation. Higher modes encode the minimum and maximum argument counts as
+`9 * (minimum + 1) + maximum` for the runtime's zero-to-eight argument
+range. Missing required positions receive `invalid`, and omitted optional
+positions keep their defaults. These modes are internal to generated code.
 
 ## Strict object equality
 

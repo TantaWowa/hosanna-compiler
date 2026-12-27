@@ -202,8 +202,8 @@ describe('optional/default param arity repros', async () => {
       // Signature defaults referencing m fail on a real Roku device.
       // The body already has `if x = invalid then x = m.x` guards, so the
       // signature should use plain `= invalid`.
-      expect(brs).not.toMatch(/function\s*\(\s*x = m\.x/);
-      expect(brs).toMatch(/instance\.layout = function\(x = invalid, y = invalid\)/);
+      expect(brs).not.toMatch(/function(?:\s+\w+)?\s*\(\s*x = m\.x/);
+      expect(brs).toMatch(/instance\.layout = (__hso\w+)\s[\s\S]*function \1\(x = invalid, y = invalid\)/);
       // The body guards must remain — they implement the JS default semantics.
       expect(brs).toMatch(/if x = invalid then x = m\.x/);
       expect(brs).toMatch(/if y = invalid then y = m\.y/);

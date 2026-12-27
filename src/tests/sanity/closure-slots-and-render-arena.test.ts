@@ -1,3 +1,4 @@
+import { SourceMapConsumer } from 'source-map';
 import { describe, expect, it } from 'vitest';
 import { ProgramBuilder } from '../../ProgramBuilder.js';
 import { HsTestFile } from '../../HsFile.js';
@@ -38,6 +39,64 @@ async function transpileMainResult(snippet: string, config: Partial<HsConfig> = 
 }
 
 describe('Sanity: Closure Slots and Double-Buffered Render Arena', () => {
+  it('sanity: preserves selected methods, data and receiver mappings in reused and ordinary bindings', async () => {
+    const file = new HsTestFile('source/main.ts', `
+// hs:no-module
+${REUSE_CLOSURES_DECL}
+class Panel {
+  value = 12;
+  onClick(n: number) { this.value += n; return this.value; }
+  bindOnce() { return this.onClick.bind(this); }
+  @reuseClosures
+  getViews() { return [{ click: this.onClick.bind(this) }]; }
+  release() {}
+}
+function _main() {
+  const owner = new Panel();
+  const other = new Panel();
+  const callback = owner.bindOnce();
+  const first = owner.getViews()[0].click;
+  let scalar = 0;
+  hs_native_roku(\`scalar = hs_closure_call(callback, invalid, 3)\`);
+  const before = first(5);
+  const fields = owner as unknown as Record<string, unknown>;
+  const original = fields["onClick"];
+  fields["onClick"] = (n: number) => n + 100;
+  const held = first.call(other, 1);
+  const second = owner.getViews()[0].click;
+  const rebound = second.bind(other);
+  let reused = false;
+  hs_native_roku(\`reused = (first._hid = second._hid)\`);
+  fields["onClick"] = original;
+  const after = rebound(2);
+  owner.release();
+  let wiped = false;
+  hs_native_roku(\`wiped = second.scope = invalid and second.func = invalid and second.context = invalid\`);
+  ht_return([scalar, before, held, reused, after, owner.value, other.value, fields["__hsCall"], fields["__hsFunc"], wiped]);
+}
+`);
+    await transpileAndRunBrs([file], [15, 20, 21, true, 102, 21, 12, null, null, true]);
+    const emitted = file.hsFile.transpiledCode.split('\n');
+    const source = file.contents.split('\n');
+    await SourceMapConsumer.with(file.hsFile.sourceMap.toJSON(), null, map => {
+      for (const [sourceText, helper] of [['bindOnce()', 'hs_closure_pool_acquire'], ['getViews()', 'hs_closure_slot_get']]) {
+        const row = emitted.findIndex(line => line.includes(helper) && line.includes('m.onClick, m'));
+        const original = source.findIndex(line => line.includes(sourceText));
+        expect(row).toBeGreaterThanOrEqual(0);
+        const anchor = emitted[row].indexOf('m.onClick, m');
+        for (const [offset, column] of [
+          [0, source[original].indexOf('this')],
+          [2, source[original].indexOf('onClick')],
+          ['m.onClick, '.length, source[original].lastIndexOf('this')],
+        ]) {
+          const position = map.originalPositionFor({ line: row + 1, column: anchor + offset });
+          expect(position).toMatchObject({ line: original + 1, column });
+        }
+      }
+    });
+    expect(emitted.find(line => line.includes('hs_closure_slot_get'))).toContain('m.onClick, m, true, 19, "onClick")');
+  });
+
   it('sanity: non-loop this-only closures and this.method.bind(this) in @reuseClosures and inherited methods reuse per-instance slots and wipe on release', async () => {
     await transpileAndRunBrs([
       new HsTestFile('source/main.ts', `
@@ -401,6 +460,34 @@ function _main() {
 }
       `),
     ]);
+  });
+
+  it('sanity: borrowing render and release preserves the arena lifecycle on the actual receiver', async () => {
+    await transpileAndRunBrs([new HsTestFile('source/main.ts', `
+      // hs:no-module
+      ${REUSE_CLOSURES_DECL}
+      class View {
+        value = 1;
+        @reuseClosures
+        render() {
+          const amount = this.value;
+          return () => amount + this.value;
+        }
+        release() { this.value = 0; }
+      }
+      function _main() {
+        const owner = new View();
+        const methods = owner as unknown as Record<string, unknown>;
+        const render = methods["render"] as () => (() => number);
+        const release = methods["release"] as () => void;
+        const target = { value: 9 };
+        const callback = render.call(target);
+        const result = callback();
+        const active = Object.keys(target).includes('__hsRenderArena');
+        release.call(target);
+        ht_return([result, active, owner.value, target.value, Object.keys(target)]);
+      }
+    `)], [18, true, 1, 0, ['value']]);
   });
 
   it('sanity: escaping closures nested inside event handlers do not touch the render arena', async () => {

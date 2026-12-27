@@ -171,6 +171,8 @@ function emitCodeLibraryReadme(program: Program): void {
     '- **hosanna-core runtime**: exactly one `hs_bridge_core.brs` per component',
     '  scope. Hosanna apps already have it; plain channels should import the',
     '  copy shipped with this library once per scope.',
+    '  Build the library and host with matching compiler versions. Libraries',
+    '  that use explicit callback receivers require core ABI 2 or later.',
     `- **Initialize before use**: call \`${libName}_hs_lib_init()\` once per`,
     '  component scope (and once per Roku task thread) before constructing any',
     '  library class. It registers the library\'s reflection metadata via',

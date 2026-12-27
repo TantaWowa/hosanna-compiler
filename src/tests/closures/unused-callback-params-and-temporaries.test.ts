@@ -140,7 +140,7 @@ function findUnusedBrsVariables(brs: string): UnusedBrsVar[] {
     }
 
     const cur = stack[stack.length - 1];
-    if (cur && t.type === 'id' && t.lower && !keywords.has(t.lower)) {
+    if (cur && t.type === 'id' && t.lower && (!keywords.has(t.lower) || (t.lower === 'm' && cur.params.has('m')))) {
       const afterDot = prev && prev.text === '.';
       const atStmtStart = !prev || prev.type === 'nl' || prev.text === ':' || (prev.type === 'id' && prev.lower === 'then');
       const isSimpleAssign = atStmtStart && next && next.text === '=';
@@ -179,6 +179,11 @@ async function transpileOnly(files: HsTestFile[]): Promise<Record<string, string
 }
 
 describe('unused-variable warnings in generated BrightScript callbacks and statements', () => {
+  it('tracks an explicit receiver parameter independently of the implicit m', () => {
+    expect(findUnusedBrsVariables('function read(m)\nreturn m.value\nend function')).toEqual([]);
+    expect(findUnusedBrsVariables('function read(m)\nreturn 1\nend function')).toEqual([{ varName: 'm', kind: 'param' }]);
+  });
+
   it('transpiles the ticket repro without unused callback parameters or temporaries and executes identically to TypeScript', async () => {
     const reproSource = `
       const state = { rows: [] as number[] };

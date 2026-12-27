@@ -9,6 +9,7 @@ import { isStateBackedField } from './ClassManager.js';
 import { FieldType } from '../interfaces.js';
 import { TranspileState } from './TranspileState.js';
 import { indentNode } from '../lib/SourceIndentationUtil.js';
+import { optionalReceiverEntry, receiverAlias, receiverClassId, receiverField, receiverMethod, receiverReferences } from './receiver-methods.js';
 import { getDefaultParamInvalidChecks } from './FunctionDeclaration-utils.js';
 import { renderAsyncFastPathBody } from './AsyncFunction-utils.js';
 import { getBlockLivePreInitVars, getFunctionBoxedParams } from './LiveClosureBindings.js';
@@ -37,6 +38,15 @@ function isBareOptionalParam(param: any): boolean {
   const paramNode = isRestElement(param) ? param.argument : param;
   const unwrapped = isTSParameterProperty(paramNode) ? paramNode.parameter : paramNode;
   return unwrapped?.optional === true;
+}
+
+function receiverWrapper(member: ClassMethod, state: TranspileState, params: Chunks, build: (id: string, receiver: string) => Chunks) {
+  const optional = member.params.length > 0 || !!getArityPaddingText(member);
+  return receiverMethod(member, state, (id, receiver) => [
+    `\nfunction ${id}(`, optional ? params : `${receiver} = invalid`, ')\n',
+    optional ? `  ${optionalReceiverEntry}\n` : `  if ${receiver} <> invalid then m = hs_receiver_target(m)\n`,
+    build(id, receiver),
+  ], optional ? 'optional' : 'explicit');
 }
 
 /**
@@ -136,6 +146,10 @@ export function generateClassBuilder(node: ClassDeclaration, className: string, 
   }
 
 
+  const methods: Chunks[] = [];
+  const methodKinds: string[] = [];
+  let methodTable: string;
+  const methodStart = classChunks.length;
   //add each of the body methods
   for (const member of node.body.body) {
 
@@ -166,14 +180,22 @@ export function generateClassBuilder(node: ClassDeclaration, className: string, 
       // async-lowered method: wrapper + class-qualified step function (staged by
       // onAsyncClassMethodExit); the step name is unique per class so subclass
       // overrides never clobber the base state machine
+      const canBorrow = member.kind === 'method' &&
+        member.params.every(param => isBareOptionalParam(param) || isAssignmentPattern(param));
       const asyncParts = (member as any)['asyncParts'];
       if (asyncParts) {
-        classChunks.push(indentNode(member, `instance.${methodName} = `));
-        classChunks.push(asyncParts.wrapperExpr);
-        classChunks.push(state.newline);
-        classChunks.push(indentNode(member, `instance.${asyncParts.stepName} = `));
-        classChunks.push(asyncParts.stepExpr);
-        classChunks.push(state.newline);
+        if (canBorrow) {
+          const name = receiverWrapper(member, state, asyncParts.params, id => [
+            asyncParts.wrapperBody(`${id}_step`), state.newline,
+            asyncParts.step(` ${id}_step`), state.newline,
+          ]);
+          classChunks.push(indentNode(member, `instance.${methodName} = ${name}\n`));
+          classChunks.push(indentNode(member, `instance.${asyncParts.stepName} = ${name}_step\n`));
+        } else {
+          classChunks.push(indentNode(member, [`instance.${methodName} = function(`, asyncParts.params, ')\n']),
+            asyncParts.wrapperBody(`m.${asyncParts.stepName}`), state.newline);
+          classChunks.push(indentNode(member, `instance.${asyncParts.stepName} = `), asyncParts.step(), state.newline);
+        }
         continue;
       }
 
@@ -187,17 +209,7 @@ export function generateClassBuilder(node: ClassDeclaration, className: string, 
       const needsLifecycleWrap = usesRenderArena || needsReleaseWrap;
       const implMethodName = `__hs_impl_${className}_${methodName}`;
 
-      if (member.kind === 'get') {
-        classChunks.push(indentNode(member, `instance.get_${methodName} = function(`));
-      } else if (member.kind === 'set') {
-        classChunks.push(indentNode(member, `instance.set_${methodName} = function(`));
-      } else if (needsLifecycleWrap) {
-        classChunks.push(indentNode(member, `instance.${implMethodName} = function(`));
-      } else {
-
-        classChunks.push(indentNode(member, `instance.${methodName} = function(`));
-      }
-      classChunks.push(joinSourceNodes(member.params.map((node: any) => {
+      const params = joinSourceNodes(member.params.map((node: any) => {
         const paramNode = isRestElement(node) ? node.argument : node;
         if (isArrayPattern(node)) {
           return [(node as any).bs];
@@ -208,83 +220,115 @@ export function generateClassBuilder(node: ClassDeclaration, className: string, 
           return [chunks(paramNode.left), ' = invalid'];
         }
         return [paramNode.bs, isBareOptionalParam(node) ? ' = invalid' : '']
-      })),);
-      // arity padding: implementations narrower than an implemented/overridden
-      // signature accept (and ignore) the extra arguments, matching JS
-      classChunks.push(getArityPaddingText(member));
-      classChunks.push(`)\n`);
-      classChunks.push(HsIndent);
-      classChunks.push(state.newline);
+      }));
+      const padding = getArityPaddingText(member);
+      const body: Chunks[] = [HsIndent, state.newline];
       // Add invalid checks for parameters with default values (JS semantics)
       const defaultParamChecks = getDefaultParamInvalidChecks(member.params, state);
       const destructuringInitializers = getDestructuringInitializers(member, state);
       const isAsyncFastPath = (member as any)['_hsAsyncFastPath'] === true;
       if (!isAsyncFastPath) {
-        classChunks.push(...defaultParamChecks);
+        body.push(...defaultParamChecks);
       }
       if (!isAsyncFastPath && destructuringInitializers) {
-        classChunks.push(...destructuringInitializers);
+        body.push(...destructuringInitializers);
       }
       const boxedParamInits = getFunctionBoxedParams(member, state).map((param) =>
         indentNode(member, `${param.localName} = { v: ${param.isRoLongInteger ? `${param.emittedName}&` : param.emittedName} }\n`)
       );
       if (!isAsyncFastPath) {
-        classChunks.push(...boxedParamInits);
+        body.push(...boxedParamInits);
       }
       if (isAsyncFastPath) {
         // no-await async method: sync body in try/catch returning settled promises
-        classChunks.push(...renderAsyncFastPathBody(
+        body.push(...renderAsyncFastPathBody(
           member as any,
           chunks(member.body),
           [...defaultParamChecks, ...(destructuringInitializers ?? []), ...boxedParamInits]
         ));
       } else {
-        classChunks.push(chunks(member.body));
+        body.push(chunks(member.body));
       }
 
       const memberEndFunctionTarget = getSourceNodeAtEndOfBlockStatement(member.body);
       if (!member['hasReturn'] && !isAsyncFastPath) {
-        classChunks.push(createSourceNode(memberEndFunctionTarget, [`\n`, indentNode(memberEndFunctionTarget, `return invalid\n`)]));
-        classChunks.push(state.newline);
+        body.push(createSourceNode(memberEndFunctionTarget, [`\n`, indentNode(memberEndFunctionTarget, `return invalid\n`)]));
+        body.push(state.newline);
       }
 
-      classChunks.push(state.newline);
-      classChunks.push(HsOutdent);
-      classChunks.push(indentNode(memberEndFunctionTarget, `end function\n`));
+      const optional = member.params.length > 0 || !!padding;
+      const refs = canBorrow && !optional && !needsLifecycleWrap ? receiverReferences(body) : undefined;
+      body.push(state.newline);
+      body.push(HsOutdent);
+      body.push(indentNode(memberEndFunctionTarget, `end function\n`));
+      if (canBorrow && !needsLifecycleWrap && !optional) {
+        methodTable ??= receiverAlias(state, '_r');
+        const field = refs?.length === 1 ? receiverField(member) : undefined;
+        const alias = refs?.length === 0 || field ? undefined : receiverAlias(state);
+        classChunks.push(indentNode(member, `instance.${methodName} = ${methodTable}[${methods.length}]\n`));
+        methods.push(createSourceNode(member, [
+          indentNode(member, `function(${alias ? `${alias} = invalid` : ''})\n`),
+          alias ? indentNode(member, `  if ${alias} <> invalid then m = hs_receiver_target(m)\n`) : '',
+          body,
+        ]));
+        methodKinds.push(alias ? '0' : JSON.stringify(field ?? ''));
+      } else if (canBorrow && !needsLifecycleWrap) {
+        const name = receiverMethod(member, state,
+          id => [`\nfunction ${id}(`, params, padding, `)\n  ${optionalReceiverEntry}\n`, body], 'optional');
+        classChunks.push(indentNode(member, `instance.${methodName} = ${name}\n`));
+      } else if (!canBorrow) {
+        const propertyName = accessorKind ? `${accessorKind}_${methodName}` : needsLifecycleWrap ? implMethodName : methodName;
+        classChunks.push(indentNode(member, `instance.${propertyName} = function(`), params, padding, `)\n`, body);
+      }
       if (needsLifecycleWrap) {
         const paramCount = member.params?.length ?? 0;
         const padCount = (member as any)['hsArityPad'] ?? 0;
         const wrapperSigParams = Array.from({ length: paramCount + padCount }, (_, i) => `__hsW${i} = invalid`).join(', ');
         const forwardArgs = Array.from({ length: paramCount }, (_, i) => `__hsW${i}`).join(', ');
-        classChunks.push(indentNode(member, `instance.${methodName} = function(${wrapperSigParams})\n`));
-        classChunks.push(HsIndent);
-        if (usesRenderArena) {
-          classChunks.push(indentNode(member, `hs_closure_arena_begin(m)\n`));
+        const wrap = (call: string) => {
+          const wrapper: Chunks[] = [];
+          wrapper.push(HsIndent);
+          if (usesRenderArena) {
+            wrapper.push(indentNode(member, `hs_closure_arena_begin(m)\n`));
+          }
+          wrapper.push(indentNode(member, `try\n`));
+          wrapper.push(HsIndent);
+          wrapper.push(indentNode(member, `__hsWrapRes = ${call}\n`));
+          wrapper.push(HsOutdent);
+          wrapper.push(indentNode(member, `catch __hsWrapErr\n`));
+          wrapper.push(HsIndent);
+          if (usesRenderArena) {
+            wrapper.push(indentNode(member, `hs_closure_arena_abort(m)\n`));
+          }
+          if (needsReleaseWrap) {
+            wrapper.push(indentNode(member, `hs_closure_release(m)\n`));
+          }
+          wrapper.push(indentNode(member, `throw __hsWrapErr\n`));
+          wrapper.push(HsOutdent);
+          wrapper.push(indentNode(member, `end try\n`));
+          if (usesRenderArena) {
+            wrapper.push(indentNode(member, `hs_closure_arena_commit(m)\n`));
+          }
+          if (needsReleaseWrap) {
+            wrapper.push(indentNode(member, `hs_closure_release(m)\n`));
+          }
+          wrapper.push(indentNode(member, `return __hsWrapRes\n`));
+          wrapper.push(HsOutdent);
+          wrapper.push(indentNode(memberEndFunctionTarget, `end function\n`));
+          return wrapper;
+        };
+        if (canBorrow) {
+          const forward = Array.from({ length: paramCount + padCount }, (_, i) => `__hsW${i}`);
+          const name = receiverWrapper(member, state, wrapperSigParams, (id, receiver) => [
+            wrap(`${id}_impl(${[...forward, 'm'].join(', ')})`),
+            `\nfunction ${id}_impl(`, params, padding, forward.length ? ', ' : '', `${receiver} = m)\n  m = ${receiver}\n`, body,
+          ]);
+          classChunks.push(indentNode(member, `instance.${implMethodName} = ${name}_impl\n`));
+          classChunks.push(indentNode(member, `instance.${methodName} = ${name}\n`));
+        } else {
+          classChunks.push(indentNode(member, `instance.${methodName} = function(${wrapperSigParams})\n`),
+            wrap(`m.${implMethodName}(${forwardArgs})`));
         }
-        classChunks.push(indentNode(member, `try\n`));
-        classChunks.push(HsIndent);
-        classChunks.push(indentNode(member, `__hsWrapRes = m.${implMethodName}(${forwardArgs})\n`));
-        classChunks.push(HsOutdent);
-        classChunks.push(indentNode(member, `catch __hsWrapErr\n`));
-        classChunks.push(HsIndent);
-        if (usesRenderArena) {
-          classChunks.push(indentNode(member, `hs_closure_arena_abort(m)\n`));
-        }
-        if (needsReleaseWrap) {
-          classChunks.push(indentNode(member, `hs_closure_release(m)\n`));
-        }
-        classChunks.push(indentNode(member, `throw __hsWrapErr\n`));
-        classChunks.push(HsOutdent);
-        classChunks.push(indentNode(member, `end try\n`));
-        if (usesRenderArena) {
-          classChunks.push(indentNode(member, `hs_closure_arena_commit(m)\n`));
-        }
-        if (needsReleaseWrap) {
-          classChunks.push(indentNode(member, `hs_closure_release(m)\n`));
-        }
-        classChunks.push(indentNode(member, `return __hsWrapRes\n`));
-        classChunks.push(HsOutdent);
-        classChunks.push(indentNode(memberEndFunctionTarget, `end function\n`));
       }
       if (member.kind === 'get' && state.classUtil.interfaceReaderNames.has(methodName)) {
         // Distinguish a getter from an ordinary user method named get_<property>.
@@ -333,6 +377,17 @@ export function generateClassBuilder(node: ClassDeclaration, className: string, 
         }
       }
     }
+  }
+
+  if (methods.length) {
+    const id = receiverClassId(state);
+    const kinds: string[] = [];
+    for (let i = 0; i < methodKinds.length; i += 24) kinds.push(methodKinds.slice(i, i + 24).join(', '));
+    state.file.requiresReceiverAbi = true;
+    classChunks.splice(methodStart, 0,
+      indentNode(node, `${methodTable} = getGlobalAA().__hs_receiverClasses.${id}\n`),
+      indentNode(node, `if ${methodTable} = invalid then ${methodTable} = hs_receiver_register("${id}", [${kinds.join(',\n')}], [\n`),
+      ...methods, indentNode(node, '])\n'));
   }
 
   classChunks.push(indentNode(node, `instance.constructorName = "${className}"\n`));
@@ -685,10 +740,11 @@ function processNotificationHandlers(node: ClassDeclaration, className: string, 
     for (const { methodName, notificationName } of ownHandlers) {
       //notificationName might be an enum, so we need to get the actual name
 
+      state.file.requiresReceiverAbi = true;
       constructorChunks.push(createSourceNode(node, [
         `notificationHandler = hs_function_create(`,
         HsIndent,
-        `function(arguments)\n`,
+        `function(m, arguments)\n`,
         HsIndent,
         `return m.${methodName}(arguments[0])`,
         state.newline,
@@ -700,7 +756,7 @@ function processNotificationHandlers(node: ClassDeclaration, className: string, 
         `, false`,  // isTemporary flag
         `, invalid`,  // no closure scope needed
         `, false`,
-        `, 2`,
+        `, 6`,
         `)\n`,
       ]));
       constructorChunks.push(indentNode(node, `instance.notificationHandlers.push({ name: "${notificationName}", handler:notificationHandler})`));

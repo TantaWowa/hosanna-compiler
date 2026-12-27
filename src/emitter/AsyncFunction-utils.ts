@@ -2130,15 +2130,13 @@ export function onAsyncClassMethodExit(node: AsyncFunctionNode, state: Transpile
   const stepName = `__hsAsync_${className}_${methodName}_step`;
   node.asyncParts = {
     stepName,
-    wrapperExpr: createSourceNode(node as any, [
-      'function(',
-      renderWrapperParams(node),
-      ')\n',
+    params: renderWrapperParams(node),
+    wrapperBody: (stepRef: string) => createSourceNode(node as any, [
       HsIndent,
-      ...renderWrapperBody(node, info, asm, `m.${stepName}`),
+      ...renderWrapperBody(node, info, asm, stepRef),
       HsOutdent,
       indentNode(node, ['end function']),
     ]),
-    stepExpr: createSourceNode(node as any, renderStepFunction(node, asm, `function(${ASYNC_STATE} as object) as integer\n`)),
+    step: (name = '') => createSourceNode(node as any, renderStepFunction(node, asm, `function${name}(${ASYNC_STATE} as object) as integer\n`)),
   };
 }

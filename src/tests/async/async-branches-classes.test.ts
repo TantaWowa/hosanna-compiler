@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { SourceMapConsumer } from 'source-map';
 import fs from 'fs';
 import path from 'path';
 import { HsTestFile } from '../../HsFile';
@@ -125,6 +126,106 @@ describe('async/await: branches and classes', async () => {
       `),
     ], undefined, true, undefined, false, ASYNC_ON);
     expectAllPass(suite);
+  });
+
+  it('maps a required async method signature back to its method and parameter', async () => {
+    const source = new HsTestFile('source/main.ts', `
+      // hs:no-module
+      import { HsPromise } from './promises';
+      class Task { async loadValue(n: number) { return await n; } }
+      function _main() {
+        const output: number[] = [];
+        new Task().loadValue(7).then(n => { output.push(n); });
+        ht_asyncDrain();
+        ht_return(output);
+      }
+    `);
+    await transpileAndRunBrs([getPromisesCode(), source], [7], true, undefined, false, ASYNC_ON);
+
+    const signature = 'instance.loadValue = function(n)';
+    const lines = source.hsFile.transpiledCode.split('\n');
+    const row = lines.findIndex(line => line.includes(signature));
+    const original = source.contents.split('\n');
+    const method = original.findIndex(line => line.includes('async loadValue'));
+    expect(row).toBeGreaterThanOrEqual(0);
+    await SourceMapConsumer.with(source.hsFile.sourceMap.toJSON(), null, map => {
+      const start = lines[row].indexOf(signature);
+      const location = (offset: number) => map.originalPositionFor({ line: row + 1, column: start + offset });
+      const owner = { line: method + 1, column: original[method].indexOf('async') };
+      expect(location(0)).toMatchObject(owner);
+      expect(location(signature.length - 2)).toMatchObject({ line: method + 1, column: original[method].indexOf('n: number') });
+      expect(location(signature.length - 1)).toMatchObject(owner);
+    });
+  });
+
+  it('retains the private step and the borrowed receiver across an await', async () => {
+    await transpileAndRunBrs([
+      getPromisesCode(),
+      new HsTestFile('source/main.ts', `
+        // hs:no-module
+        import { HsPromise } from './promises';
+
+        class Counter {
+          value = 1;
+          async read() { const n = await 3; this.value += n; return this.value; }
+          async add(amount = 4) { const n = await amount; this.value += n; return this.value; }
+        }
+        function _main() {
+          const owner = new Counter();
+          const methods = owner as unknown as Record<string, unknown>;
+          const read = methods["read"] as () => Promise<number>;
+          const add = methods["add"] as (amount?: number) => Promise<number>;
+          const target = { value: 9 };
+          const output: number[] = [];
+          read.call(target).then((n: number) => { output.push(n); });
+          ht_asyncDrain();
+          add.call(target).then((n: number) => { output.push(n); });
+          ht_asyncDrain();
+          owner.read().then((n) => { output.push(n); });
+          ht_asyncDrain();
+          ht_return([output, owner.value, target.value, Object.keys(target)]);
+        }
+      `),
+    ], [[12, 16, 4], 4, 16, ['value']], true, undefined, false, ASYNC_ON);
+  });
+
+  it('captures both bound completion handlers before replacement and maps their method names', async () => {
+    const source = new HsTestFile('source/main.ts', `
+      // hs:no-module
+      import { HsPromise } from './promises';
+
+      class Resource {
+        done = false;
+        calls = 0;
+        complete() { this.done = true; this.finish(); }
+        finish() { this.calls++; }
+      }
+      function settle(reject: boolean) {
+        const completion = new HsPromise<number>();
+        const retained = new Resource();
+        completion.then(retained.complete.bind(retained), retained.complete.bind(retained));
+        const methods = retained as unknown as Record<string, unknown>;
+        methods['complete'] = 37;
+        if (reject) completion.reject('cancel');
+        else completion.resolve(5);
+        ht_asyncDrain();
+        return [retained.done, retained.calls, methods['complete']];
+      }
+      function _main() {
+        ht_return([settle(false), settle(true)]);
+      }
+    `);
+    await transpileAndRunBrs([getPromisesCode(), source], [[true, 1, 37], [true, 1, 37]], true, undefined, false, ASYNC_ON);
+    const lines = source.contents.split('\n');
+    const row = lines.findIndex(line => line.includes('completion.then'));
+    const expected = [...lines[row].matchAll(/complete\.bind/g)].map(match => ({ line: row + 1, column: match.index }));
+    expect(expected).toHaveLength(2);
+    await SourceMapConsumer.with(source.hsFile.sourceMap.toJSON(), null, map => {
+      const actual = source.hsFile.transpiledCode.split('\n').flatMap((line, index) =>
+        [...line.matchAll(/hs_closure_pool_acquire\(retained\["complete"\], retained, invalid, "complete", true, 9\)/g)].map(match =>
+          map.originalPositionFor({ line: index + 1, column: match.index + match[0].indexOf('complete') })));
+      expect(actual).toMatchObject(expected);
+    });
   });
 
   it('closures inside async bodies snapshot hoisted locals at creation', async () => {
