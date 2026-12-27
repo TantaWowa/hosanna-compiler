@@ -332,6 +332,16 @@ The compiler emits `return hs_unsigned_right_shift(n, 1)`. Check whether
 you want unsigned arithmetic. For example, `half(-1)` returns `2147483647`.
 If that's intentional, keep a test for it. If you meant division, use `n / 2`.
 
+### Iterating a SceneGraph node
+
+The compiler warns with `HS-1122` when the value after `in` can be a SceneGraph
+node. Roku enumerates the field names returned by `getFields()`. If you need a
+specific field, read it directly.
+
+For `posters: Record<string, ISGNPoster>`, `for (const key in posters)` visits
+the dictionary keys. Access each poster with `posters[key]`. Iterating
+`posters[key]` itself would enumerate that poster's fields and trigger the warning.
+
 ### An error for an unsupported string method
 
 Replace the file with this example. Both commands exit `1` with the
