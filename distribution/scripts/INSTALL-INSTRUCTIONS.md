@@ -2,10 +2,10 @@
 
 ## Published native release
 
-Install the published compiler and save the resolved version exactly.
+Install 2.3.0 and save the version exactly.
 
 ```sh
-npm install --save-dev --save-exact @tantawowa/hsc
+npm install --save-dev --save-exact --include=optional @tantawowa/hsc@2.3.0
 npm exec -- hsc --version
 npm exec -- hsc --project hsconfig.json
 ```
@@ -15,13 +15,15 @@ are macOS and Linux with glibc, on x64 or ARM64. Keep optional dependencies enab
 because the executable is supplied through a platform package. Commit the
 package lock to keep the compiler version consistent in development and CI.
 
-No license key is required. Read the license included in the installed
-version. Earlier binary releases retain their original terms. Releases
-under [MPL-2.0 and 0BSD](../../LICENSING.md) link to their matching
-source revision in the package README.
+HSC 2.3.0 runs locally without a license key. The npm packages include the
+Hosanna Compiler Binary License in `LICENSE`, the runtime terms in
+`LICENSE-0BSD` and third-party notices. The package README identifies the
+[matching source revision](https://github.com/TantaWowa/hosanna-compiler/tree/a48bb5102f9141a55498f7892f9755f6dbbe2aa1).
+Viewing the source requires repository access. The [source licensing guide](../../LICENSING.md)
+explains which generated fragments use 0BSD.
 
 To update a project, install the chosen published version and commit its manifest
-and lockfile. For a global CLI installation:
+and lockfile. To install a global CLI, run the following commands.
 
 ```sh
 npm install --global @tantawowa/hsc

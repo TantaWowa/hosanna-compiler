@@ -2,15 +2,16 @@
 
 The root Node.js package `hosanna-transpiler` keeps `private: true` to
 prevent an accidental registry upload. npm distribution uses the
-`@tantawowa/hsc` launcher and four native `pkg` executables. These packages
-carry the [compiler and runtime terms](LICENSING.md), third-party notices
-and a link to the corresponding source. See the
+`@tantawowa/hsc` launcher and four native `pkg` executables. The
+[2.3.0 binary release](release-process.md#published-binary-releases)
+includes its own license, the [source and runtime terms](LICENSING.md),
+third-party notices and a link to the corresponding source. See the
 [installation instructions](distribution/scripts/INSTALL-INSTRUCTIONS.md)
 and [native npm release process](release-process.md).
 
 ## Local builds
 
-Use the Node.js version in `.nvmrc`, then run:
+Use the Node.js version in `.nvmrc`, then run the following commands.
 
 ```sh
 npm ci
@@ -22,7 +23,7 @@ hsc --version
 installation and linking. After editing compiler source, run `npm run build`.
 The existing link picks up that build.
 
-To use the compiler in another project:
+To use the compiler in another project, link it from that checkout.
 
 ```sh
 cd /path/to/project
@@ -57,8 +58,8 @@ rebuilding a linked compiler invalidates caches even when its version is unchang
 Inspect the staged tarballs for the launcher or executable, package
 metadata, README, licensing guide, both license texts and third-party
 notices. Each README must point to the same source revision that built
-the executables. Keep that revision accessible to recipients. For local
-previews the link uses the checked-out commit, so uncommitted edits are
+the executables. The standard process requires a publicly readable revision.
+For local previews the link uses the checked-out commit, so uncommitted edits are
 only suitable for local testing.
 
 ## Native releases
