@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.4.0](https://github.com/TantaWowa/hosanna-compiler/releases/tag/v2.4.0) (2026-12-27)
+
+- Rebuild the host and its [code libraries](README.md#code-libraries-and-callbacks)
+  together. Explicit receivers and registered method tables require core ABI 2.
+- Generated callbacks preserve the receiver's identity and writes without
+  exposing temporary binding fields. Saved typed methods keep the function
+  selected at extraction.
+- Ordinary BrightScript method calls still work. Borrowing an external
+  zero-argument method without binding information raises an error before
+  the call. See [method receivers](README.md#method-receivers-on-roku)
+  for supported ways to pass the receiver.
+- [HS-1122](README.md#iterating-a-scenegraph-node) distinguishes iterating
+  a dictionary of nodes from enumerating a SceneGraph node's fields.
+- Conditions on known object references can use a direct comparison with
+  `invalid`. Values that can be numbers or strings retain truthiness checks.
+
+See [installation](README.md#install-the-compiler) and the
+[binary release terms](release-process.md#published-binary-releases).
+
 ## [2.3.0](https://github.com/TantaWowa/hosanna-compiler/releases/tag/v2.3.0) (2026-12-27)
 
 - HSC now generates BrightScript and source maps from a typed intermediate

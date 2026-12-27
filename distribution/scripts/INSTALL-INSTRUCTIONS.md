@@ -2,12 +2,12 @@
 
 ## Published native release
 
-Install 2.3.0 and save the version exactly.
+Install 2.4.0 and save the version exactly.
 
 ```sh
-npm install --save-dev --save-exact --include=optional @tantawowa/hsc@2.3.0
+npm install --save-dev --save-exact --include=optional @tantawowa/hsc@2.4.0
 npm exec -- hsc --version
-npm exec -- hsc --project hsconfig.json
+npm exec -- hsc --project hsconfig.json --clearCache
 ```
 
 The package selects the `pkg` executable matching the host OS and CPU. Supported hosts
@@ -15,12 +15,16 @@ are macOS and Linux with glibc, on x64 or ARM64. Keep optional dependencies enab
 because the executable is supplied through a platform package. Commit the
 package lock to keep the compiler version consistent in development and CI.
 
-HSC 2.3.0 runs locally without a license key. The npm packages include the
+HSC 2.4.0 runs locally without a license key. The npm packages include the
 Hosanna Compiler Binary License in `LICENSE`, the runtime terms in
 `LICENSE-0BSD` and third-party notices. The package README identifies the
-[matching source revision](https://github.com/TantaWowa/hosanna-compiler/tree/a48bb5102f9141a55498f7892f9755f6dbbe2aa1).
+[matching source revision](https://github.com/TantaWowa/hosanna-compiler/tree/591222bbb17b0067d00d6fea7806916a5722467a).
 Viewing the source requires repository access. The [source licensing guide](../../LICENSING.md)
 explains which generated fragments use 0BSD.
+
+Rebuild the host app and its [code libraries](../../README.md#code-libraries-and-callbacks)
+together. Generated code that uses explicit receivers or registered method
+tables requires core ABI 2. Use the matching `hs_bridge_core.brs` in each scope.
 
 To update a project, install the chosen published version and commit its manifest
 and lockfile. To install a global CLI, run the following commands.
