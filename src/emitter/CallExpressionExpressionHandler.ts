@@ -2251,7 +2251,8 @@ class FunctionCallExpressionHandler extends BaseCallExpressionHandler {
         const receiverChunks = chunks(node.callee.object);
         const methodName = property.name as 'bind' | 'call' | 'apply';
         const isOptional = isOptionalMemberExpression(node.callee) || (node as any).type === 'OptionalCallExpression';
-        if (isOptional && node.arguments.some((arg) => !isIdentifier(arg) && !isImmutable(arg))) {
+        const bindsCapturedMethod = methodName === 'bind' && node.callee.object['receiverBind'];
+        if (isOptional && (bindsCapturedMethod || node.arguments.some((arg) => !isIdentifier(arg) && !isImmutable(arg)))) {
           const fnTemp = getTempVariableName();
           const captures = getLazyExpressionCaptures(state.nodePath.get('arguments') as NodePath[], state);
           const captureParams = captures.length > 0 ? `, ${captures.join(', ')}` : '';

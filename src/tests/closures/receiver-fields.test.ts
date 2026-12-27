@@ -560,11 +560,12 @@ function _main() {
     expect(files[1].hsFile.transpiledCode).not.toContain('hs_receiver_extract(');
   });
 
-  it('does not bind an absent optional getter', async () => {
+  it.each(['target', '{ value: 17 }'])('does not bind an absent optional getter to %s', async expression => {
     await transpileAndRunBrs(receiverFiles(`
 interface Descriptor { get?(): number; }
 function lookup(descriptor: Descriptor) {
-  const getter = descriptor.get?.bind({ value: 17 });
+  const target = { value: 17 };
+  const getter = descriptor.get?.bind(${expression});
   return getter ? getter() : -1;
 }
 class ReaderImpl {
@@ -574,6 +575,21 @@ class ReaderImpl {
 function _main() {
   ht_return([lookup({}), lookup(new ReaderImpl())]);
 }`), [-1, 17]);
+  });
+
+  it('preserves bare associative array keys while resolving the receiver inside a native default', async () => {
+    await transpileAndRunBrs(receiverFiles(`
+function _main() {
+  const owner: Record<string, unknown> = { value: 5 };
+  hs_native_roku(\`
+    owner.read = function(options = {m: 7}) : return options.m : end function
+    owner.current = function(options = {m: m.value}) : return options.m : end function
+  \`);
+  const read = owner["read"] as () => number;
+  const current = owner["current"] as () => number;
+  const other = { value: 17 };
+  ht_return([read.call(owner), read.call(other), current.call(owner), current.call(other)]);
+}`), [7, 7, 5, 17]);
   });
 
   it('keeps punctuation inside quoted native defaults out of the receiver prologue', async () => {

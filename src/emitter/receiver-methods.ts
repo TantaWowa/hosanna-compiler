@@ -140,7 +140,7 @@ export function lowerNativeReceivers(text: string, node: Node, state: TranspileS
       const id = receiverMethod(node, state, (name, receiver) => {
         let signature = header.signature.replace(/\s*\(/, ` ${name}(`);
         if (mode === 'optional') {
-          signature = signature.replace(/"(?:[^"\r\n]|"")*"|\.[ \t]*m\b|\bm\b/gi,
+          signature = signature.replace(/"(?:[^"\r\n]|"")*"|\.[ \t]*m\b|\bm\b(?![ \t]*:)/gi,
             token => token.toLowerCase() === 'm' ? 'hs_receiver_target(m)' : token);
           signature += ' : m = hs_receiver_target(m)';
         } else if (mode === 'explicit') {
