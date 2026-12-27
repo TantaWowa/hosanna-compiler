@@ -9,7 +9,7 @@ import ts from 'typescript';
 import { EmissionNode } from '../interfaces.js';
 import { createSourceNode, chunks } from './EmitUtils.js';
 import { TranspileState } from './TranspileState.js';
-import { getDeclarationNode, isNullableType, isOptionalChained, isStateField, isTsTypeBooleanLikeType } from '../TypeUtils.js';
+import { getDeclarationNode, isNullableType, isOptionalChained, isReferenceCondition, isStateField, isTsTypeBooleanLikeType } from '../TypeUtils.js';
 import { isTsTypeNumberLikeType } from '../TypeUtils.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
@@ -84,6 +84,9 @@ function handleCompatibleUnaryExpression(
     //check if we are coercing with !!
     if (node.operator === "!" && argument.type === "UnaryExpression" && (argument as UnaryExpression).operator === "!") {
       return createSourceNode(node, [`hs_truthy(`, chunks(argument), `)`]);
+    }
+    if (isReferenceCondition(argument as EmissionNode, state)) {
+      return createSourceNode(node, ['(', ...chunks(argument), ' = invalid)']);
     }
     if (argumentIsStrictlyBoolean) {
       // return createSourceNode(node, [`not `, chunks(node.argument)]);
