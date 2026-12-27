@@ -880,6 +880,8 @@ export function createClosureSourceNode(node: FunctionExpression | ArrowFunction
   const member = node as unknown as MemberExpression & EmissionNode;
   const isSelfBoundThisMethod = Boolean(customBodyChunks && isMemberExpression(member) &&
     isThisExpression(member.object) && isThisExpression(member['bindTargetNode']));
+  const boundLocation = isSelfBoundThisMethod ? member['bindTargetNode'].loc.start : undefined;
+  const boundReceiver = boundLocation ? new HsSourceNode(boundLocation.line, boundLocation.column, state.file.srcPath, ['m']) : m;
   if (reusePlan) {
     node['isFreshClosureAllocation'] = false;
     const effectiveIsArrowFunc = isSelfBoundThisMethod ? true : isArrowFunc;
@@ -889,12 +891,14 @@ export function createClosureSourceNode(node: FunctionExpression | ArrowFunction
 
     let reusedSourceNode: HsSourceNode;
     if (reusePlan.mode === 'slot') {
+      const memberName = methodMode === methodCallbackMode(1, 1) && isSelfBoundThisMethod && isIdentifier(member.property)
+        ? `, "${member.property.name}"` : '';
       reusedSourceNode = createSourceNode(node, [
         `hs_closure_slot_get(m, "${reusePlan.slotKey}", `,
         ...fnExprChunks,
         `, `,
-        m,
-        `, ${effectiveIsArrowFunc}${closureParamModeArg})`,
+        boundReceiver,
+        `, ${effectiveIsArrowFunc}${closureParamModeArg}${memberName})`,
       ]);
     } else {
       const capturedPairs = closureVars.map((closureVar) => {
@@ -954,7 +958,8 @@ export function createClosureSourceNode(node: FunctionExpression | ArrowFunction
     (methodMode === methodCallbackMode(0, 1) || methodMode === methodCallbackMode(1, 1))) {
     node['isSelfBoundClosure'] = true;
     return createSourceNode(node, [
-      'hs_closure_pool_acquire(', customBodyChunks, `, m, invalid, "${member.property.name}", true, ${methodMode})`,
+      'hs_closure_pool_acquire(', customBodyChunks, ', ', boundReceiver,
+      `, invalid, "${member.property.name}", true, ${methodMode})`,
     ]);
   }
 

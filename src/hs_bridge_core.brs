@@ -1990,6 +1990,13 @@ function hs_closure_call(closure as dynamic, thisArg = invalid as dynamic, args 
     end if
     paramMode = closure.paramMode
     if thisArg = invalid or closure.isArrowFunc = true then thisArg = closure.context
+    if paramMode = 19 and closure.scope <> invalid and thisArg <> invalid and type(args) = "roArray"
+        if type(fn) = "roAssociativeArray" then return hs_closure_call(fn, thisArg, args)
+        name = closure.scope
+        candidate = thisArg[name]
+        kind = type(candidate)
+        if (kind = "Function" or kind = "roFunction") and candidate = fn then return thisArg[name](args[0])
+    end if
     if paramMode = 9
         if type(fn) = "roAssociativeArray" then return hs_closure_call(fn, thisArg, args)
         name = closure.scope
@@ -2374,10 +2381,10 @@ end function
 '++ Closure slots and double-buffered render arena
 '+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
-function hs_closure_slot_get(owner as dynamic, slotKey as string, func as dynamic, context as dynamic, isArrowFunc = true as boolean, paramMode = 3 as dynamic) as dynamic
+function hs_closure_slot_get(owner as dynamic, slotKey as string, func as dynamic, context as dynamic, isArrowFunc = true as boolean, paramMode = 3 as dynamic, memberName = invalid) as dynamic
     if paramMode = invalid then paramMode = 3
     if owner = invalid
-        return hs_function_create(func, context, invalid, false, invalid, isArrowFunc, paramMode)
+        return hs_function_create(func, context, invalid, false, memberName, isArrowFunc, paramMode)
     end if
     slots = owner.__hsClosureSlots
     if slots = invalid
@@ -2390,10 +2397,13 @@ function hs_closure_slot_get(owner as dynamic, slotKey as string, func as dynami
         existing.context = context
         existing.isArrowFunc = isArrowFunc
         existing.paramMode = paramMode
-        if existing.doesExist("_hsRecycled") then existing.Delete("_hsRecycled")
+        if existing.doesExist("_hsRecycled")
+            existing.scope = memberName
+            existing.Delete("_hsRecycled")
+        end if
         return existing
     end if
-    closure = hs_function_create(func, context, invalid, false, invalid, isArrowFunc, paramMode)
+    closure = hs_function_create(func, context, invalid, false, memberName, isArrowFunc, paramMode)
     slots[slotKey] = closure
     return closure
 end function

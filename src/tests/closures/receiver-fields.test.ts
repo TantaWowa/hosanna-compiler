@@ -543,6 +543,23 @@ function _main() {
     expect(files[1].hsFile.transpiledCode).not.toContain('hs_receiver_extract(');
   });
 
+  it('limits work to one item when the nested source lacks its optional batch method', async () => {
+    const files = receiverFiles(`
+interface Source { fetchBatch?(start: number, count: number, retries: number): number; }
+class BatchSource {
+  fetchBatch(start: number, count: number, retries: number) { return count; }
+}
+class Queue {
+  constructor(public source: Source) {}
+  take() { return this.source.fetchBatch !== undefined ? 8 : 1; }
+}
+function _main() {
+  ht_return([new Queue({}).take(), new Queue(new BatchSource()).take()]);
+}`);
+    await transpileAndRunBrs(files, [1, 8]);
+    expect(files[1].hsFile.transpiledCode).not.toContain('hs_receiver_extract(');
+  });
+
   it('does not bind an absent optional getter', async () => {
     await transpileAndRunBrs(receiverFiles(`
 interface Descriptor { get?(): number; }
