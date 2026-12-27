@@ -9,6 +9,7 @@ import {
   getDeclarationNode,
   isNullableType,
   isOptionalChained,
+  isReferenceCondition,
   isStrictBooleanType,
   isTsTypeBooleanLikeType,
 } from '../TypeUtils';
@@ -50,7 +51,9 @@ export function renderLogicalExpressionNode(
       break;
 
     case LogicalExpressionNodeType.Truthy:
-      result = ['hs_truthy(', ...chunks(node), ')'];
+      result = isReferenceCondition(node, state)
+        ? ['(', ...chunks(node), ' <> invalid)']
+        : ['hs_truthy(', ...chunks(node), ')'];
       break;
 
     case LogicalExpressionNodeType.TruthyPreserveInvalid:

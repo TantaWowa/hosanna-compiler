@@ -875,7 +875,7 @@ export function getDeclarationNode(node: ts.Node, checker: ts.TypeChecker): ts.D
   return target && getCachedTypeSymbol(checker, target)?.declarations?.[0];
 }
 
-export function isStateField(node: Node & EmissionNode, state: TranspileState): boolean {
+export function isStateField(node: Pick<EmissionNode, 'tsNode'>, state: TranspileState): boolean {
   if (node.tsNode) {
     const symbol = getCachedTypeSymbol(state.file.typeChecker, node.tsNode);
     const declaration = symbol?.declarations?.[0];
@@ -1063,6 +1063,78 @@ export function hasOnlyComparisons(node: Expression): boolean {
     (EQUALITY_BINARY_OPERATORS.includes(node.operator) || BOOLEAN_NUMBER_BINARY_OPERATORS.includes(node.operator));
 }
 
+function isStandardCollection(type: ts.Type): boolean {
+  const owner = type.getSymbol()?.declarations?.[0];
+  if (!owner || !ts.isInterfaceDeclaration(owner) || !owner.getSourceFile().hasNoDefaultLib) return false;
+  const name = owner.name.text;
+  return name === 'Map' || name === 'Set' || name === 'ReadonlyMap' || name === 'ReadonlySet';
+}
+
+// Non-assignability alone does not prove safety for unresolved type parameters.
+// For example, an empty string satisfies { length: T } when T is number.
+function excludesPrimitiveValues(type: ts.Type, checker: ts.TypeChecker): boolean {
+  const string = checker.getStringType();
+  const primitives = [string, checker.getNumberType(), checker.getBooleanType()];
+  if (primitives.some(primitive => checker.isTypeAssignableTo(primitive, type))) return false;
+  if (type.getStringIndexType()) return true;
+
+  const required = type.getProperties().filter(property => !(property.flags & ts.SymbolFlags.Optional));
+  if (primitives.every(primitive => required.some(property => !primitive.getProperty(property.name)))) {
+    return true;
+  }
+
+  // Strings have a numeric index signature. Record<number, T> is only safe
+  // when its elements are known to exclude strings.
+  const element = type.getNumberIndexType();
+  if (!element) return false;
+  if (element.flags & (ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike)) return true;
+  return !!(element.flags & ts.TypeFlags.Object) && element.getProperties().some(property =>
+    !(property.flags & ts.SymbolFlags.Optional) && !string.getProperty(property.name));
+}
+
+// An unset local is distinct from invalid on Roku. Use the declared type, since
+// control-flow narrowing can hide a primitive alternative at the condition.
+export function isReferenceCondition(node: EmissionNode, state: TranspileState): boolean {
+  const expr = node.tsNode;
+  if (!expr || (!ts.isIdentifier(expr) && !ts.isPropertyAccessExpression(expr))) return false;
+
+  const checker = state.file.typeChecker;
+  const decl = getCachedTypeSymbol(checker, expr)?.valueDeclaration;
+  if (!decl || !(ts.isPropertyDeclaration(decl) || ts.isPropertySignature(decl) ||
+      ts.isParameter(decl) || (ts.isVariableDeclaration(decl) && decl.initializer))) return false;
+  if (isStateField(node, state)) return false;
+  if (ts.isVariableDeclaration(decl) && expr.pos < decl.end && expr.getSourceFile() === decl.getSourceFile()) {
+    return false;
+  }
+  if (!ts.isPropertySignature(decl) && decl.initializer && decl.type) {
+    const initial = getCachedType(checker, decl.initializer);
+    if (initial.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return false;
+  }
+
+  // Read inferred types at the declaration, before any narrowing at the use site.
+  const declaredType = decl.type ? checker.getTypeFromTypeNode(decl.type) : getCachedType(checker, decl.name);
+  const type = checker.getNonNullableType(declaredType);
+  if (!(type.flags & ts.TypeFlags.Object) || isValuePreservingLogicalExpressionResult(expr, checker)) return false;
+  if (isStandardCollection(type)) return true;
+  if (!decl.type) return false;
+  if (checker.isArrayType(type) || checker.isTupleType(type)) return true;
+  if (type.getCallSignatures().length || type.getConstructSignatures().length) return false;
+
+  const owner = type.getSymbol()?.declarations?.[0];
+  if (!owner) return false;
+  if (owner.getSourceFile().hasNoDefaultLib) {
+    // Record is a mapped type. Its original declaration also survives a local alias.
+    if (!ts.isMappedTypeNode(owner) || !ts.isTypeAliasDeclaration(owner.parent) || owner.parent.name.text !== 'Record') {
+      return false;
+    }
+  } else {
+    if (!(ts.isClassDeclaration(owner) || ts.isInterfaceDeclaration(owner) || ts.isTypeLiteralNode(owner))) return false;
+    if (type.getProperties().length === 0) return false;
+  }
+
+  return excludesPrimitiveValues(type, checker);
+}
+
 export function getNullSafeTrueValueChunks(node: Node & EmissionNode, state: TranspileState) {
   // Required methods on native Roku objects are guaranteed by their interface,
   // but evaluating the method reference itself (e.g. roScreen.GetWidth) can
@@ -1091,6 +1163,10 @@ export function getNullSafeTrueValueChunks(node: Node & EmissionNode, state: Tra
       ...chunks(node),
       `)`
     ];
+  }
+
+  if (isReferenceCondition(node, state)) {
+    return ['(', ...chunks(node), ' <> invalid)'];
   }
 
   const testType = getCachedType(state.file.typeChecker, node.tsNode);
