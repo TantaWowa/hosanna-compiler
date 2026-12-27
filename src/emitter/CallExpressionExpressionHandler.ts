@@ -20,7 +20,7 @@ import ts from 'typescript';
 import { getAllEnums } from './enumMap.js';
 import { indentNode } from '../lib/SourceIndentationUtil.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
-import { isCalleeTypeOfInterface } from './CallExpression-utils.js';
+import { isCalleeTypeOfInterface, receiverCallHelper } from './CallExpression-utils.js';
 import { HSDATE_SUPPORTED_INSTANCE_METHODS, HSDATE_SUPPORTED_STATIC_METHODS } from './date-utils.js';
 import { HSPROMISE_SUPPORTED_STATIC_METHODS } from './promise-utils.js';
 import {
@@ -2183,14 +2183,19 @@ class FunctionCallExpressionHandler extends BaseCallExpressionHandler {
     property: any,
     state: TranspileState
   ): any[] {
+    if (methodName === 'call') {
+      if (node.arguments.length === 0 && kind === 'function') {
+        return ['hs_closure_call(', ...receiverExpr, ', invalid, invalid)'];
+      }
+      const helper = node.arguments.length ? receiverCallHelper(node, state) : 'hs_closure_call_any';
+      return [`${helper}(`, ...receiverExpr, ', ', ...this.renderArgArrayChunks(node.arguments), ')'];
+    }
     const firstArgIsSpread = node.arguments.length > 0 && (node.arguments[0] as any)?.type === 'SpreadElement';
     if (kind === 'any' || firstArgIsSpread) {
       if (methodName === 'bind' && node.arguments.length > 1) {
         addTranspileDiagnostic(DiagnosticMessages.argumentBindingIsNotSuported(), state);
       }
-      const helperName = methodName === 'bind'
-        ? 'hs_closure_bind_any'
-        : (methodName === 'apply' ? 'hs_closure_apply_any' : 'hs_closure_call_any');
+      const helperName = methodName === 'bind' ? 'hs_closure_bind_any' : 'hs_closure_apply_any';
       return [
         `${helperName}(`,
         ...receiverExpr,
@@ -2216,38 +2221,9 @@ class FunctionCallExpressionHandler extends BaseCallExpressionHandler {
         `)`
       ];
     }
-    if (methodName === 'apply') {
-      const thisArgChunks = node.arguments.length > 0 ? chunks(node.arguments[0]) : ['invalid'];
-      const argsChunks = node.arguments.length > 1 ? chunks(node.arguments[1]) : ['invalid'];
-      return [
-        `hs_closure_apply(`,
-        ...receiverExpr,
-        `, `,
-        ...thisArgChunks,
-        `, `,
-        ...argsChunks,
-        `)`
-      ];
-    }
     const thisArgChunks = node.arguments.length > 0 ? chunks(node.arguments[0]) : ['invalid'];
-    if (node.arguments.length <= 1) {
-      return [
-        `hs_closure_call(`,
-        ...receiverExpr,
-        `, `,
-        ...thisArgChunks,
-        `, invalid)`
-      ];
-    }
-    return [
-      `hs_closure_call(`,
-      ...receiverExpr,
-      `, `,
-      ...thisArgChunks,
-      `, `,
-      ...this.renderArgArrayChunks(node.arguments.slice(1)),
-      `)`
-    ];
+    const argsChunks = node.arguments.length > 1 ? chunks(node.arguments[1]) : ['invalid'];
+    return ['hs_closure_apply(', ...receiverExpr, ', ', ...thisArgChunks, ', ', ...argsChunks, ')'];
   }
 
   override handleExpression(objectName: string, functionName: string, node: Call & EmissionNode, state: TranspileState): HsSourceNode | undefined {

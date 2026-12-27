@@ -159,7 +159,7 @@ export function handleCallExpression(node: Call, state: TranspileState, isOption
     memberCallee = memberCallee.expression;
   }
   const indexedCall = (memberCallee.type === 'MemberExpression' || memberCallee.type === 'OptionalMemberExpression') &&
-    memberCallee.computed && isIndexedCallable(memberCallee, state);
+    memberCallee.computed && isIndexedCallable(memberCallee, callExpressionTsNode, state);
   if (
     memberCallee.type === 'MemberExpression' &&
     !memberCallee.computed &&
@@ -311,11 +311,12 @@ export function handleCallExpression(node: Call, state: TranspileState, isOption
         : [`"${(memberCallee.property as Identifier).name}"`];
       const variadicArg = isVariadic ? [`, ${node['_variadicIndex']}`] : [];
       const deferArguments = node.arguments.some(arg => !isIdentifier(arg) && !isImmutable(arg));
-      if (indexedCall && useOptional && (optionalReceiver || deferArguments)) {
+      if (indexedCall && (optionalReceiver || deferArguments)) {
         // BrightScript evaluates call arguments even with ?(. Guard the member before
         // evaluating arguments, and an optional receiver before evaluating its key.
         const receiver = getTempVariableName();
         const key = getTempVariableName();
+        const fn = getTempVariableName();
         let memberPath = state.nodePath.get('callee') as NodePath;
         while (memberPath.node !== memberCallee) memberPath = memberPath.get('expression') as NodePath;
         const captures = getLazyExpressionCaptures([
@@ -325,8 +326,9 @@ export function handleCallExpression(node: Call, state: TranspileState, isOption
           `(function(${[receiver, ...captures].join(', ')})`, state.newline, HsIndent,
           ...(optionalReceiver ? [`if ${receiver} = invalid then return invalid`, state.newline] : []),
           `${key} = `, ...nameChunks, state.newline,
-          ...(callExpressionTsNode.questionDotToken ? [`if ${receiver}[${key}] = invalid then return invalid`, state.newline] : []),
-          `return hs_callable_invoke(${receiver}, ${key}, `, ...closureArgumentArray, ...variadicArg, ')', state.newline,
+          `${fn} = ${receiver}[${key}]`, state.newline,
+          ...(callExpressionTsNode.questionDotToken ? [`if ${fn} = invalid then return invalid`, state.newline] : []),
+          `return ${receiverCallHelper(node, state)}(${fn}, `, ...closureArgumentArray, `, ${receiver}, ${key}`, ...variadicArg, ')', state.newline,
           HsOutdent, 'end function)(', ...chunks(memberCallee.object), `, ${captures.join(', ')})`
         ]);
       }
@@ -745,17 +747,67 @@ function isClosureTypeFunction(node: ts.Node, file: HsFile, state: TranspileStat
 
 }
 
+export function receiverCallHelper(node: Call, state: TranspileState): string {
+  const program = state.nodePath.findParent(path => path.isProgram());
+  let name = program.getData<string>('receiverCallName');
+  if (name) return name;
+
+  name = `__hs_invoke_${state.moduleManager.getModuleName(state.file.srcPath)}`;
+  const bindings = new Set<string>();
+  for (const scope of state.file.bindingScopes) {
+    for (const key of Object.keys(scope.bindings)) bindings.add(key.toLowerCase());
+  }
+  while (bindings.has(name.toLowerCase())) name += '_';
+  program.setData('receiverCallName', name);
+  program.setData('receiverCall', createSourceNode(node.callee, `
+function ${name}(fn, args, target = invalid, name = invalid, variadicIndex = -1)
+  if name = invalid
+    if not hs_isFunction(fn) or type(args[0]) <> "roAssociativeArray" then return hs_closure_call_any(fn, args)
+    target = args[0]
+    args = hs_array_slice(args, 1)
+    if args.count() > 8 then args = [args]
+  else
+    if type(fn) = "roAssociativeArray" then return hs_closure_call(fn, invalid, args)
+    if hs_isFunction(target[name]) and target[name] = fn then return hs_callable_invoke(target, name, args, variadicIndex)
+  end if
+  key = "__hsCall"
+  deleteKey = invalid
+  for each field in target
+    member = target[field]
+    if hs_isFunction(member) and member = fn then return hs_callable_invoke(target, field, args, variadicIndex)
+    if lcase(field) = "delete" then deleteKey = field
+    if len(field) >= len(key) and instr(1, lcase(field), "__hscall") = 1 then key = field + "_"
+  end for
+  if deleteKey <> invalid
+    key = deleteKey
+    previous = target[key]
+  end if
+  target[key] = fn
+  try
+    result = hs_callable_invoke(target, key, args, variadicIndex)
+  catch caught
+    if deleteKey <> invalid then target[key] = previous else target.Delete(key)
+    throw caught
+  end try
+  if deleteKey <> invalid then target[key] = previous else target.Delete(key)
+  return result
+end function
+`));
+  return name;
+}
+
 // Numeric array indexes select closure values. Only string-keyed callable
 // members can also be backed by a BrightScript instance method.
-function isIndexedCallable(member: MemberExpression | OptionalMemberExpression, state: TranspileState): boolean {
+function isIndexedCallable(member: MemberExpression | OptionalMemberExpression, call: ts.CallExpression, state: TranspileState): boolean {
   const index = (member.property as EmissionNode).tsNode;
   const access = (member as EmissionNode).tsNode;
-  // Literal keys already have named-member lowering (and its diagnostics).
-  if (!index || !access || ts.isStringLiteral(index)) return false;
+  if (!index || !access) return false;
+  const callee = call?.expression ?? access;
+  if (ts.isStringLiteral(index) && (callee === access || isInterfaceFunctionPropertyCallee(call, state))) return false;
   const checker = state.file.typeChecker;
   const key = getCachedType(checker, index);
   if (key.flags & ts.TypeFlags.Any || !checker.isTypeAssignableTo(key, checker.getStringType())) return false;
-  const signatures = checker.getNonNullableType(getCachedType(checker, access)).getCallSignatures();
+  const signatures = checker.getNonNullableType(getCachedType(checker, callee)).getCallSignatures();
   return signatures.some(sig => sig.declaration && !sig.declaration.getSourceFile().hasNoDefaultLib);
 }
 
