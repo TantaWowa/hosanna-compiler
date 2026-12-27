@@ -125,6 +125,22 @@ function isSceneGraphType(checker: ts.TypeChecker, state: TranspileState, type: 
   return matches;
 }
 
+function isForInSceneGraphNode(type: ts.Type, visited?: Set<ts.Type>): boolean {
+  if (type.isIntersection() && type.types.some(part => isForInSceneGraphNode(part, visited))) return true;
+
+  if (isSceneGraphNodeTypeLabel(type.getSymbol()?.name ?? '') || isSceneGraphNodeTypeLabel(type.aliasSymbol?.name ?? '')) {
+    if (type.flags & ts.TypeFlags.Object && (type as ts.ObjectType).objectFlags & ts.ObjectFlags.Mapped) return false;
+    const indexedValue = type.getStringIndexType();
+    return !indexedValue || typeHasAnyOrUnknown(indexedValue);
+  }
+
+  const bases = type.getBaseTypes();
+  if (!bases?.length || visited?.has(type)) return false;
+  visited ??= new Set();
+  visited.add(type);
+  return bases.some(base => base.getSymbol()?.name !== 'IBrsNode' && isForInSceneGraphNode(base, visited));
+}
+
 function classifyForInRhsType(type: ts.Type): ForInRhsClass {
   if (type.flags & ts.TypeFlags.Any || type.flags & ts.TypeFlags.Unknown) {
     return 'unsupported';
@@ -162,16 +178,11 @@ function classifyForInRhsType(type: ts.Type): ForInRhsClass {
     return 'plain';
   }
 
-  if (type.isIntersection()) {
-    if (type.types.some(part => classifyForInRhsType(part) === 'sgnode')) return 'sgnode';
-    if (type.getStringIndexType()) return 'plain';
+  if (isForInSceneGraphNode(type)) {
+    return 'sgnode';
   }
 
-  if (isSceneGraphNodeTypeLabel(type.getSymbol()?.name ?? '') || isSceneGraphNodeTypeLabel(type.aliasSymbol?.name ?? '')) {
-    return type.getStringIndexType() && type.getProperties().length === 0 ? 'plain' : 'sgnode';
-  }
-
-  if (type.flags & ts.TypeFlags.Object) {
+  if (type.flags & ts.TypeFlags.Object || (type.isIntersection() && type.getStringIndexType())) {
     return 'plain';
   }
 

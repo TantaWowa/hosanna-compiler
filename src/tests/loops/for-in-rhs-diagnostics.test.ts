@@ -59,9 +59,15 @@ export class NodePool {
     const { diagnostics } = await compileLoops(`
 interface ISGNNode { id: string }
 type ISGNNodeById = Record<string, ISGNNode>;
+type ISGNFeatured = Record<'hero' | 'focus', ISGNNode>;
+type ISGNAlias = { [key: string]: ISGNNode; first: ISGNNode };
+interface ISGNLookup { [key: string]: ISGNNode; first: ISGNNode }
 type Lookup<T> = { [key: string]: T };
 export function visit(
   alias: ISGNNodeById,
+  featuredByKey: ISGNFeatured,
+  indexedAlias: ISGNAlias,
+  indexedInterface: ISGNLookup,
   nested: Record<string, ISGNNodeById>,
   mixed: Lookup<ISGNNode | string>,
   either: ISGNNodeById | Record<string, string>,
@@ -69,6 +75,9 @@ export function visit(
   featured: Record<string, ISGNNode> & { first: ISGNNode }
 ) {
   for (const key in alias) {}
+  for (const key in featuredByKey) {}
+  for (const key in indexedAlias) {}
+  for (const key in indexedInterface) {}
   for (const key in nested) {}
   for (const key in mixed) {}
   for (const key in either) {}
@@ -77,6 +86,27 @@ export function visit(
 }
 `);
     expect(diagnostics.map(d => d.message)).toEqual([]);
+  });
+
+  it('recognizes inherited node types without treating every BrightScript interface as a node', async () => {
+    const { diagnostics } = await compileLoops(`interface IBrsNode {}
+interface ISGIAssociativeArray extends IBrsNode { Count(): number }
+interface ISGROSGNode extends ISGIAssociativeArray { getFields(): object }
+interface ISGNPoster extends ISGROSGNode { uri: string }
+interface CustomPoster extends ISGNPoster {}
+interface CustomView extends CustomPoster {}
+interface CustomNode extends ISGROSGNode {}
+interface ISGNIndexed { [field: string]: unknown; id: string }
+export function visit(view: CustomView, node: CustomNode, indexed: ISGNIndexed, data: ISGIAssociativeArray) {
+  for (const key in view) {}
+  for (const key in node) {}
+  for (const key in indexed) {}
+  for (const key in data) {}
+}
+`);
+    expect(diagnostics.map(d => [d.code, d.range.start.line])).toEqual([
+      ['HS-1122', 10], ['HS-1122', 11], ['HS-1122', 12],
+    ]);
   });
 
   it('preserves ordered warnings, suppression and RHS ranges for possible nodes', async () => {
