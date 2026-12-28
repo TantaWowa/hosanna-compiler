@@ -241,6 +241,7 @@ export class Emitter {
         ) {
           for (let owner = path.getFunctionParent(); owner; owner = owner.getFunctionParent()) {
             owner.setData('unsafeTruthyCall', true);
+            owner.setData('unsafeOrZeroCall', true);
           }
         }
         if (node.type === 'Program') {
