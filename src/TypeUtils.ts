@@ -1135,6 +1135,22 @@ export function isReferenceCondition(node: EmissionNode, state: TranspileState):
   return excludesPrimitiveValues(type, checker);
 }
 
+// Use the operand's actual emission mode. A boolean annotation alone cannot
+// rule out invalid at runtime, e.g. for a missing field or an unchecked call.
+function emitsBooleanOperand(node: Expression): boolean {
+  const metadata = node['logicalChainMetadata'];
+  if (metadata?.isLogicalChain || node['hsAsyncGuardSlot']) return false;
+  if (node.type === 'LogicalExpression') {
+    return node.operator !== '??' && metadata?.isBooleanOnly === true &&
+      emitsBooleanOperand(node.left) && emitsBooleanOperand(node.right);
+  }
+  const mode = metadata?.renderMode;
+  if (mode === LogicalExpressionNodeType.Truthy || mode === LogicalExpressionNodeType.EqualsTrue) return true;
+  if (mode !== LogicalExpressionNodeType.AsIs) return false;
+  return node.type === 'BooleanLiteral' || hasOnlyComparisons(node) ||
+    (node.type === 'UnaryExpression' && node.operator === '!' && !node['isBooleanCoalescing']);
+}
+
 export function getNullSafeTrueValueChunks(node: Node & EmissionNode, state: TranspileState) {
   // Required methods on native Roku objects are guaranteed by their interface,
   // but evaluating the method reference itself (e.g. roScreen.GetWidth) can
@@ -1153,11 +1169,12 @@ export function getNullSafeTrueValueChunks(node: Node & EmissionNode, state: Tra
   // BRS lowering (hs_logical_chain) preserves that value semantics — so the
   // condition can be invalid at runtime regardless of the TS-inferred type,
   // and a raw BRS `if` rejects invalid ('roInvalid is used in IF-clause').
-  // Only skip coercion for boolean conditions made entirely of comparisons.
+  // Drop only the outer coercion when every emitted operand is boolean.
   if (isLogicalExpression(node)) {
-    if (node['logicalChainMetadata']?.isBooleanOnly && hasOnlyComparisons(node)) {
+    if (node['logicalChainMetadata']?.isBooleanOnly && !node['hsAsyncGuardSlot'] && hasOnlyComparisons(node)) {
       return chunks(node);
     }
+    if (emitsBooleanOperand(node)) return ['(', ...chunks(node), ')'];
     return [
       `hs_truthy(`,
       ...chunks(node),
