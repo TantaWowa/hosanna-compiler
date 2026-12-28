@@ -140,6 +140,7 @@ export function analyzeLocalIdentifierBindings(state: TranspileState): LocalIden
     }
     // Direct truthiness checks cannot call the helper if any block shares
     // its name. BrightScript locals are function-scoped and case-insensitive.
+    if (allDeclaredLower.has('hs_or_zero')) ownerFnPath.setData('unsafeOrZeroCall', true);
     if (allDeclaredLower.has('hs_truthy')) ownerFnPath.setData('unsafeTruthyCall', true);
 
     const allocatedLower = new Set<string>();

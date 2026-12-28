@@ -68,6 +68,15 @@ export function handleLogicalExpression(node: LogicalExpression, state: Transpil
       state.logicalChains.pop();
       if (tryLiftLocalDefault(node, state)) return undefined;
 
+      // A literal zero needs no lazy evaluation or shared chain storage.
+      // Keep longer chains intact so their remaining operands stay lazy.
+      if (node.operator === '||' && node.left.type !== 'LogicalExpression' &&
+          node.right.type === 'NumericLiteral' && node.right.value === 0 &&
+          state.config.transpileOptions.optimizeConditionalAssignments !== false &&
+          !state.nodePath.getFunctionParent()?.getData('unsafeOrZeroCall')) {
+        return createSourceNode(node, ['hs_or_zero(', ...chunks(node.left), ')']);
+      }
+
       return createSourceNode(node, [
         `hs_logical_chain("${metadata.chainKey}", `,
         ...wrapWithParensIfNeeded(node, baseExpression),

@@ -55,6 +55,15 @@ export class SourceGenerator {
       this.finishCurrentBundle();
     }
     this.executePlatformSpecificFinish();
+
+    // Check the final output, including cached bundles. Keep the bridge
+    // byte-identical for projects that never emit the optional helper.
+    const core = Object.values(this.nonTranspiledFilesByPath).find(file =>
+      file.isVirtual && file.destinationPkgPath === 'hs_bridge_core.brs');
+    if (core && !Object.values(this.outputFilesByPath).some(file => file.transpiledCode.includes('hs_or_zero('))) {
+      core._fileContents = core.fileContents.replace(/^function hs_or_zero\([\s\S]*?^end function\r?\n\r?\n/m, '');
+      core.transpiledCode = core._fileContents;
+    }
   }
 
   transpile(file: HsFile) {

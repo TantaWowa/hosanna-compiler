@@ -8503,6 +8503,11 @@ end function
 '++ Logical OR
 '+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
+function hs_or_zero(value as dynamic) as dynamic
+    if hs_truthy(value) then return value
+    return 0
+end function
+
 function hs_logical_chain(key as string, result as boolean) as dynamic
     if result then
         ' Chain evaluated to true, return stored _true value
