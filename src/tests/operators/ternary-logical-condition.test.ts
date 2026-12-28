@@ -28,9 +28,9 @@ function _main() {
     ], undefined, false);
 
     const mainSource = result.files.find(f => f.path.endsWith('main.brs'))?.contents ?? '';
-    // The nearest consumer is the ternary test, so Boolean lowering is valid,
-    // but the IIFE condition argument must still be invalid-safe.
-    expect(mainSource).toMatch(/__hsCondition[\s\S]*hs_truthy\(hs_truthy\(baseDir\) and len\(baseDir\) > 0\)/);
+    // The inner coercion protects len() for missing input. Both operands
+    // already return booleans, so the IIFE needs no outer coercion.
+    expect(mainSource).toMatch(/__hsCondition[\s\S]*\(\(hs_truthy\(baseDir\) and len\(baseDir\) > 0\)/);
   });
 
   it('runs an || chain ternary whose operands can be invalid', async () => {
