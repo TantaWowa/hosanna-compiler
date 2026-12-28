@@ -8,7 +8,7 @@ import { EmissionNode } from '../interfaces.js';
 import { Op } from '../ir/instructions.js';
 import { createSourceNode, chunks, emitExpression, isAssignmentOperator } from './EmitUtils.js';
 import { TranspileState } from './TranspileState.js';
-import { getCachedType, getClassDeclarationFromIdentifier, getDeclarationNode, isNodeArrayLike, isOptionalPropertyAccess, isTsTypeBooleanLikeType, isTsTypeStringLikeType, typeHasAnyOrUnknown } from '../TypeUtils.js';
+import { getCachedType, getCachedTypeSymbol, getClassDeclarationFromIdentifier, getDeclarationNode, isNodeArrayLike, isOptionalPropertyAccess, isTsTypeBooleanLikeType, isTsTypeStringLikeType, typeHasAnyOrUnknown } from '../TypeUtils.js';
 import { isTsTypeNumberLikeType } from '../TypeUtils.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
@@ -241,6 +241,28 @@ export function isPrimitiveOrNullishOnlyType(
     return type.types.length > 0 && type.types.every((member) => isPrimitiveOrNullishOnlyType(member, typeChecker, visited));
   }
   return getStrictPrimitiveKind(type, typeChecker) !== undefined;
+}
+
+// The checker erases undefined with strictNullChecks off. Require a declared
+// optional primitive field; an assertion or a mixed union is not such a proof.
+function optionalFieldKind(node: EmissionNode, checker: ts.TypeChecker): 'boolean' | 'string' | undefined {
+  if (!node.tsNode || !ts.isPropertyAccessExpression(node.tsNode) || ts.isOptionalChain(node.tsNode)) return undefined;
+  // A union receiver can contribute multiple incompatible declarations.
+  const declarations = getCachedTypeSymbol(checker, node.tsNode)?.declarations;
+  if (declarations?.length !== 1) return undefined;
+  const [declaration] = declarations;
+  if (!(ts.isPropertyDeclaration(declaration) || ts.isPropertySignature(declaration)) || !declaration.questionToken) {
+    return undefined;
+  }
+
+  let receiver: ts.Expression = node.tsNode.expression;
+  while (ts.isParenthesizedExpression(receiver)) receiver = receiver.expression;
+  if (ts.isAsExpression(receiver) || ts.isTypeAssertionExpression(receiver) || ts.isNonNullExpression(receiver)) {
+    return undefined;
+  }
+  if (declaration.type?.kind === ts.SyntaxKind.BooleanKeyword) return 'boolean';
+  if (declaration.type?.kind === ts.SyntaxKind.StringKeyword) return 'string';
+  return undefined;
 }
 
 function isNullableForEquality(
@@ -533,6 +555,24 @@ function handleCompatibleBinaryExpression(
 
     if (sameStrictPrimitive) {
       return infix();
+    }
+
+    // A code library shares its host's bridge, which may omit unused helpers.
+    if (!strictObjectEquality && state.config.libraryMode !== 'code' && (isLeftNullableForEq || isRightNullableForEq) &&
+        !state.nodePath.getFunctionParent()?.getData('unsafeOptionalEqualityCall')) {
+      const leftField = optionalFieldKind(node.left, typeChecker);
+      const rightField = optionalFieldKind(node.right, typeChecker);
+      const negate = operator === '!==' ? 'not ' : '';
+      if (leftField === 'boolean' && node.right.type === 'BooleanLiteral') {
+        return createSourceNode(node, [openParen, negate, 'hs_equalBooleanLiteral(', leftChunks, ', ', rightChunks, ')', closeParen]);
+      }
+      if (rightField === 'boolean' && node.left.type === 'BooleanLiteral') {
+        return createSourceNode(node, [openParen, negate, 'hs_equalBooleanLiteral(', rightChunks, ', ', leftChunks, ')', closeParen]);
+      }
+      if ((leftField === 'string' && rightPrimitiveKind === 'string' && node.right.type === 'Identifier') ||
+          (rightField === 'string' && leftPrimitiveKind === 'string' && node.left.type === 'Identifier')) {
+        return createSourceNode(node, [openParen, negate, 'hs_equalOptionalString(', leftChunks, ', ', rightChunks, ')', closeParen]);
+      }
     }
 
     const leftOnlyPrimitiveOrNullish = isPrimitiveOrNullishOnlyType(leftType, typeChecker);
