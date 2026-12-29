@@ -4,7 +4,7 @@
 'use strict';
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
-const { argumentsFor, npm, registry, validateArtifacts } = require('./npm-distribution.cjs');
+const { argumentsFor, npm, registry, releaseContext, validateArtifacts } = require('./npm-distribution.cjs');
 
 async function verifyPublication(entry, {
   fetchRegistry = fetch,
@@ -44,11 +44,12 @@ async function verifyPublication(entry, {
   throw new Error(`Published ${entry.name}@${entry.version} but could not verify registry integrity within 10 minutes. ${lastFailure} Stop and inspect before retrying.`);
 }
 
-async function main(argv = process.argv.slice(2), { fetchRegistry = fetch, publishNpm = npm } = {}) {
+async function main(argv = process.argv.slice(2), { fetchRegistry = fetch, publishNpm = npm, env = process.env } = {}) {
   const options = argumentsFor(argv, ['--version', '--directory']);
   if (!options.directory) throw new Error('--directory is required.');
   const directory = path.resolve(options.directory);
-  const manifest = validateArtifacts(directory, options.version);
+  const context = options.publish ? releaseContext(env) : { sourceSha: env.RELEASE_SOURCE_SHA, visibility: env.RELEASE_VISIBILITY };
+  const manifest = validateArtifacts(directory, options.version, context);
   // Preflight the whole release before mutating the registry. Identical previously
   // published artifacts may be resumed; a different artifact can never replace one.
   const published = new Set();
