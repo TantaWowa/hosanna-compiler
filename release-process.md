@@ -48,6 +48,14 @@ selects the private distribution.
 
 ## Published binary releases
 
+The [2.4.1 release](https://github.com/TantaWowa/hosanna-compiler/releases/tag/v2.4.1)
+used [the protected workflow](https://github.com/TantaWowa/hosanna-compiler/actions/runs/52595589479)
+on [the private main revision](https://github.com/TantaWowa/hosanna-compiler/tree/238426d9eacf35470bb8a73d7af547c1294fb82d).
+All five npm trusted publishers were validated against GitHub repository ID
+`1501195117`. Compare the npm tarballs
+with the GitHub release assets and the workflow's `npm-publication-receipt`
+artifact to verify the release.
+
 [2.2.0](https://github.com/TantaWowa/hosanna-compiler/releases/tag/v2.2.0),
 [2.3.0](https://github.com/TantaWowa/hosanna-compiler/releases/tag/v2.3.0) and
 [2.4.0](https://github.com/TantaWowa/hosanna-compiler/releases/tag/v2.4.0) were
@@ -61,8 +69,9 @@ The validated builds for
 [2.4.0](https://github.com/TantaWowa/hosanna-compiler/actions/runs/52186460101)
 produced the four executables and notices for each version. To verify a release, compare
 the five registry tarballs with the corresponding release assets. For each
-platform, compare the unpacked executable with the build artifact. The
-distribution terms and packaging metadata differ from the workflow preview.
+platform, compare the unpacked executable with the build artifact. For those two
+versions, the distribution terms and packaging metadata differ from the
+workflow preview.
 
 Those manual exceptions are historical. Use the protected workflow for
 subsequent authorized releases.
@@ -141,8 +150,10 @@ date with the current repository's creation date and check whether the
 publisher expired or belongs to a previous repository. Record the GitHub
 identity with `gh api repos/TantaWowa/hosanna-compiler --jq '[.id,.created_at]'`.
 
-When replacing a confirmed stale publisher, match its ID to the affected
-package with `npm trust list`. For the launcher, set `TRUST_ID`
+When replacing a confirmed stale publisher, match its ID and permissions to
+the affected package with `npm trust list`. If the approved permissions also
+include staging, add `--allow-stage-publish` to the creation command and its
+preview to preserve both permissions. For the launcher, set `TRUST_ID`
 to the confirmed ID and preview removal with
 `npm trust revoke @tantawowa/hsc --id="$TRUST_ID" --dry-run`. Substitute
 the corresponding name and ID for each native package. Remove only that entry,
