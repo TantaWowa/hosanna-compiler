@@ -1,3 +1,4 @@
+import { minMaxReturn } from './NumericMinMax.js';
 import { Op } from '../ir/instructions.js';
 import {
   isArrayPattern, isAssignmentExpression, isAssignmentPattern, isIdentifier, isRestElement,
@@ -166,6 +167,10 @@ export function handleReturnStatement(node: ReturnStatement, state: TranspileSta
   const asyncReturn = owningFunction ? getAsyncReturnChunks(node, owningFunction.node as any, state) : undefined;
   if (asyncReturn) {
     return asyncReturn;
+  }
+  if (node.argument && state.nodePath.parentPath?.isBlockStatement()) {
+    const selection = minMaxReturn(node.argument, state);
+    if (selection) return indentNode(node, [selection]);
   }
   return emitStatement(node, { op: Op.ReturnLine, value: node.argument ? chunks(node.argument) : undefined });
 }
