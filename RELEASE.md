@@ -3,7 +3,7 @@
 The root Node.js package `hosanna-transpiler` keeps `private: true` to
 prevent an accidental registry upload. npm distribution uses the
 `@tantawowa/hsc` launcher and four native `pkg` executables. The
-[2.4.0 binary release](release-process.md#published-binary-releases)
+[2.4.1 binary release](release-process.md#published-binary-releases)
 includes its own license, the [source and runtime terms](LICENSING.md),
 third-party notices and a link to the corresponding source. See the
 [installation instructions](distribution/scripts/INSTALL-INSTRUCTIONS.md)

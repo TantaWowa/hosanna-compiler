@@ -28,16 +28,18 @@ A separate comparison checked **8,142 projects** against reviewed expectations.
 Install the native compiler and commit the manifest and lockfile together.
 Use your project's Roku config for the first clean build. If you use
 [code libraries](#code-libraries-and-callbacks), rebuild them and the host
-with the same compiler. HSC 2.4.0 introduces core ABI 2 for method receivers.
+with the same compiler. HSC 2.4.0 introduced core ABI 2 for method receivers.
+HSC 2.4.1 adds helpers for optional field comparisons and `value || 0`.
+Use the matching `hs_bridge_core.brs`.
 
 ```sh
-npm install --save-dev --save-exact --include=optional @tantawowa/hsc@2.4.0
+npm install --save-dev --save-exact --include=optional @tantawowa/hsc@2.4.1
 npm exec -- hsc --version
 npm exec -- hsc --project hsconfig.json --clearCache
 ```
 
 The launcher selects a native executable for macOS or glibc Linux on x64 or
-ARM64. All four targets compile for Roku. HSC 2.4.0 ships under the Hosanna
+ARM64. All four targets compile for Roku. HSC 2.4.1 ships under the Hosanna
 Compiler Binary License and requires no key. See the
 [installation instructions](distribution/scripts/INSTALL-INSTRUCTIONS.md).
 
