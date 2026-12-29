@@ -91,7 +91,7 @@ export interface ObjectProperty extends Origin { type: 'ObjectProperty'; key: Ex
 export interface MemberExpression extends Origin { type: 'MemberExpression'; object: Expression; property: Expression | PrivateName; computed: boolean; optional?: boolean }
 export interface OptionalMemberExpression extends Origin { type: 'OptionalMemberExpression'; object: Expression; property: Expression; computed: boolean; optional: boolean }
 interface Invocation extends Origin { callee: Expression; arguments: (Expression | SpreadElement)[]; typeParameters?: TypeParameters; optional?: boolean }
-export interface CallExpression extends Invocation { type: 'CallExpression' }
+export interface CallExpression extends Invocation { type: 'CallExpression'; numericMinMax?: 'min' | 'max' }
 export interface OptionalCallExpression extends Invocation { type: 'OptionalCallExpression'; optional: boolean }
 export type Call = CallExpression | OptionalCallExpression;
 export interface NewExpression extends Invocation { type: 'NewExpression' }

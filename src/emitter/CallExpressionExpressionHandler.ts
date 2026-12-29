@@ -8,6 +8,7 @@ import { onSpreadArrayExit } from './SpreadUtils.js';
 import { getChunksText } from './brs-utils.js';
 import { lowerNativeReceivers } from './receiver-methods.js';
 import { renderInverseTrig } from './InverseTrig.js';
+import { minMaxStrategy } from './NumericMinMax.js';
 import { renderObjectIs } from './ObjectIs.js';
 import { getLazyExpressionCaptures } from './NullishCoalescing-utils.js';
 import { ClosureInfoFlag, isGlobalObjectConstructor } from '../typescript/TSProgram.js';
@@ -1251,8 +1252,13 @@ class MathCallExpressionHandler extends BaseCallExpressionHandler {
 
       if (brsFunctionName) {
         const args = brsFunctionName === 'Rnd' && node.arguments.length === 0 ? ['0'] : childChunks(node.arguments, ', ');
-        if (isMinMax && this.isNumericPair(node, state.file.typeChecker)) {
-          return createSourceNode(node, [`${brsFunctionName}2(`, ...args, ')']);
+        if (isMinMax) {
+          const strategy = minMaxStrategy(node, state.file.typeChecker);
+          if (strategy === 'pair') {
+            if (node.type === 'CallExpression' && !node.optional) node.numericMinMax = functionName;
+            return createSourceNode(node, [`${brsFunctionName}2(`, ...args, ')']);
+          }
+          if (strategy === 'array') return createSourceNode(node, [`${brsFunctionName}([`, ...args, '])']);
         }
         return createSourceNode(node, [
           `${brsFunctionName}(`,
@@ -1266,17 +1272,6 @@ class MathCallExpressionHandler extends BaseCallExpressionHandler {
       }
     }
     return undefined;
-  }
-
-  private isNumericPair(node: Call & EmissionNode, checker: ts.TypeChecker): boolean {
-    const call = node.tsNode;
-    if (!call || !ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression) ||
-        !ts.isIdentifier(call.expression.expression) || call.arguments.length !== 2 ||
-        !checker.getResolvedSignature(call)?.declaration?.getSourceFile().hasNoDefaultLib) {
-      return false;
-    }
-
-    return call.arguments.every(arg => !ts.isSpreadElement(arg) && isTsTypeNumberLikeType(getCachedType(checker, arg), checker));
   }
 }
 

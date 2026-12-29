@@ -1,3 +1,4 @@
+import { minMaxAssignment } from './NumericMinMax.js';
 import { isArrayPattern, isObjectPattern, type VariableDeclarator } from '../ir/index.js';
 import { DiagnosticMessages } from '../DiagnosticMessages';
 import { addTranspileDiagnostic } from '../diagnosticUtils';
@@ -60,6 +61,11 @@ export function handleVariableDeclarator(node: VariableDeclarator, state: Transp
         }
 
       }
+    }
+    if (node.init && node.id.type === 'Identifier' && state.nodePath.parent.type === 'VariableDeclaration' &&
+        state.nodePath.parent.declarations.length === 1 && state.nodePath.parentPath.parentPath?.isBlockStatement()) {
+      const selection = minMaxAssignment(node.id, node.init, state);
+      if (selection) return selection;
     }
     // Existing handling for simple variable declarations
     return createSourceNode(node,

@@ -1,3 +1,4 @@
+import { minMaxAssignment } from './NumericMinMax.js';
 import { isMemberExpression, type AssignmentExpression, type Identifier, type MemberExpression } from '../ir/index.js';
 import { DiagnosticMessages } from '../DiagnosticMessages';
 import { addTranspileDiagnostic } from '../diagnosticUtils';
@@ -268,6 +269,12 @@ export function handleAssignmentExpression(node: AssignmentExpression, state: Tr
         ]);
       }
     }
+  }
+
+  if (node.operator === '=' && node.left.type === 'Identifier' && !isLiveCellLeft &&
+      state.nodePath.parentPath?.isExpressionStatement() && state.nodePath.parentPath.parentPath?.isBlockStatement()) {
+    const selection = minMaxAssignment(node.left, node.right, state);
+    if (selection) return selection;
   }
 
   // const typeChecker = state.file.typeChecker;
