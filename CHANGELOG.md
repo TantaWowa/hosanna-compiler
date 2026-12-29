@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.4.2](https://github.com/TantaWowa/hosanna-compiler/releases/tag/v2.4.2) (2026-12-29)
+
+- String conversions can now skip general-purpose formatting for numeric
+  and string literals. Eligible local variables and parameters use helpers
+  that check the runtime value before taking a shorter path.
+- Rebuild the host and its [code libraries](README.md#code-libraries-and-callbacks)
+  together. The host needs the new helpers in `hs_bridge_core.brs`.
+  Code libraries keep the generic conversion for identifiers so they can
+  run in scopes where the host omits these helpers.
+
 ## [2.4.1](https://github.com/TantaWowa/hosanna-compiler/releases/tag/v2.4.1) (2026-12-29)
 
 - Rebuild the host and its [code libraries](README.md#code-libraries-and-callbacks)
