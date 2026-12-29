@@ -83,9 +83,13 @@ private history or change repository visibility as part of a release.
    environment, native smoke tests, package integrity and npm trust checks.
 3. Update the packaging tests, release guidance and agent instructions together.
    Run `npm run test:npm`, verify the public preview contents and anonymous
-   access, and recheck the trusted publishers for the public repository.
-   Verify that inaccessible source fails closed. Preserve all historical
-   release records and their original terms.
+   access. Verify that inaccessible source fails closed. Preserve all
+   historical release records and their original terms.
+4. Check the public repository's numeric GitHub ID against the ID used for
+   private releases. A new snapshot repository has a different identity even
+   if it reuses the same name. Follow [Publishing access](#publishing-access)
+   to set up and validate all five publishers for the new repository when
+   the first public release is authorized.
 
 ### Source availability
 
@@ -108,8 +112,14 @@ The publisher identifies owner
 `TantaWowa`, repository `hosanna-compiler`, workflow `npm-release.yml`, and
 environment `compiler-release`.
 
+Schedule setup alongside an authorized release. Under [npm's publisher
+expiry rules](https://docs.npmjs.com/trusted-publishers/#trusted-publisher-configuration-expiry),
+each new publisher must complete its first successful publish within two
+days. That publish binds it to the repository's immutable identity. A preview
+or `--check-trust` alone does not complete this step.
+
 An npm maintainer uses [npm CLI 12](https://docs.npmjs.com/cli/v12/commands/npm-trust/)
-to configure each package once. Check the current settings first. For a
+to configure each package. Check the current settings first. For a
 package without a publisher, preview the new relationship with `--dry-run`.
 Remove that flag after verifying the repository, workflow, environment and
 direct publish permission. Complete npm's authentication prompts.
@@ -124,6 +134,21 @@ for each package and verify direct publish permission. Run
 `npm run release -- --check-trust` from the merged checkout to check all
 five OIDC exchanges. That protected main job does not build, publish, stage
 or tag. It confirms authentication only.
+
+If npm returns 404 for an existing package, check the exact case of the
+repository, workflow and environment first. Compare the publisher's setup
+date with the current repository's creation date and check whether the
+publisher expired or belongs to a previous repository. Record the GitHub
+identity with `gh api repos/TantaWowa/hosanna-compiler --jq '[.id,.created_at]'`.
+
+When replacing a confirmed stale publisher, match its ID to the affected
+package with `npm trust list`. For the launcher, set `TRUST_ID`
+to the confirmed ID and preview removal with
+`npm trust revoke @tantawowa/hsc --id="$TRUST_ID" --dry-run`. Substitute
+the corresponding name and ID for each native package. Remove only that entry,
+recreate it with the verified settings above and read it back before proceeding
+to the next package. Run the authentication check, then complete the authorized
+release within the two-day window. Verify publication for each package.
 
 The workflow uses npm OIDC credentials. Do not add npm tokens to the repository.
 Environment reviewers, when configured, are separate from the workflow's branch
