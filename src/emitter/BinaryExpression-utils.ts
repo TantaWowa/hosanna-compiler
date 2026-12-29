@@ -2,6 +2,7 @@
  * Mediates types for binary expressions.
  *******************************************************************/
 
+import { stringConversion } from './string-utils.js';
 import { isIdentifier, isStringLiteral, isUnaryExpression, type BinaryExpression, type Expression, type NodePath } from '../ir/index.js';
 import ts from 'typescript';
 import { EmissionNode } from '../interfaces.js';
@@ -731,7 +732,7 @@ function handleCompatibleBinaryExpression(
   if (rightIsStringLike && !leftIsStringLike) {
     return createSourceNode(node, [
       openParen,
-      createSourceNode(node.left, [`hs_toString(`, leftChunks, `)`]), // Convert any non-string type to string
+      createSourceNode(node.left, stringConversion(node.left, state, leftChunks)),
       ` ${brsOperator} `,
       rightChunks,
       closeParen
@@ -744,7 +745,7 @@ function handleCompatibleBinaryExpression(
       openParen,
       leftChunks,
       ` ${brsOperator} `,
-      createSourceNode(node.right, [`hs_toString(`, rightChunks, `)`]), // Convert any non-string type to string
+      createSourceNode(node.right, stringConversion(node.right, state, rightChunks)),
       closeParen
     ]);
   }

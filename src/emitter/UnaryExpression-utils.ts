@@ -2,6 +2,7 @@
  * Mediates types for binary expressions.
  *******************************************************************/
 
+import { stringConversion } from './string-utils.js';
 import type {
   ConditionalExpression, LogicalExpression, MemberExpression, OptionalMemberExpression, UnaryExpression,
 } from '../ir/index.js';
@@ -216,9 +217,9 @@ export function handleUnaryExpression(node: UnaryExpression, state: TranspileSta
           return createSourceNode(node, [
             `hs_delete(`,
             objectNode,
-            `, hs_toString(`,
-            chunks(propertyNode), // Preserve the expression as-is
-            `))`
+            `, `,
+            stringConversion(propertyNode, state),
+            `)`
           ]);
         }
       }

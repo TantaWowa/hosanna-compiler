@@ -1,3 +1,4 @@
+import { stringConversion } from './string-utils.js';
 import { Op } from '../ir/instructions.js';
 import {
   isArrowFunctionExpression, isFunctionExpression, isIdentifier, isMemberExpression, isNumericLiteral,
@@ -167,7 +168,7 @@ export function renderObjectPropertyKeyAndValueChunks(
     if ((prop.key as any)['is_enum_value']) {
       keyChunks = [chunks(prop.key)];
     } else {
-      keyChunks = ['hs_toString(', chunks(prop.key), ')'];
+      keyChunks = [stringConversion(prop.key, state)];
     }
   } else if (prop.shorthand) {
     const keyName = (prop.value as any)?.['_originalIdentifierName'] ?? (prop.key as any)?.name ?? (prop.value as any)?.name;

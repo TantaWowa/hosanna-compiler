@@ -618,6 +618,23 @@ function hs_numberToString(value as dynamic) as string
     return str(value).trim()
 end function
 
+function hs_toStringNumeric(value)
+    ' A type hint does not guarantee a native number. Preserve sentinel strings
+    ' and use the same type map and decimal formatter as hs_toString.
+    kind = m.__hs_typeMap[type(value)]
+    if kind = "number" then return hs_numberToString(value)
+    if kind = "string" then return value
+    if kind = "undefined" then return "null"
+    return hs_toString(value)
+end function
+
+function hs_toStringText(value)
+    t = type(value)
+    if t = "roString" or t = "String" then return value
+    if t = "Invalid" or t = "roInvalid" then return "null"
+    return hs_toString(value)
+end function
+
 ' Only arrays start a traversal. Primitive formatting needs no cycle tracking.
 ' Recursive calls carry the visited objects, nesting depth and diagnostic path.
 function hs_toString(value, radix = invalid, isOptionalCall = false, visited = invalid, depth = 0, path = "")

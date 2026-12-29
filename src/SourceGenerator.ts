@@ -63,7 +63,7 @@ export class SourceGenerator {
     if (core) {
       const output = Object.values(this.outputFilesByPath);
       core._fileContents = core.fileContents.replace(
-        /^function (hs_or_zero|hs_equalBooleanLiteral|hs_equalOptionalString)\([\s\S]*?^end function\r?\n\r?\n/gm,
+        /^function (hs_or_zero|hs_equalBooleanLiteral|hs_equalOptionalString|hs_toStringNumeric|hs_toStringText)\([\s\S]*?^end function\r?\n\r?\n/gm,
         (body, name) => output.some(file => file.transpiledCode.includes(name + '(')) ? body : ''
       );
       core.transpiledCode = core._fileContents;

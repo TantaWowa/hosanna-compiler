@@ -1,3 +1,4 @@
+import { stringConversion } from './string-utils.js';
 import {
   isForStatement, isIdentifier, isMemberExpression, isNumericLiteral, isStringLiteral, isThisExpression,
   type Identifier, type MemberExpression, type NodePath, type UpdateExpression,
@@ -92,7 +93,7 @@ function needsComputedKeyTemp(property: MemberExpression['property']): boolean {
   return true;
 }
 
-function memberStatementUpdate(node: UpdateExpression, member: MemberExpression) {
+function memberStatementUpdate(node: UpdateExpression, member: MemberExpression, state: TranspileState) {
   const op = node.operator === '++' ? ' + 1' : ' - 1';
   const needsReceiver = needsReceiverTemp(member.object);
   const needsKey = member.computed && member['computedKeyOverride'] === undefined && needsComputedKeyTemp(member.property);
@@ -123,7 +124,7 @@ function memberStatementUpdate(node: UpdateExpression, member: MemberExpression)
     if (kind === 'hs_number') {
       access = [receiver, '[hs_number(', key, ')]'];
     } else if (kind === 'hs_toString') {
-      access = [receiver, '[hs_toString(', key, ')]'];
+      access = [receiver, '[', stringConversion(member.property, state, key), ']'];
     } else if (kind === 'hs_safeKey') {
       access = [receiver, '[hs_safeKey(', key, ', ', receiver, ')]'];
     } else {
@@ -411,7 +412,7 @@ export function handleUpdateExpression(node: UpdateExpression, state: TranspileS
     statementContext.node['hasIllegalChain'] = false;
   }
   if (statementContext && isMemberExpression(argument)) {
-    return memberStatementUpdate(node, argument);
+    return memberStatementUpdate(node, argument, state);
   }
   // Statement-form update: the read side prefers the argument's distinct getter form when one
   // exists (case-preserving bracket writes read back via case-insensitive dot-get so legacy

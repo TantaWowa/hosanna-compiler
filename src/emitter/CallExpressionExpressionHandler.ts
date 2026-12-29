@@ -1,3 +1,4 @@
+import { stringConversion } from './string-utils.js';
 import {
   isIdentifier, isImmutable, isMemberExpression, isOptionalMemberExpression, isStringLiteral, isTemplateLiteral,
   type Call, type CallExpression, type Expression, type LogicalExpression, type NodePath, type StringLiteral,
@@ -1331,7 +1332,9 @@ class StringCallExpressionHandler extends BaseCallExpressionHandler {
     const isOptional = node.callee.type === "OptionalMemberExpression";
 
     if (functionName === 'String' && !objectName) {
-      //we are casting!
+      if (node.type === 'CallExpression' && !node.optional && node.arguments.length === 1) {
+        return createSourceNode(node, stringConversion(node.arguments[0], state));
+      }
       return createSourceNode(node, [
         'hs_toString(',
         chunks(node.arguments[0]),
@@ -1404,6 +1407,9 @@ class StringCallExpressionHandler extends BaseCallExpressionHandler {
       const obj = (node.callee as any)?.object;
       const safeObjChunks = ['hs_toString(', chunks(obj), ')'];
       if (functionName === 'toString') {
+        if (!isOptional && !node.optional && node.arguments.length === 0) {
+          return createSourceNode(node, stringConversion(obj, state));
+        }
         const toStringFunc = isOptional ? 'hs_string_toString' : 'hs_toString';
         return createSourceNode(node, [toStringFunc, '(', chunks(obj), node.arguments.length > 0 ? ', ' : '', ...childChunks(node.arguments, ', '), ')']);
       }
@@ -1468,6 +1474,9 @@ class StringCallExpressionHandler extends BaseCallExpressionHandler {
     }
 
     if (functionName === 'toString') {
+      if (!node.optional && node.arguments.length === 0) {
+        return createSourceNode(node, stringConversion(node.callee.object, state));
+      }
       return createSourceNode(node, [
         `hs_toString(`,
         chunks((node.callee as any)?.object),
@@ -1558,6 +1567,9 @@ class ObjectInstanceExpressionHandler extends BaseCallExpressionHandler {
         ')'
       ]);
     } else if (functionName === "toString") {
+      if (!isOptional && node.arguments.length === 0) {
+        return createSourceNode(node, stringConversion(calleeObject, state));
+      }
       return createSourceNode(node, [
         isOptional ? 'hs_string_toString(' : 'hs_toString(',
         chunks(calleeObject),

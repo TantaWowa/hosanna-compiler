@@ -243,6 +243,7 @@ export class Emitter {
             owner.setData('unsafeTruthyCall', true);
             owner.setData('unsafeOrZeroCall', true);
             owner.setData('unsafeOptionalEqualityCall', true);
+            owner.setData('unsafeStringConversion', true);
           }
         }
         if (node.type === 'Program') {
