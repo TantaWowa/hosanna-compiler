@@ -90,6 +90,11 @@ export function analyzeLocalIdentifierBindings(state: TranspileState): LocalIden
       if (!ownerFnPath) {
         continue;
       }
+      // A local anywhere in the function can shadow a runtime helper in BrightScript.
+      const name = binding.identifier.name.toLowerCase();
+      if (name === 'hs_equalbooleanliteral' || name === 'hs_equaloptionalstring') {
+        ownerFnPath.setData('unsafeOptionalEqualityCall', true);
+      }
       // Preserve opt-in async-lowered body contracts (HS-1027 / HS-1155).
       if (asyncEnabled && (ownerFnPath.node as { async?: boolean }).async === true) {
         continue;

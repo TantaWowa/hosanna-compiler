@@ -8342,6 +8342,25 @@ function hs_getNextId() as string
     return m.__hs_nextId.toStr()
 end function
 
+function hs_equalBooleanLiteral(value as dynamic, expected as boolean) as boolean
+    valueType = type(value)
+    if valueType = "roBoolean" or valueType = "Boolean" then return value = expected
+    return false
+end function
+
+function hs_equalOptionalString(left as dynamic, right as dynamic) as boolean
+    leftType = type(left)
+    rightType = type(right)
+    if (leftType = "roString" or leftType = "String") and (rightType = "roString" or rightType = "String")
+        return left = right
+    end if
+    if leftType = "Invalid" or leftType = "roInvalid"
+        return rightType = "Invalid" or rightType = "roInvalid"
+    end if
+    if rightType = "Invalid" or rightType = "roInvalid" then return false
+    return hs_equal(left, right)
+end function
+
 'TODO - consider strict reference equality
 'BRS does not have reference equality, so we have to do a deep comparison
 'But this differs from js does.
