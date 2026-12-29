@@ -48,6 +48,11 @@ selects the private distribution.
 
 ## Published binary releases
 
+The [2.4.2 release](https://github.com/TantaWowa/hosanna-compiler/releases/tag/v2.4.2)
+used [the protected workflow](https://github.com/TantaWowa/hosanna-compiler/actions/runs/52604736850)
+on [the private main revision](https://github.com/TantaWowa/hosanna-compiler/tree/e4315095007546d2c7722f2a0d42ff1926d79474).
+It used the same five trusted publishers as 2.4.1.
+
 The [2.4.1 release](https://github.com/TantaWowa/hosanna-compiler/releases/tag/v2.4.1)
 used [the protected workflow](https://github.com/TantaWowa/hosanna-compiler/actions/runs/52595589479)
 on [the private main revision](https://github.com/TantaWowa/hosanna-compiler/tree/238426d9eacf35470bb8a73d7af547c1294fb82d).
