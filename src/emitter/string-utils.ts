@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import { getCachedType, getCachedTypeSymbol } from '../TypeUtils.js';
-import type { Node, TemplateElement, TemplateLiteral } from '../ir/index.js';
+import type { Call, Node, TemplateElement, TemplateLiteral } from '../ir/index.js';
+import { renderNullishConversion } from './TypeofExpression.js';
 import { TranspileState } from './TranspileState';
 import { Chunks, chunks, createSourceNode } from './EmitUtils';
 
@@ -12,6 +13,22 @@ function consumesResult(state: TranspileState): boolean {
     parent.type === 'AssignmentExpression' || parent.type === 'BinaryExpression' ||
     parent.type === 'ArrayExpression' || parent.type === 'CallExpression' ||
     parent.type === 'MemberExpression' || parent.type === 'ObjectProperty';
+}
+
+export function stringConstructor(node: Call, state: TranspileState): Chunks {
+  const arg = node.arguments[0];
+  if (!arg) return consumesResult(state) ? '""' : ['hs_toString("")'];
+  if (node.type === 'CallExpression' && !node.optional && node.arguments.length === 1 &&
+      (arg.type === 'StringLiteral' || arg.type === 'NumericLiteral' || arg.type === 'ArrayExpression' ||
+       arg.type === 'ObjectExpression' || (arg.type === 'UnaryExpression' && arg.operator === '-' && arg.argument.type === 'NumericLiteral'))) {
+    return stringConversion(arg, state);
+  }
+  const converted = arg.type === 'SpreadElement' ? undefined : renderNullishConversion(arg, state, 'String');
+  const value = converted ?? chunks(arg);
+  if (state.config.libraryMode === 'code' || state.nodePath.getFunctionParent()?.getData('unsafeStringConversion')) {
+    return ['hs_toString(hs_coalesce(', value, ', "undefined"))'];
+  }
+  return ['hs_jsString(', value, ')'];
 }
 
 // Only for existing ordinary decimal conversions. Never trust an identifier's

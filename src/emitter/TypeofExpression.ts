@@ -7,11 +7,14 @@ import { createSourceNode, chunks, joinSourceNodes, type Chunks } from './EmitUt
 import { guardedByTruthiness, isWrapper, operand } from './NullishValue.js';
 import type { TranspileState } from './TranspileState.js';
 
-function enclosingTypeof(path: NodePath) {
+function enclosingNullishConversion(path: NodePath) {
   let discarded = false;
   while (path?.parent) {
     const parent = path.parent;
-    if (parent.type === 'UnaryExpression' && parent.operator === 'typeof') return { path: path.parentPath, discarded };
+    if (parent.type === 'UnaryExpression' && parent.operator === 'typeof') return { path: path.parentPath, discarded, kind: 'typeof' as const };
+    if ((parent.type === 'CallExpression' || parent.type === 'OptionalCallExpression') &&
+        parent.callee.type === 'Identifier' && parent.callee.name === 'String' && !parent.callee.binding &&
+        parent.arguments[0] === path.node) return { path: path.parentPath, discarded, kind: 'String' as const };
     if (parent.type === 'UnaryExpression' && parent.operator === 'void') discarded = true;
     else if (parent.type === 'SequenceExpression') discarded ||= parent.expressions[parent.expressions.length - 1] !== path.node;
     else if (!isWrapper(parent) && !(parent.type === 'ConditionalExpression' && parent.test !== path.node)) return;
@@ -92,6 +95,8 @@ function mixedNullish(flags: number) {
 
 function guardEffect(test: Expression, binding: Binding, whenTrue: boolean, checker: ts.TypeChecker): 'safe' | 'ambiguous' | undefined {
   test = operand(test);
+  if (test.type === 'UnaryExpression' && test.operator === '!') return guardEffect(test.argument, binding, !whenTrue, checker);
+  if (test.type === 'Identifier' && test.binding === binding && whenTrue) return 'safe';
   if (test.type === 'LogicalExpression' && test.operator === (whenTrue ? '&&' : '||')) {
     if (logicalGuard(test, binding)) return 'safe';
     const left = guardEffect(test.left, binding, whenTrue, checker);
@@ -104,7 +109,7 @@ function guardEffect(test: Expression, binding: Binding, whenTrue: boolean, chec
   if (mixedNullish(typeFlags(getCachedType(checker, term.node.tsNode)))) return 'ambiguous';
 }
 
-function ambiguousTypeof(value: Expression, path: NodePath, checker: ts.TypeChecker, flags: number) {
+function ambiguousNullish(value: Expression, path: NodePath, checker: ts.TypeChecker, flags: number) {
   let ambiguous = mixedNullish(flags);
   if (value.type !== 'Identifier' || !value.binding || value.binding.kind === 'module') return ambiguous;
   const binding = value.binding;
@@ -124,13 +129,14 @@ function ambiguousTypeof(value: Expression, path: NodePath, checker: ts.TypeChec
       const no = parent.type === 'IfStatement' ? returned(parent.alternate ?? path.parentPath.getNextSibling()?.node)?.argument : parent.alternate;
       if (branchGuard(parent.test, yes, no, binding, check)) return false;
       if (parent.test !== path.node && guarded(parent.test, parent.consequent === path.node)) return false;
-    } else if (parent.type === 'BlockStatement' && path.node.type === 'ReturnStatement' && path.node.argument) {
+    } else if (parent.type === 'BlockStatement') {
       for (let i = Number(path.key) - 1; i >= 0; i--) {
         const previous = parent.body[i];
         if (previous.type !== 'IfStatement' || previous.alternate) continue;
         const exit = returned(previous.consequent);
         if (!exit) continue;
-        if (i + 1 === path.key && branchGuard(previous.test, exit.argument, path.node.argument, binding, check)) return false;
+        if (i + 1 === path.key && path.node.type === 'ReturnStatement' &&
+            branchGuard(previous.test, exit.argument, path.node.argument, binding, check)) return false;
         if (guarded(previous.test, false)) return false;
       }
     }
@@ -195,52 +201,62 @@ function isLiteral(node: Expression) {
   return node.type === 'NumericLiteral' || node.type === 'StringLiteral' || node.type === 'BooleanLiteral' || node.type === 'NullLiteral';
 }
 
-export function renderTypeofVoid(node: UnaryExpression, state: TranspileState) {
-  if (!enclosingTypeof(state.nodePath)) return;
+export function renderDiscardedVoid(node: UnaryExpression, state: TranspileState) {
+  if (!enclosingNullishConversion(state.nodePath)) return;
   const value = operand(node.argument);
   return createSourceNode(node, value.type === 'SequenceExpression'
     ? ['[', joinSourceNodes(value.expressions.map(chunks)), ']']
     : chunks(node.argument));
 }
 
-export function renderTypeof(arg: Expression, state: TranspileState, path = state.nodePath): Chunks | undefined {
+type Conversion = 'typeof' | 'String';
+
+function defaultOperand(arg: Expression, kind: Conversion): Chunks {
+  return kind === 'typeof' ? ['hs_typeof(', chunks(arg), ')'] : chunks(arg);
+}
+
+export function renderNullishConversion(arg: Expression, state: TranspileState, kind: Conversion, path = state.nodePath): Chunks | undefined {
   const value = operand(arg);
-  if (value.type === 'NullLiteral') return '"object"';
+  if (value.type === 'NullLiteral') return kind === 'typeof' ? '"object"' : '"null"';
   if (value.type === 'UnaryExpression' && value.operator === 'void') {
     if (isLiteral(operand(value.argument))) return '"undefined"';
     return ['hs_coalesce("undefined", ', chunks(arg), ')'];
   }
-  if (value.type === 'ConditionalExpression') return value['typeofBranches'] ? chunks(arg) : undefined;
+  if (value.type === 'ConditionalExpression') return value['convertedBranches'] ? chunks(arg) : undefined;
   if (value.type === 'SequenceExpression') {
     const last = value.expressions[value.expressions.length - 1];
-    const result = renderTypeof(last, state, path) ?? ['hs_typeof(', chunks(last), ')'];
+    const result = renderNullishConversion(last, state, kind, path) ?? defaultOperand(last, kind);
     return value.expressions.slice(0, -1).reduceRight<Chunks>((rest, item) =>
       ['hs_ternary(false, ', chunks(item), ', ', rest, ')'], result);
   }
-  if (guardIgnoresNullishDifference(path)) return;
+  if (kind === 'typeof' && guardIgnoresNullishDifference(path)) return;
   const flags = nullishFlags(value, state);
   if (!(flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void)) || guardedByTruthiness(value, path)) return;
-  if (ambiguousTypeof(value, path, state.file.typeChecker, flags)) {
-    addTranspileDiagnostic(DiagnosticMessages.unaryOperatorOnInvalidType('typeof'), state, false, path.node.tsNode);
+  if (ambiguousNullish(value, path, state.file.typeChecker, flags)) {
+    if (kind === 'typeof') {
+      addTranspileDiagnostic(DiagnosticMessages.unaryOperatorOnInvalidType('typeof'), state, false, path.node.tsNode);
+    } else {
+      addTranspileDiagnostic(DiagnosticMessages.ambiguousStringConversion(), state, false, arg.tsNode);
+    }
   }
   if (flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void)) return;
-  return ['hs_typeof(hs_coalesce(', chunks(arg), ', {}))'];
+  return kind === 'typeof' ? ['hs_typeof(hs_coalesce(', chunks(arg), ', {}))'] : ['hs_coalesce(', chunks(arg), ', "null")'];
 }
 
-export function typeofBranches(node: ConditionalExpression, state: TranspileState) {
-  const context = enclosingTypeof(state.nodePath);
+export function convertedBranches(node: ConditionalExpression, state: TranspileState) {
+  const context = enclosingNullishConversion(state.nodePath);
   if (!context) return;
   const lazy = [node.consequent, node.alternate].map(operand).some(arm =>
     !isLiteral(arm) && arm.type !== 'Identifier' &&
     !(arm.type === 'UnaryExpression' && arm.operator === 'void' && isLiteral(operand(arm.argument))));
   if (context.discarded) return { lazy, consequent: chunks(node.consequent), alternate: chunks(node.alternate) };
-  const yes = renderTypeof(node.consequent, state, context.path);
-  const no = renderTypeof(node.alternate, state, context.path);
+  const yes = renderNullishConversion(node.consequent, state, context.kind, context.path);
+  const no = renderNullishConversion(node.alternate, state, context.kind, context.path);
   if (!yes && !no) return;
-  node['typeofBranches'] = true;
+  node['convertedBranches'] = true;
   return {
-    consequent: [createSourceNode(node.consequent, yes ?? ['hs_typeof(', chunks(node.consequent), ')'])],
-    alternate: [createSourceNode(node.alternate, no ?? ['hs_typeof(', chunks(node.alternate), ')'])],
+    consequent: [createSourceNode(node.consequent, yes ?? defaultOperand(node.consequent, context.kind))],
+    alternate: [createSourceNode(node.alternate, no ?? defaultOperand(node.alternate, context.kind))],
     lazy,
   };
 }

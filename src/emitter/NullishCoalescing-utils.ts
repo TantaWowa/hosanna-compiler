@@ -3,7 +3,7 @@ import {
   type BinaryExpression, type ConditionalExpression, type Identifier, type LogicalExpression, type Node,
   type NodePath,
 } from '../ir/index.js';
-import { typeofBranches } from './TypeofExpression.js';
+import { convertedBranches } from './TypeofExpression.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js'
 import { TranspileState } from './TranspileState.js'
 import { HsIndent, HsOutdent, addTranspiledCodeBefore, chunks, createSourceNode, getTempVariableName, isRoLongInteger } from './EmitUtils.js'
@@ -326,7 +326,7 @@ export function handleConditionalExpression(node: ConditionalExpression, state: 
   if (processOptimizedConditionalExpression(node, state)) {
     return undefined;
   }
-  const branches = typeofBranches(node, state);
+  const branches = convertedBranches(node, state);
   const consequent = branches?.consequent ?? chunks(node.consequent);
   const alternate = branches?.alternate ?? chunks(node.alternate);
   const { variables: consequentNames, calls: consequentCalls } = collectUsedVariablesAndCalls(state.nodePath.get('consequent') as NodePath, true);

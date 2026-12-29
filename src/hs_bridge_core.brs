@@ -618,6 +618,18 @@ function hs_numberToString(value as dynamic) as string
     return str(value).trim()
 end function
 
+function hs_jsString(value)
+    valueType = type(value)
+    if valueType = "Integer" then return value.toStr().trim()
+    if valueType = "roAssociativeArray" then return "[object Object]"
+    kind = m.__hs_typeMap[valueType]
+    if kind = "number" then return hs_numberToString(value)
+    if kind = "string" then return value
+    if kind = "boolean" then return value.toStr()
+    if kind = "undefined" then return "undefined"
+    return hs_toString(value)
+end function
+
 function hs_toStringNumeric(value)
     ' A type hint does not guarantee a native number. Preserve sentinel strings
     ' and use the same type map and decimal formatter as hs_toString.
