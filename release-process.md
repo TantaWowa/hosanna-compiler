@@ -108,13 +108,22 @@ The publisher identifies owner
 `TantaWowa`, repository `hosanna-compiler`, workflow `npm-release.yml`, and
 environment `compiler-release`.
 
-An npm maintainer sets up each package once, for example with
-`npm trust github @tantawowa/hsc --repo TantaWowa/hosanna-compiler --file npm-release.yml --env compiler-release`.
-Repeat for each platform package in the table. Verify existing publisher
-settings before changing them. Run `npm run release -- --check-trust` from
-the merged checkout to check all five OIDC exchanges. That protected main
-job does not build, publish, stage or tag. It confirms authentication only.
-Confirm direct publication permission in npm settings.
+An npm maintainer uses [npm CLI 12](https://docs.npmjs.com/cli/v12/commands/npm-trust/)
+to configure each package once. Check the current settings first. For a
+package without a publisher, preview the new relationship with `--dry-run`.
+Remove that flag after verifying the repository, workflow, environment and
+direct publish permission. Complete npm's authentication prompts.
+
+```sh
+npm trust list @tantawowa/hsc
+npm trust github @tantawowa/hsc --repo TantaWowa/hosanna-compiler --file npm-release.yml --env compiler-release --allow-publish --dry-run
+```
+
+Repeat for each platform package in the table. Check `npm trust list` again
+for each package and verify direct publish permission. Run
+`npm run release -- --check-trust` from the merged checkout to check all
+five OIDC exchanges. That protected main job does not build, publish, stage
+or tag. It confirms authentication only.
 
 The workflow uses npm OIDC credentials. Do not add npm tokens to the repository.
 Environment reviewers, when configured, are separate from the workflow's branch
