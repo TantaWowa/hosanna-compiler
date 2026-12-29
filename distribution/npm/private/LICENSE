@@ -1,0 +1,22 @@
+Hosanna Compiler Binary License
+Copyright (c) 2026 TantaWowa. All rights reserved.
+
+Permission is granted, free of charge, to install and use the Hosanna compiler
+executables for personal and commercial purposes, and to redistribute unmodified
+copies with this license and the included third-party notices. No license key,
+activation, or subscription is required.
+
+The compiler implementation remains proprietary. This license grants no right
+to obtain or redistribute its source code, modify the compiler, or create
+derivative versions of it. Reverse engineering restrictions apply only to the
+extent permitted by applicable law. The small npm launcher may be copied and
+modified as needed to run the unmodified compiler.
+
+You retain all rights in your input code and generated output. Using the compiler
+does not impose this license on that code or output. Third-party components are
+governed by their respective licenses in THIRD_PARTY_NOTICES.txt.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND
+NONINFRINGEMENT. TO THE EXTENT PERMITTED BY LAW, THE COPYRIGHT HOLDERS ARE NOT
+LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM THE SOFTWARE.

@@ -13,10 +13,38 @@ local builds see [Compiler package distribution](RELEASE.md).
 | `@tantawowa/hsc-linux-arm64` | Linux ARM64 executable |
 | `@tantawowa/hsc-linux-x64` | Linux x64 executable |
 
-All five packages use the same exact version and include the
-[licensing guide](LICENSING.md), MPL-2.0 and 0BSD texts, third-party notices
-and a README linking to their exact source commit. No license key is required.
-Package inspection excludes source archives, JavaScript bundles and source maps.
+All five packages use the same exact version. They include the runtime terms,
+third-party notices and a README linking to the exact commit. No license key is
+required. Package inspection excludes source archives, JavaScript bundles and
+source maps. Keep the root package private.
+
+## Releasing while the compiler repository is private
+
+1. Commit and push the reviewed changes to a branch in the private
+   `TantaWowa/hosanna-compiler` repository. Open a PR and merge through normal
+   checks and branch protections. Update your clean local checkout to the
+   merged `origin/main` commit.
+2. Choose the explicitly authorized, unused version. Run
+   `npm run release -- <version> --publish` from the clean checkout.
+   The command dispatches `npm-release.yml` at that exact remote commit.
+   No local npm login, browser confirmation or local package upload is part
+   of a configured release.
+3. Follow the protected workflow through all five registry integrity checks.
+   Verify the `v<version>` tag, the five matching GitHub release archives and
+   the `npm-publication-receipt` artifact.
+
+GitHub supplies repository visibility. There is no workflow input for choosing
+distribution terms. Private builds use the [Hosanna Compiler Binary License](distribution/npm/private/LICENSE),
+`LICENSE-0BSD`, the three original source terms under `source-licenses/` and
+the third-party notices. The launcher and native executables use the same
+package layout as 2.4.0. Access to the linked revision requires repository
+access. Only the approved packages go to npm. Keep the history private.
+
+Before the first upload, the workflow confirms the live visibility and
+`main` tip against the built revision and verifies the package manifest,
+including its revision, visibility and hashes. A change in visibility or
+a new main commit stops the release. A failure to read public source never
+selects the private distribution.
 
 ## Published binary releases
 
@@ -36,10 +64,30 @@ the five registry tarballs with the corresponding release assets. For each
 platform, compare the unpacked executable with the build artifact. The
 distribution terms and packaging metadata differ from the workflow preview.
 
-The authorization for those versions does not carry forward. The standard
-publication workflow below requires publicly readable source.
+Those manual exceptions are historical. Use the protected workflow for
+subsequent authorized releases.
 
-## Source availability
+## Public source transition
+
+Remove the temporary private packaging step during the public cutover. The
+public path already requires anonymously readable source. Do not publish
+private history or change repository visibility as part of a release.
+
+1. Prepare a separately reviewed public source snapshot. Remove
+   `distribution/npm/private/` and the private license, README and launcher
+   handling from `scripts/npm-distribution.cjs`. Keep the original MPL-2.0
+   launcher header, the root source terms, runtime 0BSD and notices.
+2. In `npm-release.yml` remove the private `v<version>` tagging and binary
+   release branch. Require public visibility and make the anonymous source
+   check unconditional before publishing. Keep the source SHA, main,
+   environment, native smoke tests, package integrity and npm trust checks.
+3. Update the packaging tests, release guidance and agent instructions together.
+   Run `npm run test:npm`, verify the public preview contents and anonymous
+   access, and recheck the trusted publishers for the public repository.
+   Verify that inaccessible source fails closed. Preserve all historical
+   release records and their original terms.
+
+### Source availability
 
 Before the first release under these terms, verify the rights to distribute
 all contributions and third-party material. Start the public repository from
@@ -55,9 +103,18 @@ ships. Older packages retain the terms they shipped with.
 ## Publishing access
 
 Configure the `compiler-release` GitHub environment for `main` and configure
-npm trusted publishers for all five packages. The publisher identifies owner
+npm trusted publishers with direct publish permission for all five packages.
+The publisher identifies owner
 `TantaWowa`, repository `hosanna-compiler`, workflow `npm-release.yml`, and
 environment `compiler-release`.
+
+An npm maintainer sets up each package once, for example with
+`npm trust github @tantawowa/hsc --repo TantaWowa/hosanna-compiler --file npm-release.yml --env compiler-release`.
+Repeat for each platform package in the table. Verify existing publisher
+settings before changing them. Run `npm run release -- --check-trust` from
+the merged checkout to check all five OIDC exchanges. That protected main
+job does not build, publish, stage or tag. It confirms authentication only.
+Confirm direct publication permission in npm settings.
 
 The workflow uses npm OIDC credentials. Do not add npm tokens to the repository.
 Environment reviewers, when configured, are separate from the workflow's branch
@@ -88,12 +145,13 @@ The workflow packs and inspects all five packages and saves them in the
 To preview packages locally after producing the four binaries and notices:
 
 ```sh
-npm run package:npm -- --version 2.0.1 --binaries dist/bin --output artifacts/npm
+npm run package:npm -- --version 2.0.1 --visibility private --binaries dist/bin --output artifacts/npm
 npm run publish:npm -- --version 2.0.1 --directory artifacts/npm
 ```
 
-The second command previews publication. It writes to the registry only with
-`--publish`.
+Use `--visibility public` to inspect the public package layout locally. The
+second command previews registry status. Only the protected workflow runs
+the publisher with `--publish`.
 
 ## Publish an authorized main revision
 
@@ -104,16 +162,22 @@ change is on `main`, choose an unused exact stable version:
 npm run release -- 2.0.1 --publish
 ```
 
-The wrapper reads remote `main` and supplies its exact `source_sha`. The workflow
+The wrapper requires clean local HEAD to match remote `main` and supplies its
+exact `source_sha`. The workflow
 rejects another branch or a mismatching SHA. A direct dispatch must provide
 `version`, `source_sha`, and `publish: true`.
 
 The `compiler-release` job publishes the four compiler packages before the launcher,
-using only artifacts from that same workflow run. Successful publication creates
-`npm/v<version>` at the approved source commit. It does not commit a version bump
+using only artifacts from that same workflow run. A private release creates
+`v<version>` with all five archives. A public release creates `npm/v<version>`.
+Both tag the approved source commit. The workflow does not commit a version bump
 to `main`. Legacy release-it publication remains disabled.
 
 Dispatch success means the workflow started. Confirm all five registry versions,
 the publication job, and the release tag before reporting a release complete.
 If only some packages were published, inspect the receipt and registry state
-before retrying.
+before retrying. Retain the original archives. Re-running the failed
+publication job against the same approved commit skips only previously
+published versions with identical hashes. If the tag already exists, inspect
+the tag and release assets separately before any recovery. Never overwrite a
+version or move a tag.

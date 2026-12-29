@@ -63,7 +63,7 @@
     "pkg-dev": "npm run build && npm run bundle:distro && ./node_modules/.bin/pkg --config dist/distro/pkg.config.json dist/distro/cli.js --options max-old-space-size=4096 --targets node18-linux-x64,node18-linux-arm64,node18-win-x64,node18-macos-x64,node18-macos-arm64 --output dist/bin/hscx",
     "package:npm": "node scripts/package-npm.cjs",
     "publish:npm": "node scripts/publish-npm.cjs",
-    "test:npm": "node --test scripts/npm-distribution.node-test.cjs scripts/publish-npm.node-test.cjs"
+    "test:npm": "node --test scripts/npm-distribution.node-test.cjs scripts/publish-npm.node-test.cjs scripts/npm-trust.node-test.mjs scripts/npm-release-workflow.node-test.mjs"
   },
   "author": "George Cook",
   "devDependencies": {

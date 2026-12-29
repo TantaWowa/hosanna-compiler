@@ -36,13 +36,21 @@ test('preview can build a feature branch without granting publication', () => {
   assert.throws(() => validateReleaseRequest({ ...request, publish: false, approvedSha: 'b'.repeat(40) }), /preview source commit/);
 });
 
-test('CI grants publishing identity only to the main-only protected publication job', () => {
+test('CI grants publishing identity only to protected publication and authentication on main', () => {
   const workflow = readFileSync(new URL('../.github/workflows/npm-release.yml', import.meta.url), 'utf8');
-  const [buildJobs, publishJob] = workflow.split('\n  publish:\n');
+  const [buildJobs, protectedJobs] = workflow.split('\n  publish:\n');
+  const [publishJob, checkJob] = protectedJobs.split('\n  check-trust:\n');
   assert.ok(publishJob, 'A separate publication job is required.');
   assert.doesNotMatch(buildJobs, /id-token: write|contents: write|--publish\s*$/m);
   assert.match(publishJob, /if: github\.event_name == 'workflow_dispatch' && inputs\.publish && github\.ref == 'refs\/heads\/main'/);
   assert.match(publishJob, /environment: compiler-release/);
+  assert.match(checkJob, /if: github\.event_name == 'workflow_dispatch' && inputs\.check_trust && !inputs\.publish && github\.ref == 'refs\/heads\/main'/);
+  assert.match(checkJob, /environment: compiler-release/);
+  assert.match(checkJob, /contents: read\s+id-token: write/);
+  assert.doesNotMatch(checkJob, /contents: write|publish:npm|--publish|git push|npm publish/);
+  assert.match(checkJob, /node scripts\/npm-trust\.mjs/);
+  assert.match(workflow, /RELEASE_VISIBILITY: \$\{\{ github\.event\.repository\.visibility \}\}/);
+  assert.match(workflow, /--visibility "\$RELEASE_VISIBILITY"/);
   assert.match(publishJob, /id-token: write/);
   assert.match(publishJob, /needs: \[prepare, packages\]/);
   assert.match(publishJob, /timeout-minutes: 60/);
@@ -70,7 +78,7 @@ test('PR packages validate locally while manual release previews retain registry
   const localValidation = packages.match(/- name: Verify packed artifact integrity\n([\s\S]*?)(?=\n      -|$)/)?.[1];
   assert.ok(localValidation, 'Every build must verify the packed artifacts before uploading them.');
   assert.doesNotMatch(localValidation, /\bif:/);
-  assert.match(localValidation, /require\("\.\/scripts\/npm-distribution\.cjs"\)\.validateArtifacts\("artifacts\/npm", process\.env\.RELEASE_VERSION\)/);
+  assert.match(localValidation, /require\("\.\/scripts\/npm-distribution\.cjs"\)\.validateArtifacts\("artifacts\/npm", process\.env\.RELEASE_VERSION, \{ sourceSha: process\.env\.RELEASE_SOURCE_SHA, visibility: process\.env\.RELEASE_VISIBILITY \}\)/);
 
   const registryPreview = packages.match(/- name: Preview publication without registry writes\n([\s\S]*?)(?=\n      -|$)/)?.[1];
   assert.ok(registryPreview, 'Manual release previews must still check the registry.');
@@ -80,13 +88,25 @@ test('PR packages validate locally while manual release previews retain registry
   assert.equal((packages.match(/npm run publish:npm/g) || []).length, 1, 'PR builds must not contain another registry publication preview.');
 });
 
-test('only publication requires public source at the revision linked in the packages', () => {
+test('public release requires the exact public source and both modes recheck trust, visibility and main before the first upload', () => {
   const workflow = readFileSync(new URL('../.github/workflows/npm-release.yml', import.meta.url), 'utf8');
   const [buildJobs, publishJob] = workflow.split('\n  publish:\n');
   assert.doesNotMatch(buildJobs, /raw\.githubusercontent/);
   const [beforeUpload] = publishJob.split('npm run publish:npm');
   assert.match(beforeUpload, /RELEASE_SOURCE_SHA: \$\{\{ needs.prepare.outputs.source_sha \}\}/);
+  assert.match(beforeUpload, /if: env\.RELEASE_VISIBILITY == 'public'/);
+  assert.match(beforeUpload, /node scripts\/npm-trust\.mjs/);
+  assert.ok(beforeUpload.includes('test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = "$RELEASE_VISIBILITY"'));
+  assert.ok(beforeUpload.includes('test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$RELEASE_SOURCE_SHA"'));
   assert.ok(beforeUpload.includes('https://raw.githubusercontent.com/TantaWowa/hosanna-compiler/$RELEASE_SOURCE_SHA'));
   assert.match(beforeUpload, /LICENSE LICENSE-0BSD LICENSING\.md src\/cli\.ts/);
   assert.match(beforeUpload, /curl --fail .*\| cmp - "\$file"/);
+});
+
+test('trust checks cannot publish, run from a branch, or omit the pinned main revision', () => {
+  const check = { ...request, publish: false, checkTrust: true, version: '' };
+  assert.equal(validateReleaseRequest(check).sourceSha, request.sha);
+  assert.throws(() => validateReleaseRequest({ ...check, publish: true, version: '1.2.3' }), /Cannot publish/);
+  assert.throws(() => validateReleaseRequest({ ...check, ref: 'refs/heads/feature' }), /only allowed from main/);
+  assert.throws(() => validateReleaseRequest({ ...check, approvedSha: '' }), /exactly match/);
 });

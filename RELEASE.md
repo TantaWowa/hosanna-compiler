@@ -58,7 +58,11 @@ rebuilding a linked compiler invalidates caches even when its version is unchang
 Inspect the staged tarballs for the launcher or executable, package
 metadata, README, licensing guide, both license texts and third-party
 notices. Each README must point to the same source revision that built
-the executables. The standard process requires a publicly readable revision.
+the executables. While this repository is private, push changes here and
+merge the reviewed PR before dispatching a release. The workflow applies
+the [binary terms](release-process.md#releasing-while-the-compiler-repository-is-private).
+Follow the [public cutover checklist](release-process.md#public-source-transition)
+to remove the temporary packaging step and require public source.
 For local previews the link uses the checked-out commit, so uncommitted edits are
 only suitable for local testing.
 
