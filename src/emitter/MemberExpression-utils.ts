@@ -1,3 +1,4 @@
+import { stringConversion } from './string-utils.js';
 import { Op } from '../ir/instructions.js';
 import {
   isAssignmentExpression, isIdentifier, isMemberExpression, isObjectProperty, isOptionalMemberExpression,
@@ -518,9 +519,9 @@ export function handleMemberExpression(
         return createSourceNode(node, [
           chunks(node.object),
           optionalOperator,
-          '[hs_toString(',
-          chunks(property),
-          ')]'
+          '[',
+          stringConversion(property, state),
+          ']'
         ]);
       }
     }

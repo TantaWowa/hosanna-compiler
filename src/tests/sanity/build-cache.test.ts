@@ -231,7 +231,7 @@ export function count() {
       expect(edited.files['main.brs']).toContain('hs_local_step');
       expect(edited.files['main.brs']).toContain(' + (3)');
       expect(edited.files['main.brs.map']).not.toEqual(initial.files['main.brs.map']);
-      expect(edited.files['main.brs']).toContain('hs_toString(value)');
+      expect(edited.files['main.brs']).toContain('hs_toStringNumeric(value)');
 
       write('shared.ts', 'export type Value = string;');
       const changedType = compareWithForced();
