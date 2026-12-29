@@ -27,7 +27,7 @@ describe('ordinary number and string conversion', () => {
         }
         function _main() {}
       `, strict);
-      expect(code).toContain('a = hs_toStringNumeric(count)');
+      expect(code).toContain('a = hs_jsString(count)');
       expect(code).toContain('b = hs_toStringText(label)');
       expect(code).toContain('c = hs_numberToString(1.25)');
       expect(code).toContain('d = (" y ")');
@@ -56,17 +56,17 @@ describe('ordinary number and string conversion', () => {
         function _main() {}
       `, strict);
       expect(code).toContain('a = hs_toStringNumeric(n)');
-      expect(code).toContain('b = hs_toStringText(s)');
+      expect(code).toContain('b = hs_jsString(s)');
       expect(code).toContain('"id_" + hs_toStringNumeric(n)');
       expect(code).toContain('cells[hs_toStringNumeric(n)]');
       expect(code).toContain('hs_delete(cells, hs_toStringNumeric(n))');
       expect(code).toContain('hs_string_toString(opt)');
       expect(code).toContain('f = hs_toString(n');
-      expect(code).toContain('optional = hs_toString(n)');
-      expect(code).toContain('g = hs_toString(x)');
-      expect(code).toContain('h = hs_toString(x)');
+      expect(code).toContain('optional = hs_jsString(n)');
+      expect(code).toContain('g = hs_jsString(x)');
+      expect(code).toContain('h = hs_jsString(x)');
       expect(code).toContain('j = hs_toString([');
-      expect(code).toContain('k = hs_toString(missing)');
+      expect(code).toContain('k = hs_jsString(missing)');
     });
   }
 
@@ -84,7 +84,9 @@ describe('ordinary number and string conversion', () => {
             expected = hs_toString(item)
             numeric = convertNumber(item)
             textResult = convertText(item)
-            if numeric <> expected or textResult <> expected or type(numeric) <> type(expected) or type(textResult) <> type(expected) then same = false
+            if numeric <> expected or type(numeric) <> type(expected) then same = false
+            if item = invalid then expected = "undefined"
+            if textResult <> expected or type(textResult) <> type(expected) then same = false
           end for
           circular.clear()
         \`);
@@ -110,11 +112,11 @@ describe('ordinary number and string conversion', () => {
       }
       function _main() {}
     `, true);
-    expect(code).toContain('return hs_toString(n)');
-    expect(code).toContain('return hs_toString(label)');
-    expect(code).toContain('return hs_toString(s)');
+    expect(code).toContain('return hs_toString(hs_coalesce(n, "undefined"))');
+    expect(code).toContain('return hs_toString(hs_coalesce(label, "undefined"))');
+    expect(code).toContain('return hs_toString(hs_coalesce(s, "undefined"))');
     expect(code).toContain('return hs_toString(123)');
-    expect(code).toContain('return hs_toString(x)');
+    expect(code).toContain('return hs_jsString(x)');
     expect(code).not.toContain('hs_numberToString(');
   });
 
@@ -138,7 +140,7 @@ describe('ordinary number and string conversion', () => {
           ht_testResult(log.length, 1),
           ht_testResult(skip, false),
           ht_testResult(missing.title?.toString(), undefined),
-          ht_testResult(String(missing.title), "null")
+          ht_testResult(String(missing.title), "undefined")
         ]);
       }
     `);

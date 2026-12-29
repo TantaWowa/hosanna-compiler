@@ -47,6 +47,28 @@ For example, `Object.is(n, 3)` works for a number parameter. To check
 for dynamic spreads.
 The existing errors for `NaN` and unsafe numeric conversions still apply.
 
+## String conversion
+
+`String()` returns an empty string. `String(undefined)` returns `"undefined"`
+and `String(null)` returns `"null"`. The compiler can preserve a known null
+value and convert the two arms of `String(flag ? null : undefined)` separately.
+
+When a stored value explicitly allows both `null` and `undefined`, the Roku
+value `invalid` cannot tell them apart. HSC reports `HS-1167` at the argument
+when the distinction matters. Convert before storing the value or carry a
+separate tag. A guard that excludes both values also works.
+
+```ts
+function label(value: string | null | undefined) {
+  if (value == null) return "missing"
+  return String(value)
+}
+```
+
+A dynamic `invalid` without type information becomes `"undefined"`. Use a
+specific nullable type to retain `"null"`. These rules apply to explicit
+`String(...)` calls. Implicit conversions and array formatting are unchanged.
+
 ## Object.fromEntries
 
 `Object.fromEntries(entries)` compiles to `hs_object_from_entries(entries)` and returns a plain BrightScript associative array with no runtime `Object` reference.

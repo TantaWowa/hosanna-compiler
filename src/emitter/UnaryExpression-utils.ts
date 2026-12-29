@@ -14,7 +14,7 @@ import { getDeclarationNode, isNullableType, isOptionalChained, isReferenceCondi
 import { isTsTypeNumberLikeType } from '../TypeUtils.js';
 import { DiagnosticMessages } from '../DiagnosticMessages.js';
 import { addTranspileDiagnostic } from '../diagnosticUtils.js';
-import { renderTypeofVoid, renderTypeof } from './TypeofExpression.js';
+import { renderDiscardedVoid, renderNullishConversion } from './TypeofExpression.js';
 import { formatOperator } from './brs-utils.js';
 import { literalPowerSide } from './BinaryExpression-utils.js';
 import { isBrsNodeMethodAccess } from './brs-node-utils.js';
@@ -125,7 +125,7 @@ export function handleUnaryExpression(node: UnaryExpression, state: TranspileSta
   }
 
   if (node.operator === 'void') {
-    const discarded = renderTypeofVoid(node, state);
+    const discarded = renderDiscardedVoid(node, state);
     if (discarded) return discarded;
   }
 
@@ -164,7 +164,7 @@ export function handleUnaryExpression(node: UnaryExpression, state: TranspileSta
         isBrsNodeMethodAccess(arg, state)) {
       addTranspileDiagnostic(DiagnosticMessages.typeofOnBrsNodeMethodCausesCrash(), state);
     }
-    const result = renderTypeof(arg, state);
+    const result = renderNullishConversion(arg, state, 'typeof');
     if (result && state.nodePath.parent.type === 'ExpressionStatement') {
       return createSourceNode(node, ['hs_discard(', result, ')']);
     }

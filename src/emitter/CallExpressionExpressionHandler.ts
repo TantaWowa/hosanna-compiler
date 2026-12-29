@@ -1,4 +1,4 @@
-import { stringConversion } from './string-utils.js';
+import { stringConstructor, stringConversion } from './string-utils.js';
 import {
   isIdentifier, isImmutable, isMemberExpression, isOptionalMemberExpression, isStringLiteral, isTemplateLiteral,
   type Call, type CallExpression, type Expression, type LogicalExpression, type NodePath, type StringLiteral,
@@ -1332,15 +1332,7 @@ class StringCallExpressionHandler extends BaseCallExpressionHandler {
     const isOptional = node.callee.type === "OptionalMemberExpression";
 
     if (functionName === 'String' && !objectName) {
-      if (node.type === 'CallExpression' && !node.optional && node.arguments.length === 1) {
-        return createSourceNode(node, stringConversion(node.arguments[0], state));
-      }
-      return createSourceNode(node, [
-        'hs_toString(',
-        chunks(node.arguments[0]),
-        ')'
-      ]);
-
+      return createSourceNode(node, stringConstructor(node, state));
     }
     if (functionName === 'Boolean' && !objectName) {
       // Boolean(value) -> hs_truthy(value); Boolean() -> hs_truthy(invalid) -> false

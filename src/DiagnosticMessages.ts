@@ -167,6 +167,7 @@ export enum HsDiagnosticCode {
   NullArgumentToArrowDefault = 'HS-1164',
   UnresolvedSideEffectImport = 'HS-1165',
   ObjectIsUnsupported = 'HS-1166',
+  AmbiguousStringConversion = 'HS-1167',
 }
 
 // Helper function to create diagnostics
@@ -987,6 +988,14 @@ export const DiagnosticMessages = {
       `ObjectFunctionNotSupported: object function "${name}" is not supported`,
       HsDiagnosticCode.ObjectFunctionNotSupported,
       DiagnosticSeverity.Warning,
+      createGenericLoc(),
+    );
+  },
+  ambiguousStringConversion(): HsDiagnostic {
+    return createDiagnosticHelper(
+      'AmbiguousStringConversion: String() cannot distinguish null from undefined after both become invalid in BrightScript. Convert them before storing or passing the value.',
+      HsDiagnosticCode.AmbiguousStringConversion,
+      DiagnosticSeverity.Error,
       createGenericLoc(),
     );
   },

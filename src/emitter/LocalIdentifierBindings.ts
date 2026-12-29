@@ -96,7 +96,7 @@ export function analyzeLocalIdentifierBindings(state: TranspileState): LocalIden
         ownerFnPath.setData('unsafeOptionalEqualityCall', true);
       }
       if (name === 'hs_numbertostring' || name === 'hs_tostringnumeric' ||
-          name === 'hs_tostringtext' || name === 'hs_tostring') {
+          name === 'hs_tostringtext' || name === 'hs_jsstring' || name === 'hs_tostring') {
         ownerFnPath.setData('unsafeStringConversion', true);
       }
       // Preserve opt-in async-lowered body contracts (HS-1027 / HS-1155).
