@@ -57,7 +57,7 @@ test('CI grants publishing identity only to protected publication and authentica
   assert.doesNotMatch(workflow, /NODE_AUTH_TOKEN:|NPM_TOKEN|KEYGEN_|--provenance/);
 });
 
-test('CI tests all four binaries natively and uploads only executable and license artifacts', () => {
+test('CI smoke tests all four binaries and uploads only executable and license artifacts', () => {
   const workflow = readFileSync(new URL('../.github/workflows/npm-release.yml', import.meta.url), 'utf8');
   const binaries = workflow.split('\n  binaries:\n')[1].split('\n  packages:\n')[0];
   for (const platform of ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64']) {
@@ -65,8 +65,8 @@ test('CI tests all four binaries natively and uploads only executable and licens
   }
   assert.match(binaries, /runner: ubuntu-22\.04\s+target: node18-linux-x64/);
   assert.match(binaries, /runner: ubuntu-24\.04-arm\s+target: node18-linux-arm64/);
-  assert.match(binaries, /runner: macos-15-intel\s+target: node18-macos-x64/);
-  assert.match(binaries, /runner: macos-15\s+target: node18-macos-arm64/);
+  assert.match(binaries, /platform: darwin-x64\s+runner: \[self-hosted, macOS, ARM64, mac-studio\]\s+node_arch: x64\s+target: node18-macos-x64/);
+  assert.match(binaries, /platform: darwin-arm64\s+runner: \[self-hosted, macOS, ARM64, mac-studio\]\s+target: node18-macos-arm64/);
   assert.match(binaries, /node scripts\/smoke-npm-binary\.mjs/);
   assert.doesNotMatch(binaries, /--no-bytecode|--public-packages/);
   assert.match(binaries, /path: \|\s+dist\/bin\/\$\{\{ matrix\.binary \}\}\s+dist\/bin\/THIRD_PARTY_NOTICES\.txt/);
