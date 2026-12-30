@@ -30,7 +30,14 @@ function fixture() {
         assert.equal(args.commit_sha, 'a'.repeat(40));
         return { data: { parents } };
       } },
-      repos: { listCollaborators: 'collaborators' },
+      repos: {
+        listCollaborators: 'collaborators',
+        getCollaboratorPermissionLevel: async ({ username }) => {
+          const user = all.find(user => user.login === username);
+          if (!user) throw Object.assign(new Error('Unknown writer'), { status: 404 });
+          return { data: { user } };
+        },
+      },
     },
     request: async (route, args) => {
       assert.equal(route, 'GET /repos/{owner}/{repo}/activity');
@@ -39,7 +46,8 @@ function fixture() {
     },
     paginate: async (method, args) => {
       assert.equal(method, 'collaborators');
-      return { all, outside }[args.affiliation];
+      assert.equal(args.affiliation, 'outside');
+      return outside;
     },
   };
   return { run: () => trustedRevision(github, context, 'writer-4'), context, github, pr, parents, push, all, outside };
@@ -60,6 +68,7 @@ test('author, sender, latest branch writer and rerun actor must all be current m
       probe => probe.all.splice(id - 1, 1),
       probe => { probe.all[id - 1].permissions.push = false; },
       probe => { probe.all[id - 1].type = 'Bot'; },
+      probe => { probe.all[id - 1].permissions = undefined; },
     ]) {
       const probe = fixture();
       mutate(probe);
@@ -86,6 +95,8 @@ test('rejects forks, public copies, stale merges, unexpected activity and retarg
     p => { p.push.after = 'other'; },
     p => { p.push.activity_type = 'branch_deletion'; },
     p => { p.push.actor = undefined; },
+    p => { p.push.actor.id = 44; },
+    p => { p.context.payload.sender.id = 77; },
   ]) {
     const probe = fixture();
     mutate(probe);
@@ -94,6 +105,11 @@ test('rejects forks, public copies, stale merges, unexpected activity and retarg
   const probe = fixture();
   probe.github.paginate = async () => { throw new Error('denied'); };
   await assert.rejects(probe.run(), /denied/);
+  const missingAccess = fixture();
+  missingAccess.github.rest.repos.getCollaboratorPermissionLevel = async () => {
+    throw Object.assign(new Error('Forbidden'), { status: 403 });
+  };
+  await assert.rejects(missingAccess.run(), /Forbidden/);
 });
 
 const workflow = name => readFileSync(new URL('../.github/workflows/' + name + '.yml', import.meta.url), 'utf8');

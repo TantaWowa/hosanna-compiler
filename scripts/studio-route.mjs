@@ -26,13 +26,21 @@ export async function trustedRevision(github, context, triggeringActor) {
   if (!push || push.ref !== ref || push.after !== pr.head.sha ||
       !['branch_creation', 'push', 'force_push'].includes(push.activity_type)) return false;
 
-  const collaborators = affiliation => github.paginate(github.rest.repos.listCollaborators, {
-    ...context.repo, affiliation, per_page: 100,
+  const participants = [pr.user, sender, push.actor];
+  if (!triggeringActor || participants.some(user => user?.type !== 'User' || !user.login || !user.id)) return false;
+  const outsiders = await github.paginate(github.rest.repos.listCollaborators, {
+    ...context.repo, affiliation: 'outside', per_page: 100,
   });
-  const writers = await collaborators('all');
-  const outside = new Set((await collaborators('outside')).map(user => user.id));
-  const members = writers.filter(user => user.type === 'User' && user.permissions?.push && !outside.has(user.id));
-  return [pr.user, sender, push.actor].every(user => user?.type === 'User' &&
-    members.some(member => member.id === user.id && member.login === user.login)) &&
-    members.some(member => member.login === triggeringActor);
+  const outside = new Set(outsiders.map(user => user.id));
+  for (const username of new Set([...participants.map(user => user.login), triggeringActor])) {
+    try {
+      const { data: { user } } = await github.rest.repos.getCollaboratorPermissionLevel({ ...context.repo, username });
+      if (user?.type !== 'User' || user.login !== username || !user.id || !user.permissions?.push || outside.has(user.id)) return false;
+      if (participants.some(actor => actor.login === username && actor.id !== user.id)) return false;
+    } catch (error) {
+      if (error.status === 404) return false;
+      throw error;
+    }
+  }
+  return true;
 }
