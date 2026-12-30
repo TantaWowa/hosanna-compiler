@@ -34,12 +34,13 @@ jobs:
       - name: Stop on a failed Studio authorization check
         if: needs.route.result == 'failure'
         run: exit 1
+      - name: Restore full checkouts on reused Studios
+        if: runner.environment == 'self-hosted'
+        run: if [ -d .git ]; then git config --local core.sparseCheckout false; fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
-          sparse-checkout: scripts/verify-pr-check.mjs
-          sparse-checkout-cone-mode: false
       - run: node scripts/verify-pr-check.mjs regression.yml
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -61,6 +62,9 @@ jobs:
           for key in TMPDIR TMP TEMP BRS_TEST_TMP_FOLDER; do
             printf '%s=%s\n' "$key" "$RUNNER_TEMP"
           done >> "$GITHUB_ENV"
+      - name: Restore full checkouts on reused Studios
+        if: runner.environment == 'self-hosted'
+        run: if [ -d .git ]; then git config --local core.sparseCheckout false; fi
       - uses: actions/checkout@v4
         with:
           persist-credentials: false

@@ -73,6 +73,9 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       source_sha: ${{ steps.release.outputs.source_sha }}
     steps:
+      - name: Restore full checkouts on reused Studios
+        if: runner.environment == 'self-hosted'
+        run: if [ -d .git ]; then git config --local core.sparseCheckout false; fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
@@ -110,6 +113,9 @@ jobs:
     runs-on: ${{ needs.route.outputs.trusted == 'true' && fromJSON('["self-hosted","mac-studio","hosanna-member-ci"]') || 'ubuntu-22.04' }}
     timeout-minutes: 30
     steps:
+      - name: Restore full checkouts on reused Studios
+        if: runner.environment == 'self-hosted'
+        run: if [ -d .git ]; then git config --local core.sparseCheckout false; fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
@@ -161,6 +167,9 @@ jobs:
           '["self-hosted","mac-studio","hosanna-member-ci"]') || matrix.runner }}
     timeout-minutes: 30
     steps:
+      - name: Restore full checkouts on reused Studios
+        if: runner.environment == 'self-hosted'
+        run: if [ -d .git ]; then git config --local core.sparseCheckout false; fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
@@ -195,6 +204,9 @@ jobs:
     runs-on: ${{ needs.route.outputs.trusted == 'true' && fromJSON('["self-hosted","mac-studio","hosanna-member-ci"]') || 'ubuntu-22.04' }}
     timeout-minutes: 15
     steps:
+      - name: Restore full checkouts on reused Studios
+        if: runner.environment == 'self-hosted'
+        run: if [ -d .git ]; then git config --local core.sparseCheckout false; fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}

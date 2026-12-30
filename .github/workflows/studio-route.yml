@@ -27,6 +27,9 @@ jobs:
     outputs:
       trusted: ${{ steps.revision.outputs.result }}
     steps:
+      - name: Restore full checkouts on reused Studios
+        if: runner.environment == 'self-hosted'
+        run: if [ -d .git ]; then git config --local core.sparseCheckout false; fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: >-
@@ -35,8 +38,6 @@ jobs:
                 github.event.pull_request.user.id == 359271984 &&
                 '90caafcccfd6f0b96114b4649d020e64bdfc08a7' || github.event.pull_request.base.sha }}
           persist-credentials: false
-          sparse-checkout: scripts/studio-route.mjs
-          sparse-checkout-cone-mode: false
       - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         id: revision
         env:

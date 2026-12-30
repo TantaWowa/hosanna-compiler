@@ -172,8 +172,20 @@ test('the private metadata job runs only the base revision without any write per
     }
   }
   assert.match(route, /persist-credentials: false/);
-  assert.match(route, /sparse-checkout: scripts\/studio-route\.mjs/);
+  assert.match(route, /const source = '\.\/scripts\/studio-route\.mjs'/);
   assert.doesNotMatch(route, /: write|secrets\.|npm |head\.sha/);
+});
+
+test('every reused checkout clears the repository sparse setting before the checkout action runs', () => {
+  for (const name of ['ci', 'regression', 'studio-route', 'benchmarks', 'npm-release']) {
+    const source = workflow(name).split('\n  publish:')[0];
+    assert.doesNotMatch(source, /sparse-checkout:/);
+    const beforeCheckouts = source.split('      - uses: actions/checkout@').slice(0, -1);
+    assert.ok(beforeCheckouts.length > 0);
+    for (const before of beforeCheckouts) {
+      assert.match(before, /if: runner.environment == 'self-hosted'\n        run: if \[ -d \.git \]; then git config --local core\.sparseCheckout false; fi\n$/, name);
+    }
+  }
 });
 
 test('only the rollout PR against the pre-policy base can load the reviewed bootstrap commit', () => {

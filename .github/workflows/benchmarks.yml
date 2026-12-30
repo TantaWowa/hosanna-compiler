@@ -58,6 +58,9 @@ jobs:
             printf '%s=%s\n' "$key" "$RUNNER_TEMP"
           done >> "$GITHUB_ENV"
 
+      - name: Restore full checkouts on reused Studios
+        if: runner.environment == 'self-hosted'
+        run: if [ -d .git ]; then git config --local core.sparseCheckout false; fi
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
