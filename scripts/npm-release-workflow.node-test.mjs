@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { validateReleaseRequest } from './npm-release-preflight.mjs';
 
 const sha = 'a'.repeat(40);
@@ -57,7 +58,30 @@ test('CI grants publishing identity only to protected publication and authentica
   assert.doesNotMatch(workflow, /NODE_AUTH_TOKEN:|NPM_TOKEN|KEYGEN_|--provenance/);
 });
 
-test('CI tests all four binaries natively and uploads only executable and license artifacts', () => {
+test('manual publishing and authentication require successful prerequisites when the PR router is skipped', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/npm-release.yml', import.meta.url), 'utf8');
+  for (const job of ['publish', 'check-trust']) {
+    const gate = workflow.split('\n  ' + job + ':\n    if: ')[1].split('\n')[0];
+    assert.match(gate, /!cancelled\(\)/);
+    const request = {
+      github: { event_name: 'workflow_dispatch', ref: 'refs/heads/main' },
+      inputs: { publish: job === 'publish', check_trust: job === 'check-trust' },
+      needs: { route: { result: 'skipped' }, prepare: { result: 'success' }, packages: { result: 'success' } },
+      cancelled: () => false,
+    };
+    assert.equal(runInNewContext(gate, request), true);
+    assert.equal(runInNewContext(gate, { ...request, cancelled: () => true }), false);
+    for (const result of ['skipped', 'failure', 'cancelled']) {
+      request.needs.prepare.result = result;
+      assert.equal(runInNewContext(gate, request), false);
+      request.needs.prepare.result = 'success';
+      request.needs.packages.result = result;
+      assert.equal(runInNewContext(gate, request), job === 'check-trust');
+    }
+  }
+});
+
+test('CI builds and smokes each target using its own OS and architecture and uploads only executable and license artifacts', () => {
   const workflow = readFileSync(new URL('../.github/workflows/npm-release.yml', import.meta.url), 'utf8');
   const binaries = workflow.split('\n  binaries:\n')[1].split('\n  packages:\n')[0];
   for (const platform of ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64']) {
@@ -67,8 +91,20 @@ test('CI tests all four binaries natively and uploads only executable and licens
   assert.match(binaries, /runner: ubuntu-24\.04-arm\s+target: node18-linux-arm64/);
   assert.match(binaries, /runner: macos-15-intel\s+target: node18-macos-x64/);
   assert.match(binaries, /runner: macos-15\s+target: node18-macos-arm64/);
-  assert.match(binaries, /node scripts\/smoke-npm-binary\.mjs/);
-  assert.doesNotMatch(binaries, /--no-bytecode|--public-packages/);
+  assert.match(binaries, /bash scripts\/build-npm-binary\.sh/);
+  assert.match(binaries, /architecture: .*'-x64'.*'x64'.*'arm64'/);
+  const script = readFileSync(new URL('./build-npm-binary.sh', import.meta.url), 'utf8');
+  assert.match(script, /node scripts\/smoke-npm-binary\.mjs/);
+  assert.match(script, /platform=linux\/amd64/);
+  assert.match(script, /platform=linux\/arm64/);
+  assert.match(script, /git archive HEAD \| docker start/);
+  assert.match(script, /mktemp -d "\$vm_root\/hsc\.XXXXXX"/);
+  assert.match(script, /HOME="\$home" TMPDIR="\$home"/);
+  assert.match(script, /--mount none/);
+  assert.match(script, /--activate=false/);
+  assert.match(script, /colima delete --force --data/);
+  assert.match(script, /lipo -verify_arch x86_64/);
+  assert.doesNotMatch(script, /--no-bytecode|--public-packages|--privileged|--volume|GITHUB_TOKEN/);
   assert.match(binaries, /path: \|\s+dist\/bin\/\$\{\{ matrix\.binary \}\}\s+dist\/bin\/THIRD_PARTY_NOTICES\.txt/);
 });
 

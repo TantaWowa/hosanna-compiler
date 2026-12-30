@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { trustedRevision } from './studio-route.mjs';
+
+const member = id => ({ id, type: 'User', login: 'writer-' + id, permissions: { push: true } });
+
+function fixture() {
+  const repo = { id: 100, full_name: 'TantaWowa/hosanna-compiler', private: true };
+  const pr = {
+    number: 5, user: member(1), draft: false, state: 'open', merge_commit_sha: 'a'.repeat(40),
+    head: { repo, ref: 'fix/ci', sha: 'b'.repeat(40) }, base: { repo, ref: 'main', sha: 'c'.repeat(40) },
+  };
+  const context = {
+    repo: { owner: 'TantaWowa', repo: 'hosanna-compiler' }, eventName: 'pull_request', sha: pr.merge_commit_sha,
+    payload: { pull_request: structuredClone(pr), repository: repo, action: 'synchronize', sender: member(2) },
+  };
+  const parents = [{ sha: pr.base.sha }, { sha: pr.head.sha }];
+  const push = { ref: 'refs/heads/fix/ci', after: pr.head.sha, activity_type: 'push', actor: member(3) };
+  const all = [1, 2, 3, 4].map(member);
+  const outside = [];
+  const github = {
+    rest: {
+      pulls: { get: async args => {
+        assert.equal(args.pull_number, 5);
+        return { data: pr };
+      } },
+      git: { getCommit: async args => {
+        assert.equal(args.commit_sha, 'a'.repeat(40));
+        return { data: { parents } };
+      } },
+      repos: { listCollaborators: 'collaborators' },
+    },
+    request: async (route, args) => {
+      assert.equal(route, 'GET /repos/{owner}/{repo}/activity');
+      assert.deepEqual(args, { ...context.repo, ref: 'refs/heads/fix/ci', per_page: 1, direction: 'desc' });
+      return { data: [push] };
+    },
+    paginate: async (method, args) => {
+      assert.equal(method, 'collaborators');
+      return { all, outside }[args.affiliation];
+    },
+  };
+  return { run: () => trustedRevision(github, context, 'writer-4'), context, github, pr, parents, push, all, outside };
+}
+
+test('allows the same verified merge on ready, metadata, label and synchronization events', async () => {
+  for (const action of ['opened', 'ready_for_review', 'edited', 'labeled', 'reopened', 'synchronize']) {
+    const probe = fixture();
+    probe.context.payload.action = action;
+    assert.equal(await probe.run(), true, action);
+  }
+});
+
+test('author, sender, latest branch writer and rerun actor must all be current member writers', async () => {
+  for (const id of [1, 2, 3, 4]) {
+    for (const mutate of [
+      probe => probe.outside.push(member(id)),
+      probe => probe.all.splice(id - 1, 1),
+      probe => { probe.all[id - 1].permissions.push = false; },
+      probe => { probe.all[id - 1].type = 'Bot'; },
+    ]) {
+      const probe = fixture();
+      mutate(probe);
+      assert.equal(await probe.run(), false);
+    }
+  }
+});
+
+test('rejects forks, public copies, stale merges, unexpected activity and retargets', async () => {
+  for (const mutate of [
+    p => { p.context.payload.repository.private = false; },
+    p => { p.context.payload.pull_request.head.repo.id = 99; },
+    p => { p.context.eventName = 'workflow_dispatch'; },
+    p => { p.pr.state = 'closed'; },
+    p => { p.pr.draft = true; },
+    p => { p.pr.head.repo = { id: 99 }; },
+    p => { p.pr.head.sha = 'other'; },
+    p => { p.pr.base.sha = 'other'; },
+    p => { p.pr.base.ref = 'other'; },
+    p => { p.pr.merge_commit_sha = 'other'; },
+    p => { p.parents.reverse(); },
+    p => { p.parents.pop(); },
+    p => { p.push.ref = 'refs/heads/other'; },
+    p => { p.push.after = 'other'; },
+    p => { p.push.activity_type = 'branch_deletion'; },
+    p => { p.push.actor = undefined; },
+  ]) {
+    const probe = fixture();
+    mutate(probe);
+    assert.equal(await probe.run(), false, String(mutate));
+  }
+  const probe = fixture();
+  probe.github.paginate = async () => { throw new Error('denied'); };
+  await assert.rejects(probe.run(), /denied/);
+});
+
+const workflow = name => readFileSync(new URL('../.github/workflows/' + name + '.yml', import.meta.url), 'utf8');
+test('the private metadata job runs only the base revision without any write permission', () => {
+  const route = workflow('studio-route');
+  const gate = route.split('    if: >-\n')[1].split('    runs-on:')[0];
+  for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR', 'NONE']) {
+    for (const privateRepo of [true, false]) {
+      for (const fork of [true, false]) {
+        const github = {
+          event_name: 'pull_request', repository: 'TantaWowa/hosanna-compiler',
+          event: {
+            repository: { private: privateRepo, id: 1 }, sender: member(1),
+            pull_request: { user: member(1), author_association: association, base: { ref: 'main' }, head: { repo: { id: fork ? 2 : 1 } } },
+          },
+        };
+        const eligible = ids => runInNewContext(gate, {
+          github, vars: { STUDIO_CANDIDATE_IDS: ids }, fromJSON: JSON.parse,
+          contains: (list, id) => list.includes(id),
+        });
+        assert.equal(eligible(), privateRepo && !fork && ['MEMBER', 'OWNER'].includes(association));
+        assert.equal(eligible('[1]'), privateRepo && !fork);
+        github.event.sender = member(2);
+        assert.equal(eligible('[1]'), false);
+        assert.equal(eligible('[1,2]'), privateRepo && !fork);
+      }
+    }
+  }
+  assert.match(route, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
+  assert.match(route, /persist-credentials: false/);
+  assert.match(route, /sparse-checkout: scripts\/studio-route\.mjs/);
+  assert.doesNotMatch(route, /: write|secrets\.|npm |head\.sha/);
+});
+
+test('every PR job uses Studio capacity only for a positively verified route', () => {
+  for (const [name, count] of [['ci', 2], ['regression', 3], ['npm-release', 4], ['benchmarks', 1]]) {
+    const source = workflow(name).split('\n  publish:')[0];
+    assert.match(source, /uses: \.\/\.github\/workflows\/studio-route\.yml/);
+    const labels = [...source.matchAll(/^    runs-on: (?:>-\n +)?(\$\{\{ [^}]+ \}\})$/gm)];
+    assert.equal(labels.length, count);
+    for (const [, value] of labels) {
+      for (const trusted of ['true', 'false', '']) {
+        for (const platform of ['linux-x64', 'darwin-arm64']) {
+          const runner = runInNewContext(value.slice(3, -2), {
+            needs: { route: { outputs: { trusted } } },
+            github: { event_name: 'pull_request', event: { repository: { private: true } } },
+            fromJSON: JSON.parse, startsWith: (value, prefix) => value.startsWith(prefix),
+            matrix: { runner: 'macos-15', platform },
+          });
+          const labels = ['self-hosted', 'mac-studio', 'hosanna-member-ci'];
+          if (value.includes('matrix.runner') && platform.startsWith('linux-')) labels.push('hosanna-linux-ci');
+          if (trusted === 'true') assert.deepEqual(runner, labels);
+          else assert.match(runner, /^(ubuntu|macos)-/);
+        }
+      }
+    }
+  }
+});
+
+test('a failed policy check blocks required checks before checkout and keeps expensive jobs off hosted runners', () => {
+  for (const [name, job] of [['ci', 'verify'], ['ci', 'build'], ['regression', 'verify']]) {
+    const block = workflow(name).split('\n  ' + job + ':\n')[1].split(/\n  \w+:/)[0];
+    assert.match(block, /runs-on: .*needs\.route\.result == 'failure'.*self-hosted/);
+    assert.match(block, /steps:\n      - name: [^\n]+\n        if: needs\.route\.result == 'failure'\n        run: exit 1\n/);
+  }
+  for (const [name, job] of [['regression', 'shard'], ['npm-release', 'prepare'], ['benchmarks', 'benchmarks']]) {
+    const block = workflow(name).split('\n  ' + job + ':\n')[1].split(/\n  \w+:/)[0];
+    assert.match(block, /needs\.route\.result != 'failure'/);
+  }
+  const summary = workflow('regression').split('\n  regression:\n')[1];
+  assert.match(summary, /runs-on: .*needs\.route\.result == 'failure'.*self-hosted/);
+  assert.match(summary, /test .*needs\.shard\.result.* = success/);
+});

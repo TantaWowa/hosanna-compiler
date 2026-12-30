@@ -34,12 +34,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  route:
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.label.name == 'bench:in-depth'
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/studio-route.yml
+
   benchmarks:
+    needs: route
     name: Benchmarks
-    runs-on: [self-hosted, mac-studio, hosanna-member-ci]
+    runs-on: ${{ (needs.route.outputs.trusted == 'true' || (github.event_name != 'pull_request' && github.event.repository.private && github.ref == 'refs/heads/main')) && fromJSON('["self-hosted","mac-studio","hosanna-member-ci"]') || 'ubuntu-latest' }}
     if: >-
-      github.event_name != 'pull_request' ||
-      (!github.event.pull_request.draft && github.event.label.name == 'bench:in-depth')
+      !cancelled() && needs.route.result != 'failure' && (github.event_name != 'pull_request' ||
+      (!github.event.pull_request.draft && github.event.label.name == 'bench:in-depth'))
     steps:
       - name: Use job-scoped temporary storage
         shell: bash
@@ -59,6 +67,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
+
+      - name: Install native test dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libcairo2-dev libjpeg-dev libpango1.0-dev libgif-dev librsvg2-dev libpixman-1-dev
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund --prefer-offline

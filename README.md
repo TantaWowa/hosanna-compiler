@@ -167,10 +167,28 @@ Run `npm run lint`, `npm run type-check`, `npm run build`, and
 
 CI runs on ready pull requests targeting `main`. Drafts, PRs targeting other
 branches and pushes to `main` skip the suite. Marking a draft ready or
-retargeting a ready PR to `main` starts CI. The self-hosted Mac Studios run
-all three batches of `npm test` in parallel regardless of label, including
-`ci:full` and `ci:fast`. Merging requires both `build` and `Full regression`
-from GitHub Actions. Every batch must pass.
+retargeting a ready PR to `main` starts CI. All three batches of `npm test`
+run in parallel regardless of label, including `ci:full` and `ci:fast`.
+Merging requires both `build` and `Full regression` from GitHub Actions.
+Every batch must pass.
+
+For private, same-repository PRs from an organization member, the
+[runner check](.github/workflows/studio-route.yml) loads the policy from
+the base commit. Set the repository variable `STUDIO_CANDIDATE_IDS` to a
+JSON array of member account IDs so members with hidden affiliations or
+pushing to a teammate's PR can reach that check. The check verifies the
+PR author, event sender, latest branch pusher and rerun requester against
+current member writers, including accounts in the array. It also checks
+the current merge commit and both parents. Verified revisions use the Mac
+Studios for builds, regressions, benchmarks and package checks. Forks,
+outside collaborators and public copies use GitHub-hosted runners.
+
+Studios with the additional `hosanna-linux-ci` label need Colima, the Docker
+CLI and Rosetta. Each Linux target runs in a disposable VM without host
+mounts. Set `HSC_LINUX_VM_ROOT` to a short, writable scratch directory on
+the runner to override the job's temporary directory. Both Linux and macOS
+targets run the binary smoke test before packaging. Manual release jobs
+retain their GitHub-hosted targets and protected publishing environment.
 
 Editing the PR title or description leaves the original jobs running.
 GitHub evaluates only the latest run of each required workflow, so lightweight

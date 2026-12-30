@@ -1,0 +1,47 @@
+name: Verify Studio revision
+
+on:
+  workflow_call:
+    outputs:
+      trusted:
+        description: Eligible for Studio execution at the calling workflow's exact merge revision
+        value: ${{ jobs.route.outputs.trusted }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  route:
+    if: >-
+      github.repository == 'TantaWowa/hosanna-compiler' &&
+      github.event_name == 'pull_request' && github.event.repository.private &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      (github.event.pull_request.author_association == 'MEMBER' || github.event.pull_request.author_association == 'OWNER' ||
+        contains(fromJSON(vars.STUDIO_CANDIDATE_IDS || '[]'), github.event.pull_request.user.id)) &&
+      (github.event.sender.id == github.event.pull_request.user.id ||
+        contains(fromJSON(vars.STUDIO_CANDIDATE_IDS || '[]'), github.event.sender.id))
+    runs-on: [self-hosted, mac-studio, hosanna-member-ci]
+    timeout-minutes: 3
+    outputs:
+      trusted: ${{ steps.revision.outputs.result }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/studio-route.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        id: revision
+        env:
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        with:
+          script: |
+            const { existsSync } = require('node:fs');
+            const { pathToFileURL } = require('node:url');
+            const source = './scripts/studio-route.mjs';
+            if (!existsSync(source)) return false;
+            const { trustedRevision } = await import(pathToFileURL(source));
+            return await trustedRevision(github, context, process.env.TRIGGERING_ACTOR);
