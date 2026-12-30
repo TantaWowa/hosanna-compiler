@@ -25,7 +25,7 @@ A separate comparison checked **8,142 projects** against reviewed expectations.
 
 ## Install the compiler
 
-Install the native compiler and commit the manifest and lockfile together.
+Use Node.js 24.17 or later in the 24.x series. Install the compiler and commit the manifest and lockfile together.
 Use your project's Roku config for the first clean build. If you use
 [code libraries](#code-libraries-and-callbacks), rebuild them and the host
 with the same compiler. HSC 2.4.0 introduced core ABI 2 for method receivers.
@@ -34,14 +34,14 @@ HSC 2.4.2 adds helpers for converting numbers and strings to text.
 Use the matching `hs_bridge_core.brs`.
 
 ```sh
-npm install --save-dev --save-exact --include=optional @tantawowa/hsc@2.4.2
+npm install --save-dev --save-exact @tantawowa/hsc@2.5.0
 npm exec -- hsc --version
 npm exec -- hsc --project hsconfig.json --clearCache
 ```
 
-The launcher selects a native executable for macOS or glibc Linux on x64 or
-ARM64. All four targets compile for Roku. HSC 2.4.2 ships under the Hosanna
-Compiler Binary License and requires no key. See the
+The same package runs on every supported Node.js host. It includes readable
+JavaScript compiled from TypeScript, a small launcher and the embedded Roku
+runtime. No platform package or license key is needed. See the
 [installation instructions](distribution/scripts/INSTALL-INSTRUCTIONS.md).
 
 ## Build from source
@@ -60,9 +60,9 @@ After source changes, run `npm run build`; the linked `hsc` uses the new build.
 To use it in a consumer project, run `npm link hosanna-transpiler --no-save`
 there, then invoke `hsc` in npm scripts or `npm exec -- hsc --project hsconfig.json`.
 
-Keep the root source package `private: true`. Public distribution uses only the
-npm launcher and native `pkg` executables. See [compiler package distribution](RELEASE.md)
-and the [native npm release process](release-process.md).
+Keep the root source package `private: true`. The release workflow stages
+a single portable CLI package. See [compiler package distribution](RELEASE.md)
+and the [npm release process](release-process.md).
 
 ## BrightScript emission
 
@@ -193,15 +193,12 @@ private, restrict workflow changes to trusted maintainers and remove
 direct runner access before making the repository public. Public member
 builds would need a separate private dispatcher.
 
-Studios with the additional `hosanna-linux-ci` label need Colima, the Docker
-CLI and Rosetta. Each Linux target runs in a disposable VM without host
-mounts. Set `HSC_LINUX_VM_ROOT` to a short, writable scratch directory on
-the mounted Studio data volume. macOS builds create a private `pkg` cache
-in each job's temporary directory. Both Linux and macOS
-targets run the binary smoke test before packaging. Manual release jobs
-retain their GitHub-hosted targets and protected publishing environment.
+Public CI uses standard GitHub-hosted runners for all contributors. The
+public repository has no direct access to self-hosted runners. Only a
+protected manual release on public `main` can publish the npm package.
 
-Editing the PR title or description leaves the original jobs running.
+Editing a same-repository PR title or description leaves the original jobs
+running. Fork edits run the hosted checks again.
 GitHub evaluates only the latest run of each required workflow, so lightweight
 checks wait for the original build and all regression shards on the same PR
 and commit. Missing or unsuccessful results block merging.

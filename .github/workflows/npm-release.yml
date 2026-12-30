@@ -10,8 +10,8 @@ on:
       - 'scripts/studio-route.mjs'
       - 'distribution/npm/**'
       - 'scripts/*npm*'
-      - 'scripts/buildDistroBundle.js'
-      - 'scripts/collect-distro-notices*'
+      - 'src/**'
+      - 'tsconfig-build.json'
       - 'scripts/generateBuildInfo.js'
       - 'scripts/generateEmbeddedBrsFiles.js'
       - 'scripts/release.sh'
@@ -38,7 +38,7 @@ on:
         default: false
         type: boolean
       publish:
-        description: Publish all five validated packages to npm
+        description: Publish the verified compiler to npm
         required: true
         default: false
         type: boolean
@@ -55,7 +55,7 @@ env:
 
 jobs:
   route:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base)
+    if: github.event_name == 'pull_request' && github.event.repository.private && github.event.pull_request.head.repo.id == github.event.repository.id && !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base)
     permissions:
       contents: read
       pull-requests: read
@@ -67,7 +67,7 @@ jobs:
     if: >-
       !cancelled() && needs.route.result != 'failure' && (github.event_name != 'pull_request' ||
       (!github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base)))
-    runs-on: ${{ needs.route.outputs.trusted == 'true' && fromJSON('["self-hosted","mac-studio","hosanna-member-ci"]') || 'ubuntu-22.04' }}
+    runs-on: ${{ github.event.repository.private && needs.route.outputs.trusted == 'true' && fromJSON('["self-hosted","mac-studio","hosanna-member-ci"]') || 'ubuntu-22.04' }}
     timeout-minutes: 5
     outputs:
       version: ${{ steps.release.outputs.version }}
@@ -76,12 +76,12 @@ jobs:
       - name: Restore full checkouts on reused Studios
         if: runner.environment == 'self-hosted'
         run: if [ -d .git ]; then git config --local core.sparseCheckout false; fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .nvmrc
       - name: Verify publication request and workflow contracts
@@ -106,21 +106,24 @@ jobs:
             fi
           done
 
-  validate:
+  packages:
     if: ${{ !cancelled() && needs.prepare.result == 'success' && (github.event_name != 'workflow_dispatch' || !inputs.check_trust) }}
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Skipped validate' || 'validate' }}
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Skipped packages' || 'packages' }}
     needs: [route, prepare]
-    runs-on: ${{ needs.route.outputs.trusted == 'true' && fromJSON('["self-hosted","mac-studio","hosanna-member-ci"]') || 'ubuntu-22.04' }}
+    env:
+      RELEASE_SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+    runs-on: ${{ github.event.repository.private && needs.route.outputs.trusted == 'true' && fromJSON('["self-hosted","mac-studio","hosanna-member-ci"]') || 'ubuntu-22.04' }}
     timeout-minutes: 30
     steps:
       - name: Restore full checkouts on reused Studios
         if: runner.environment == 'self-hosted'
         run: if [ -d .git ]; then git config --local core.sparseCheckout false; fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .nvmrc
       - name: Install native test dependencies
@@ -135,128 +138,29 @@ jobs:
           npm run build
           npm run test:sanity
       - run: npm run test:npm
-      - run: node --test scripts/collect-distro-notices.node-test.cjs
-
-  binaries:
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.validate.result == 'success' }}
-    needs: [route, prepare, validate]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux-x64
-            runner: ubuntu-22.04
-            target: node18-linux-x64
-            binary: hscx-linux-x64
-          - platform: linux-arm64
-            runner: ubuntu-24.04-arm
-            target: node18-linux-arm64
-            binary: hscx-linux-arm64
-          - platform: darwin-x64
-            runner: macos-15-intel
-            target: node18-macos-x64
-            binary: hscx-macos-x64
-          - platform: darwin-arm64
-            runner: macos-15
-            target: node18-macos-arm64
-            binary: hscx-macos-arm64
-    runs-on: >-
-      ${{ needs.route.outputs.trusted == 'true' &&
-        fromJSON(startsWith(matrix.platform, 'linux-') &&
-          '["self-hosted","mac-studio","hosanna-member-ci","hosanna-linux-ci"]' ||
-          '["self-hosted","mac-studio","hosanna-member-ci"]') || matrix.runner }}
-    timeout-minutes: 30
-    steps:
-      - name: Restore full checkouts on reused Studios
-        if: runner.environment == 'self-hosted'
-        run: if [ -d .git ]; then git config --local core.sparseCheckout false; fi
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        if: runner.os != 'macOS' || !startsWith(matrix.platform, 'linux-')
-        with:
-          node-version-file: .nvmrc
-          architecture: ${{ endsWith(matrix.platform, '-x64') && 'x64' || 'arm64' }}
-      - name: Build and smoke-test the target executable
-        env:
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-          HSC_LINUX_VM_ROOT: ${{ vars.HSC_LINUX_VM_ROOT }}
-          PKG_TARGET: ${{ matrix.target }}
-          BINARY_NAME: ${{ matrix.binary }}
-        run: bash scripts/build-npm-binary.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: hsc-binary-${{ matrix.platform }}
-          path: |
-            dist/bin/${{ matrix.binary }}
-            dist/bin/THIRD_PARTY_NOTICES.txt
-          if-no-files-found: error
-          retention-days: 7
-
-  packages:
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.binaries.result == 'success' }}
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Skipped packages' || 'packages' }}
-    needs: [route, prepare, binaries]
-    env:
-      RELEASE_SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
-    runs-on: ${{ needs.route.outputs.trusted == 'true' && fromJSON('["self-hosted","mac-studio","hosanna-member-ci"]') || 'ubuntu-22.04' }}
-    timeout-minutes: 15
-    steps:
-      - name: Restore full checkouts on reused Studios
-        if: runner.environment == 'self-hosted'
-        run: if [ -d .git ]; then git config --local core.sparseCheckout false; fi
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: hsc-binary-*
-          path: artifacts/binaries
-      - name: Assemble the four verified native binaries
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist/bin
-          for platform in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
-            binary="hscx-${platform/darwin/macos}"
-            artifact="artifacts/binaries/hsc-binary-$platform"
-            cp "$artifact/$binary" "dist/bin/$binary"
-            if [ -f dist/bin/THIRD_PARTY_NOTICES.txt ]; then
-              cmp dist/bin/THIRD_PARTY_NOTICES.txt "$artifact/THIRD_PARTY_NOTICES.txt"
-            else
-              cp "$artifact/THIRD_PARTY_NOTICES.txt" dist/bin/THIRD_PARTY_NOTICES.txt
-            fi
-            chmod +x "dist/bin/$binary"
-          done
-      - name: Pack and inspect public npm artifacts
-        env:
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-        run: npm run package:npm -- --version "$RELEASE_VERSION" --binaries dist/bin --output artifacts/npm --visibility "$RELEASE_VISIBILITY"
+      - name: Pack the compiled CLI
+        run: npm run package:npm -- --version "$RELEASE_VERSION" --output artifacts/npm
       - name: Verify packed artifact integrity
-        env:
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          node -e 'require("./scripts/npm-distribution.cjs").validateArtifacts("artifacts/npm", process.env.RELEASE_VERSION, { sourceSha: process.env.RELEASE_SOURCE_SHA, visibility: process.env.RELEASE_VISIBILITY })'
+          node -e 'require("./scripts/npm-distribution.cjs").validateArtifacts("artifacts/npm", process.env.RELEASE_VERSION, { sourceSha: process.env.RELEASE_SOURCE_SHA })'
+      - name: Install and compile with the packed CLI
+        run: node scripts/smoke-npm-package.mjs "artifacts/npm/tantawowa-hsc-$RELEASE_VERSION.tgz" "$RELEASE_VERSION"
       - name: Preview publication without registry writes
         if: github.event_name == 'workflow_dispatch'
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: npm run publish:npm -- --version "$RELEASE_VERSION" --directory artifacts/npm
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: npm-packages
-          path: artifacts/npm/
+          path: |
+            artifacts/npm/*.tgz
+            artifacts/npm/manifest.json
           if-no-files-found: error
           retention-days: 7
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && !inputs.check_trust && !cancelled() && needs.prepare.result == 'success' && needs.packages.result == 'success'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'TantaWowa/hosanna-compiler' && github.event.repository.visibility == 'public' && github.triggering_actor == github.actor && (github.actor_id == '1214545' || github.actor_id == '359271984') && !inputs.check_trust && !cancelled() && needs.prepare.result == 'success' && needs.packages.result == 'success'
     needs: [prepare, packages]
     runs-on: ubuntu-22.04
     timeout-minutes: 60
@@ -268,23 +172,21 @@ jobs:
       contents: write
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .nvmrc
-          registry-url: https://registry.npmjs.org
-      - run: npm install --global npm@11.13.0 --no-audit --no-fund
-      - uses: actions/download-artifact@v4
+      - run: npm install --global npm@11.13.0 --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: npm-packages
           path: artifacts/npm
-      - name: Verify npm authentication for all five packages
+      - name: Verify npm trusted publisher authentication
         run: node scripts/npm-trust.mjs
       - name: Verify anonymous access to the corresponding compiler source
-        if: env.RELEASE_VISIBILITY == 'public'
         run: |
           set -euo pipefail
           base="https://raw.githubusercontent.com/TantaWowa/hosanna-compiler/$RELEASE_SOURCE_SHA"
@@ -299,7 +201,7 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = "$RELEASE_VISIBILITY"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$RELEASE_SOURCE_SHA"
           test "$(git rev-parse HEAD)" = "$RELEASE_SOURCE_SHA"
-      - name: Publish verified platform packages, then the launcher
+      - name: Publish the verified portable compiler
         run: npm run publish:npm -- --version "$RELEASE_VERSION" --directory artifacts/npm --publish
       - name: Tag the published source revision
         env:
@@ -307,17 +209,8 @@ jobs:
         run: |
           set -euo pipefail
           tag="npm/v$RELEASE_VERSION"
-          if [[ "$RELEASE_VISIBILITY" == private ]]; then tag="v$RELEASE_VERSION"; fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git tag -a "$tag" "$RELEASE_SOURCE_SHA" -m "npm compiler release $RELEASE_VERSION"
-          git push origin "refs/tags/$tag"
-          if [[ "$RELEASE_VISIBILITY" == private ]]; then
-            gh release create "$tag" --verify-tag --title "Hosanna Compiler $RELEASE_VERSION" \
-              --notes "Binary distribution from $RELEASE_SOURCE_SHA under the included Hosanna Compiler Binary License." \
-              artifacts/npm/*.tgz
-          fi
-      - uses: actions/upload-artifact@v4
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$RELEASE_SOURCE_SHA"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: npm-publication-receipt
@@ -326,7 +219,7 @@ jobs:
           retention-days: 30
 
   check-trust:
-    if: github.event_name == 'workflow_dispatch' && inputs.check_trust && !inputs.publish && github.ref == 'refs/heads/main' && !cancelled() && needs.prepare.result == 'success'
+    if: github.event_name == 'workflow_dispatch' && inputs.check_trust && !inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'TantaWowa/hosanna-compiler' && github.event.repository.visibility == 'public' && github.triggering_actor == github.actor && (github.actor_id == '1214545' || github.actor_id == '359271984') && !cancelled() && needs.prepare.result == 'success'
     needs: prepare
     runs-on: ubuntu-22.04
     timeout-minutes: 5
@@ -335,11 +228,11 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .nvmrc
       - name: Verify npm authentication without registry writes

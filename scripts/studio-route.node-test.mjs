@@ -201,26 +201,78 @@ test('only the rollout PR against the pre-policy base can load the reviewed boot
   assert.equal(resolve(later, 'ci/guard-studio-checks', 359271984), later);
 });
 
-test('every PR job uses Studio capacity only for a positively verified route', () => {
-  for (const [name, count] of [['ci', 2], ['regression', 3], ['npm-release', 4], ['benchmarks', 1]]) {
+function event(privateRepo, fork = false) {
+  return {
+    event_name: 'pull_request', repository: 'TantaWowa/hosanna-compiler', ref: 'refs/pull/1/merge',
+    event: {
+      action: 'synchronize', changes: {}, repository: { id: 1, private: privateRepo },
+      label: { name: 'bench:in-depth' }, pull_request: { draft: false, head: { repo: { id: fork ? 2 : 1 } } },
+    },
+  };
+}
+
+function evaluate(source, github, trusted = '', result = 'skipped') {
+  const expression = source.trim().replace(/^\$\{\{ | \}\}$/g, '');
+  return runInNewContext(expression, {
+    github, needs: { route: { result, outputs: { trusted } } },
+    fromJSON: JSON.parse, cancelled: () => false, always: () => true,
+  });
+}
+
+function jobField(source, job, key) {
+  const block = source.split('\n  ' + job + ':')[1].split(/\n  [\w-]+:/)[0];
+  return block.split('\n    ' + key + ': ')[1].split(/\n    \S/)[0].replace(/^>-\n/, '');
+}
+
+for (const [name, count] of [['ci', 2], ['regression', 3], ['npm-release', 2], ['benchmarks', 1]]) {
+  test(name + ' skips the Studio router on public and forked PRs and uses hosted runners for those checks', () => {
     const source = workflow(name).split('\n  publish:')[0];
     assert.match(source, /uses: \.\/\.github\/workflows\/studio-route\.yml/);
+    const route = jobField(source, 'route', 'if');
+    assert.equal(evaluate(route, event(true)), true, name);
+    assert.equal(evaluate(route, event(true, true)), false, name);
+    assert.equal(evaluate(route, event(false)), false, name);
+    assert.equal(evaluate(route, event(false, true)), false, name);
     const labels = [...source.matchAll(/^    runs-on: (?:>-\n +)?(\$\{\{ [^}]+ \}\})$/gm)];
-    assert.equal(labels.length, count);
+    assert.equal(labels.length, count, name);
     for (const [, value] of labels) {
-      for (const trusted of ['true', 'false', '']) {
-        for (const platform of ['linux-x64', 'darwin-arm64']) {
-          const runner = runInNewContext(value.slice(3, -2), {
-            needs: { route: { outputs: { trusted } } },
-            github: { event_name: 'pull_request', event: { repository: { private: true } } },
-            fromJSON: JSON.parse, startsWith: (value, prefix) => value.startsWith(prefix),
-            matrix: { runner: 'macos-15', platform },
-          });
-          const labels = ['self-hosted', 'mac-studio', 'hosanna-member-ci'];
-          if (value.includes('matrix.runner') && platform.startsWith('linux-')) labels.push('hosanna-linux-ci');
-          if (trusted === 'true') assert.deepEqual(runner, labels);
-          else assert.match(runner, /^(ubuntu|macos)-/);
-        }
+      assert.deepEqual(evaluate(value, event(true), 'true', 'success'), ['self-hosted', 'mac-studio', 'hosanna-member-ci']);
+      assert.match(evaluate(value, event(true), 'false', 'success'), /^ubuntu-/);
+      assert.match(evaluate(value, event(true, true)), /^ubuntu-/);
+      for (const fork of [false, true]) {
+        const github = event(false, fork);
+        assert.match(evaluate(value, github), /^ubuntu-/);
+        assert.match(evaluate(value, github, 'true', 'success'), /^ubuntu-/);
+        assert.match(evaluate(value, github, '', 'failure'), /^ubuntu-/);
+      }
+    }
+  });
+}
+
+test('public schedules and manual benchmarks use GitHub runners even on main', () => {
+  const runner = workflow('benchmarks').match(/^    runs-on: (.+)$/m)[1];
+  for (const event_name of ['schedule', 'workflow_dispatch']) {
+    const github = { ...event(false), event_name, ref: 'refs/heads/main' };
+    assert.match(evaluate(runner, github), /^ubuntu-/);
+    github.event.repository.private = true;
+    assert.deepEqual(evaluate(runner, github), ['self-hosted', 'mac-studio', 'hosanna-member-ci']);
+    github.ref = 'refs/heads/other';
+    assert.match(evaluate(runner, github), /^ubuntu-/);
+  }
+});
+
+test('a skipped route still runs both hosted required checks, including full validation on edited forks', () => {
+  for (const [name, job, context] of [['ci', 'build', 'build'], ['regression', 'regression', 'Full regression']]) {
+    const source = workflow(name);
+    for (const fork of [false, true]) {
+      const github = event(false, fork);
+      for (const action of ['opened', 'synchronize', 'edited', 'ready_for_review']) {
+        github.event.action = action;
+        const verification = action === 'edited' && !fork;
+        assert.equal(evaluate(jobField(source, 'verify', 'if'), github), verification);
+        assert.equal(evaluate(jobField(source, job, 'if'), github), !verification);
+        assert.equal(evaluate(jobField(source, verification ? 'verify' : job, 'name'), github), context);
+        if (name === 'regression') assert.equal(evaluate(jobField(source, 'shard', 'if'), github), !verification);
       }
     }
   }

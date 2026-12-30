@@ -68,5 +68,5 @@ uiGeneratedFilesPath_/
 # Locally packed npm artifacts
 hosanna-transpiler-*.tgz
 
-# Reviewed npm binary release artifacts
+# Reviewed npm release artifacts
 artifacts/

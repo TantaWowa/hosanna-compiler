@@ -35,7 +35,7 @@ concurrency:
 
 jobs:
   route:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.label.name == 'bench:in-depth'
+    if: github.event_name == 'pull_request' && github.event.repository.private && github.event.pull_request.head.repo.id == github.event.repository.id && !github.event.pull_request.draft && github.event.label.name == 'bench:in-depth'
     permissions:
       contents: read
       pull-requests: read
@@ -44,7 +44,7 @@ jobs:
   benchmarks:
     needs: route
     name: Benchmarks
-    runs-on: ${{ (needs.route.outputs.trusted == 'true' || (github.event_name != 'pull_request' && github.event.repository.private && github.ref == 'refs/heads/main')) && fromJSON('["self-hosted","mac-studio","hosanna-member-ci"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.event.repository.private && github.repository == 'TantaWowa/hosanna-compiler' && (needs.route.outputs.trusted == 'true' || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')) && fromJSON('["self-hosted","mac-studio","hosanna-member-ci"]') || 'ubuntu-latest' }}
     if: >-
       !cancelled() && needs.route.result != 'failure' && (github.event_name != 'pull_request' ||
       (!github.event.pull_request.draft && github.event.label.name == 'bench:in-depth'))

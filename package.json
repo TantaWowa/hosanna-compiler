@@ -56,12 +56,8 @@
     "lint": "eslint --config eslint.config.mjs --ignore-pattern \"node_modules/**\" --ignore-pattern \"dist/**\" --ignore-pattern \"**/*.d.ts\" --ignore-pattern \"**/*.js\"",
     "release": "bash scripts/release.sh",
     "prepare": "npm run build",
-    "build:distro": "npm run check:bridge-data && rm -rf dist && tsc --project tsconfig-distro.json && chmod +x dist/cli.js && node scripts/generateBuildInfo.js && node scripts/generateEmbeddedBrsFiles.js && node scripts/buildDistroBundle.js",
-    "bundle:distro": "node scripts/buildDistroBundle.js",
-    "pkg": "npm run build:distro && ./node_modules/.bin/pkg --config dist/distro/pkg.config.json dist/distro/cli.js --compress Brotli --options max-old-space-size=4096 --targets node18-linux-x64,node18-linux-arm64,node18-win-x64,node18-macos-x64,node18-macos-arm64 --output dist/bin/hscx",
-    "pkg:only": "./node_modules/.bin/pkg --config dist/distro/pkg.config.json dist/distro/cli.js --compress Brotli --options max-old-space-size=4096 --targets node18-linux-x64,node18-linux-arm64,node18-win-x64,node18-macos-x64,node18-macos-arm64 --output dist/bin/hscx",
-    "pkg-dev": "npm run build && npm run bundle:distro && ./node_modules/.bin/pkg --config dist/distro/pkg.config.json dist/distro/cli.js --options max-old-space-size=4096 --targets node18-linux-x64,node18-linux-arm64,node18-win-x64,node18-macos-x64,node18-macos-arm64 --output dist/bin/hscx",
-    "package:npm": "node scripts/package-npm.cjs",
+    "build:distro": "npm run check:bridge-data && node -e \"require('node:fs').rmSync('dist/distro', { recursive: true, force: true })\" && tsc --project tsconfig-distro.json && node scripts/generateBuildInfo.js --distro && node scripts/generateEmbeddedBrsFiles.js --distro",
+    "package:npm": "npm run build:distro && node scripts/package-npm.cjs",
     "publish:npm": "node scripts/publish-npm.cjs",
     "test:npm": "node --test scripts/npm-distribution.node-test.cjs scripts/publish-npm.node-test.cjs scripts/npm-trust.node-test.mjs scripts/npm-release-workflow.node-test.mjs"
   },
@@ -103,14 +99,11 @@
     "ts-jest": "29.2.5",
     "ts-node": "8.0.3",
     "typescript-eslint": "^8.10.0",
-    "vitest": "2.1.2",
-    "esbuild": "^0.25.4",
-    "pkg": "^5.8.1"
+    "vitest": "2.1.2"
   },
   "dependencies": {
     "@tantawowa/hosanna-supported-apis": "2.1.0",
     "chalk": "^4.1.2",
-    "esm": "3.2.25",
     "fast-glob": "^3.3.2",
     "fs-extra": "^11.3.1",
     "jsonc-parser": "3.2.1",
@@ -120,7 +113,6 @@
     "typescript": "^5.2.2",
     "vscode-languageserver": "9.0.1",
     "vscode-languageserver-protocol": "3.17.5",
-    "vscode-languageserver-textdocument": "1.0.11",
     "vscode-uri": "3.0.8",
     "yargs": "17.7.2"
   },

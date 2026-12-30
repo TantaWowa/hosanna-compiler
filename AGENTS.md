@@ -12,7 +12,7 @@ automatic agent prefix in branch names.
 
 Hosanna Transpiler converts TypeScript into BrightScript for Roku. It is a fully self-contained Node.js CLI project with zero external service dependencies. See `README.md` for full details.
 
-Treat Roku as the only supported Hosanna UI application platform. Browser tooling emulates Roku for development and testing. Native compiler packages for macOS and Linux are development tools that emit Roku code.
+Treat Roku as the only supported Hosanna UI application platform. Browser tooling emulates Roku for development and testing. The portable Node.js CLI emits Roku code.
 
 ### Key commands
 
@@ -97,9 +97,9 @@ If any command fails, fix the issue or report the blocker before creating the PR
 - To test this compiler in a sibling app, run `npm run install-local-hsc -- ../app`. This links `hosanna-transpiler` without changing the app manifest. Invoke `hsc` through npm; older app scripts that call `bin/hsc` need migration before they use the link.
 - Follow [LICENSING.md](LICENSING.md). Compiler and launcher code uses MPL-2.0. Runtime files and Hosanna fragments copied into generated apps use 0BSD. Preserve third-party notices and keep the root npm package `private: true`.
 - Keep private Git history private. Prepare public source from a reviewed snapshot only with authorization. Never change repository visibility, push private history or publish a release as part of routine validation.
-- npm distribution uses `@tantawowa/hsc` and four native `pkg` executable packages for macOS/Linux on x64/ARM64. Preserve the exact source link, license files and notices in every package. Run `npm run test:npm` for packaging changes and inspect `npm run package:npm` output.
-- While the compiler is private, push changes to this private repository and merge through the normal PR checks. Publish an authorized version from clean, updated `main` using `npm run release -- <version> --publish`. The workflow selects binary terms and uses npm trusted publishing for all five packages. No local npm publish. Follow the [public cutover checklist](release-process.md#public-source-transition) to remove the private packaging step when the reviewed public snapshot is ready.
-- Native registry publication requires explicit authorization and the main-only `npm-release.yml` workflow with the `compiler-release` environment. See [release-process.md](release-process.md). Do not publish during routine PR validation.
+- Distribute one compiled Node.js CLI as `@tantawowa/hsc`. Preserve the `bin/hsc.cjs` entry point, exact source link, license files and notices. Run `npm run test:npm` and smoke-test the staged tarball for packaging changes.
+- Publish only explicitly authorized versions from the public repository's reviewed `main` through `npm-release.yml` and the `compiler-release` environment. Follow [the release process](release-process.md). Never use a local npm publish or a registry token.
+- Public workflows use standard GitHub-hosted runners. Keep the public repository outside self-hosted runner groups.
 - The [Hosanna UI repository](https://github.com/TantaWowa/hosanna-ui) owns ESLint diagnostic parity in `packages/eslint-plugin` and shared metadata in `packages/supported-apis`. Update the shared mappings when adding a compiler diagnostic with a lint rule or `hs:disable` token.
 
 ## Repository content

@@ -48,7 +48,7 @@ async function main(argv = process.argv.slice(2), { fetchRegistry = fetch, publi
   const options = argumentsFor(argv, ['--version', '--directory']);
   if (!options.directory) throw new Error('--directory is required.');
   const directory = path.resolve(options.directory);
-  const context = options.publish ? releaseContext(env) : { sourceSha: env.RELEASE_SOURCE_SHA, visibility: env.RELEASE_VISIBILITY };
+  const context = options.publish ? releaseContext(env) : { sourceSha: env.RELEASE_SOURCE_SHA };
   const manifest = validateArtifacts(directory, options.version, context);
   // Preflight the whole release before mutating the registry. Identical previously
   // published artifacts may be resumed; a different artifact can never replace one.
@@ -70,7 +70,7 @@ async function main(argv = process.argv.slice(2), { fetchRegistry = fetch, publi
       console.log(`Ready to publish ${entry.name}@${entry.version}.`);
       continue;
     }
-    process.stdout.write(publishNpm(['publish', path.join(directory, entry.filename), '--access=public', '--ignore-scripts', '--tag=latest', `--registry=${registry}`], directory));
+    process.stdout.write(publishNpm(['publish', path.join(directory, entry.filename), '--access=public', '--provenance', '--ignore-scripts', '--tag=latest', `--registry=${registry}`], directory));
     await verifyPublication(entry, { fetchRegistry });
     console.log(`Verified publication of ${entry.name}@${entry.version}.`);
   }

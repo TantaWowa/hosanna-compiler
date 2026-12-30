@@ -1,2 +1,2 @@
 self-hosted-runner:
-  labels: [mac-studio, hosanna-member-ci, hosanna-linux-ci]
+  labels: [mac-studio, hosanna-member-ci]

@@ -10,7 +10,7 @@ const { createHash } = require('node:crypto');
 const { packageNames, registry } = require('./npm-distribution.cjs');
 const { main, verifyPublication } = require('./publish-npm.cjs');
 
-const entry = { name: '@tantawowa/hsc-darwin-arm64', version: '1.54.1', integrity: 'sha512-expected' };
+const entry = { name: '@tantawowa/hsc', version: '1.54.1', integrity: 'sha512-expected' };
 const response = (status, integrity) => ({
   ok: status === 200,
   status,
@@ -106,7 +106,7 @@ const env = {
   GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'TantaWowa/hosanna-compiler', GITHUB_REF: 'refs/heads/main',
   GITHUB_EVENT_NAME: 'workflow_dispatch', RUNNER_ENVIRONMENT: 'github-hosted',
   GITHUB_WORKFLOW_REF: 'TantaWowa/hosanna-compiler/.github/workflows/npm-release.yml@refs/heads/main',
-  GITHUB_SHA: 'a'.repeat(40), RELEASE_SOURCE_SHA: 'a'.repeat(40), RELEASE_VISIBILITY: 'private',
+  GITHUB_SHA: 'a'.repeat(40), RELEASE_SOURCE_SHA: 'a'.repeat(40), RELEASE_VISIBILITY: 'public',
 };
 
 function artifacts(t) {
@@ -120,13 +120,13 @@ function artifacts(t) {
     const integrity = `sha512-${createHash('sha512').update(name).digest('base64')}`;
     return { name, version: entry.version, filename, integrity };
   });
-  fs.writeFileSync(path.join(directory, 'manifest.json'), JSON.stringify({ version: entry.version, packages, sourceSha: env.GITHUB_SHA, visibility: 'private' }));
+  fs.writeFileSync(path.join(directory, 'manifest.json'), JSON.stringify({ version: entry.version, packages, sourceSha: env.GITHUB_SHA }));
   return { directory, packages, args: ['--version', entry.version, '--directory', directory, '--publish'] };
 }
 
-test('resumes identical retained artifacts without republishing and keeps the launcher last', async t => {
+test('publishes the CLI once with provenance and resumes identical retained artifacts', async t => {
   const fixture = artifacts(t);
-  const visible = new Set([fixture.packages[0].name]);
+  const visible = new Set();
   const uploads = [];
   const dependencies = {
     env,
@@ -139,25 +139,26 @@ test('resumes identical retained artifacts without republishing and keeps the la
       const artifact = fixture.packages.find(item => args[1] === path.join(directory, item.filename));
       assert.ok(artifact);
       assert.equal(visible.has(artifact.name), false, 'No accepted upload may be published twice.');
+      assert.ok(args.includes('--provenance'));
+      assert.ok(args.includes('--tag=latest'));
       uploads.push(artifact.name);
       visible.add(artifact.name);
       return '';
     },
   };
   await main(fixture.args, dependencies);
-  assert.deepEqual(uploads, packageNames.slice(1));
+  assert.deepEqual(uploads, packageNames);
   assert.equal(uploads.at(-1), '@tantawowa/hsc');
   await main(fixture.args, dependencies);
-  assert.deepEqual(uploads, packageNames.slice(1));
+  assert.deepEqual(uploads, packageNames);
 });
 
 test('rejects conflicting existing artifacts before uploading any missing package', async t => {
   const fixture = artifacts(t);
-  let requests = 0;
   let uploads = 0;
   await assert.rejects(main(fixture.args, {
     env,
-    fetchRegistry: async () => ++requests === 1 ? response(404) : response(200, 'sha512-different'),
+    fetchRegistry: async () => response(200, 'sha512-different'),
     publishNpm: () => { uploads++; return ''; },
   }), /already exists with different bytes/);
   assert.equal(uploads, 0);
@@ -169,7 +170,7 @@ test('direct publication fails before registry access outside the protected rele
   for (const overrides of [
     { GITHUB_ACTIONS: undefined }, { GITHUB_REF: 'refs/heads/topic' }, { GITHUB_EVENT_NAME: 'pull_request' },
     { GITHUB_WORKFLOW_REF: 'other' }, { RUNNER_ENVIRONMENT: 'self-hosted' }, { GITHUB_REPOSITORY: 'fork/compiler' },
-    { RELEASE_VISIBILITY: 'public' }, { RELEASE_SOURCE_SHA: 'b'.repeat(40) }, { GITHUB_SHA: 'b'.repeat(40), RELEASE_SOURCE_SHA: 'b'.repeat(40) },
+    { RELEASE_VISIBILITY: 'private' }, { RELEASE_SOURCE_SHA: 'b'.repeat(40) }, { GITHUB_SHA: 'b'.repeat(40), RELEASE_SOURCE_SHA: 'b'.repeat(40) },
   ]) {
     await assert.rejects(main(fixture.args, {
       env: { ...env, ...overrides }, fetchRegistry: () => { requests++; },
