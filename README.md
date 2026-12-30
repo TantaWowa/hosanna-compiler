@@ -172,16 +172,20 @@ run in parallel regardless of label, including `ci:full` and `ci:fast`.
 Merging requires both `build` and `Full regression` from GitHub Actions.
 Every batch must pass.
 
-For private, same-repository PRs from an organization member, the
-[runner check](.github/workflows/studio-route.yml) loads the policy from
-the base commit. Set the repository variable `STUDIO_CANDIDATE_IDS` to a
-JSON array of member account IDs so members with hidden affiliations or
-pushing to a teammate's PR can reach that check. The check verifies the
-PR author, event sender, latest branch pusher and rerun requester against
-current member writers, including accounts in the array. It also checks
-the current merge commit and both parents. Verified revisions use the Mac
-Studios for builds, regressions, benchmarks and package checks. Forks,
-outside collaborators and public copies use GitHub-hosted runners.
+For private, same-repository PRs, the [runner check](.github/workflows/studio-route.yml)
+loads the policy from the base commit. The PR author, event sender, latest
+branch pusher and rerun requester each need current write access and
+organization membership. The only exception to membership is the
+`ops316` automation account with GitHub ID `359271984`. Both its login and
+ID must match. The check also verifies the current merge commit and both
+parents before using the Mac Studios for builds, regressions, benchmarks
+and package checks. Forks, other outside collaborators and public copies
+use GitHub-hosted runners.
+
+Set the repository variable `STUDIO_CANDIDATE_IDS` to a JSON array of
+account IDs including `359271984`, members with hidden affiliations and
+members who push to teammates' PRs. This lets those accounts reach the
+check. Each account still has to pass the live permission checks.
 
 Runner group access applies to the whole repository. A writer who can
 change workflows can request Studio labels directly. Keep the group

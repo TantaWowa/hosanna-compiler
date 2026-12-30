@@ -61,7 +61,7 @@ test('allows the same verified merge on ready, metadata, label and synchronizati
   }
 });
 
-test('author, sender, latest branch writer and rerun actor must all be current member writers', async () => {
+test('author, sender, latest branch writer and rerun actor must all be trusted writers', async () => {
   for (const id of [1, 2, 3, 4]) {
     for (const mutate of [
       probe => probe.outside.push(member(id)),
@@ -75,6 +75,39 @@ test('author, sender, latest branch writer and rerun actor must all be current m
       assert.equal(await probe.run(), false);
     }
   }
+});
+
+function automationFixture(roles, overrides = {}) {
+  const probe = fixture();
+  const writer = { ...member(359271984), login: 'ops316', ...overrides };
+  probe.all.push(writer);
+  probe.outside.push(writer);
+  if (roles.includes('author')) {
+    probe.pr.user = { ...writer };
+    probe.context.payload.pull_request.user = { ...writer };
+  }
+  if (roles.includes('sender')) probe.context.payload.sender = { ...writer };
+  if (roles.includes('pusher')) probe.push.actor = { ...writer };
+  const rerun = roles.includes('rerun') ? writer.login : 'writer-4';
+  return { ...probe, run: () => trustedRevision(probe.github, probe.context, rerun) };
+}
+
+test('only the verified ops316 writer can participate as an outside collaborator', async () => {
+  const roles = ['author', 'sender', 'pusher', 'rerun'];
+  for (const job of [...roles.map(role => [role]), roles]) {
+    assert.equal(await automationFixture(job).run(), true);
+    for (const override of [
+      { id: 359271985 }, { login: 'another-writer' }, { permissions: { push: false } }, { type: 'Bot' },
+    ]) {
+      assert.equal(await automationFixture(job, override).run(), false);
+    }
+  }
+  const fork = automationFixture(roles);
+  fork.context.payload.pull_request.head.repo.id = 99;
+  assert.equal(await fork.run(), false);
+  const mixed = automationFixture(['author', 'sender']);
+  mixed.outside.push(mixed.push.actor);
+  assert.equal(await mixed.run(), false);
 });
 
 test('rejects forks, public copies, stale merges, unexpected activity and retargets', async () => {

@@ -1,4 +1,13 @@
 const repository = 'TantaWowa/hosanna-compiler';
+const automation = { id: 359271984, login: 'ops316' };
+
+function trustedWriter(user, outside) {
+  if (user?.type !== 'User' || !user.id || user.permissions?.push !== true) return false;
+  if (user.login === automation.login || user.id === automation.id) {
+    return user.login === automation.login && user.id === automation.id;
+  }
+  return !outside.has(user.id);
+}
 
 function sameOrigin(pr, repo) {
   return pr.state === 'open' && !pr.draft && pr.base.ref === 'main' &&
@@ -12,7 +21,7 @@ export async function trustedRevision(github, context, triggeringActor) {
       !sameOrigin(original, repo) || !/^[0-9a-f]{40}$/.test(context.sha)) return false;
 
   const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: original.number });
-  if (!sameOrigin(pr, repo) || pr.number !== original.number || pr.user.id !== original.user.id ||
+  if (!sameOrigin(pr, repo) || pr.number !== original.number || pr.user.id !== original.user.id || pr.user.login !== original.user.login ||
       pr.head.ref !== original.head.ref || pr.head.sha !== original.head.sha ||
       pr.base.sha !== original.base.sha || pr.merge_commit_sha !== context.sha) return false;
 
@@ -35,7 +44,7 @@ export async function trustedRevision(github, context, triggeringActor) {
   for (const username of new Set([...participants.map(user => user.login), triggeringActor])) {
     try {
       const { data: { user } } = await github.rest.repos.getCollaboratorPermissionLevel({ ...context.repo, username });
-      if (user?.type !== 'User' || user.login !== username || !user.id || !user.permissions?.push || outside.has(user.id)) return false;
+      if (user?.login !== username || !trustedWriter(user, outside)) return false;
       if (participants.some(actor => actor.login === username && actor.id !== user.id)) return false;
     } catch (error) {
       if (error.status === 404) return false;
