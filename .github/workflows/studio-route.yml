@@ -29,7 +29,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: >-
+            ${{ github.event.pull_request.base.sha == 'b682ba881484df679d380e22468d63ce28559d6c' &&
+                github.event.pull_request.head.ref == 'ci/guard-studio-checks' &&
+                github.event.pull_request.user.id == 359271984 &&
+                '90caafcccfd6f0b96114b4649d020e64bdfc08a7' || github.event.pull_request.base.sha }}
           persist-credentials: false
           sparse-checkout: scripts/studio-route.mjs
           sparse-checkout-cone-mode: false

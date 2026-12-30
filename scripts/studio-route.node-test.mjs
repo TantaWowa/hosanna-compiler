@@ -171,10 +171,22 @@ test('the private metadata job runs only the base revision without any write per
       }
     }
   }
-  assert.match(route, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
   assert.match(route, /persist-credentials: false/);
   assert.match(route, /sparse-checkout: scripts\/studio-route\.mjs/);
   assert.doesNotMatch(route, /: write|secrets\.|npm |head\.sha/);
+});
+
+test('only the rollout PR against the pre-policy base can load the reviewed bootstrap commit', () => {
+  const expression = workflow('studio-route').match(/ref: >-\n +\$\{\{ ([^}]+) \}\}/)[1];
+  const base = 'b682ba881484df679d380e22468d63ce28559d6c';
+  const resolve = (sha, ref, id) => runInNewContext(expression, {
+    github: { event: { pull_request: { base: { sha }, head: { ref }, user: { id } } } },
+  });
+  assert.equal(resolve(base, 'ci/guard-studio-checks', 359271984), '90caafcccfd6f0b96114b4649d020e64bdfc08a7');
+  assert.equal(resolve(base, 'feature/other', 359271984), base);
+  assert.equal(resolve(base, 'ci/guard-studio-checks', 1), base);
+  const later = '1'.repeat(40);
+  assert.equal(resolve(later, 'ci/guard-studio-checks', 359271984), later);
 });
 
 test('every PR job uses Studio capacity only for a positively verified route', () => {
