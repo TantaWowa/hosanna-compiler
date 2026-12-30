@@ -7,12 +7,16 @@ if [[ $(uname -s) == Darwin && "$PKG_TARGET" == node18-linux-* ]]; then
     *) exit 1 ;;
   esac
   export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-  vm_root=${HSC_LINUX_VM_ROOT:-${RUNNER_TEMP:?}}
-  if [[ ! -d "$vm_root" || ! -w "$vm_root" ]]; then
-    echo 'The Linux build needs a writable VM directory.' >&2
+  : "${HSC_LINUX_VM_ROOT:?Set HSC_LINUX_VM_ROOT to the Studio VM scratch directory}"
+  if ! vm_root=$(cd -- "$HSC_LINUX_VM_ROOT" && pwd -P) ||
+     [[ "$vm_root" != /Volumes/x/* || $(df -P "$vm_root" | awk 'NR == 2 {print $NF}') != /Volumes/x ]] ||
+     ! home=$(mktemp -d "$vm_root/hsc.XXXXXX"); then
+    echo "Cannot create a private VM directory on /Volumes/x as $(id -un)." >&2
+    stat -f '%N %Sp %Su:%Sg' "$HSC_LINUX_VM_ROOT" >&2 || true
+    ls -lde /Volumes/x "$HSC_LINUX_VM_ROOT" >&2 || true
+    df -P /Volumes/x "$HSC_LINUX_VM_ROOT" >&2 || true
     exit 1
   fi
-  home=$(mktemp -d "$vm_root/hsc.XXXXXX")
   export HOME="$home" TMPDIR="$home" DOCKER_CONFIG="$home/.docker" DOCKER_HOST="unix://$home/.colima/default/docker.sock"
   unset COLIMA_HOME COLIMA_CONFIG_PATH DOCKER_CONTEXT DOCKER_CERT_PATH DOCKER_TLS_VERIFY LIMA_HOME SSH_AUTH_SOCK
   trap '
@@ -38,6 +42,10 @@ if [[ $(uname -s) == Darwin && "$PKG_TARGET" == node18-linux-* ]]; then
 fi
 
 test "node18-$(node -p 'process.platform === "darwin" ? "macos" : process.platform')-$(node -p process.arch)" = "$PKG_TARGET"
+if [[ $(uname -s) == Darwin ]]; then
+  PKG_CACHE_PATH=$(mktemp -d "${RUNNER_TEMP:?}/hsc-pkg.XXXXXX")
+  export PKG_CACHE_PATH
+fi
 npm ci --ignore-scripts --no-audit --no-fund
 npm version "$RELEASE_VERSION" --no-git-tag-version --ignore-scripts --allow-same-version
 npm run build:distro

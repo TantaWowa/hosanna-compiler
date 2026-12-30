@@ -196,7 +196,8 @@ builds would need a separate private dispatcher.
 Studios with the additional `hosanna-linux-ci` label need Colima, the Docker
 CLI and Rosetta. Each Linux target runs in a disposable VM without host
 mounts. Set `HSC_LINUX_VM_ROOT` to a short, writable scratch directory on
-the runner to override the job's temporary directory. Both Linux and macOS
+the mounted Studio data volume. macOS builds create a private `pkg` cache
+in each job's temporary directory. Both Linux and macOS
 targets run the binary smoke test before packaging. Manual release jobs
 retain their GitHub-hosted targets and protected publishing environment.
 

@@ -98,11 +98,16 @@ test('CI builds and smokes each target using its own OS and architecture and upl
   assert.match(script, /platform=linux\/amd64/);
   assert.match(script, /platform=linux\/arm64/);
   assert.match(script, /git archive HEAD \| docker start/);
+  assert.match(binaries, /HSC_LINUX_VM_ROOT: \$\{\{ vars\.HSC_LINUX_VM_ROOT \}\}/);
+  assert.match(script, /cd -- "\$HSC_LINUX_VM_ROOT" && pwd -P/);
+  assert.match(script, /df -P "\$vm_root".*!= \/Volumes\/x/);
+  assert.doesNotMatch(script, /-w "\$vm_root"|HSC_LINUX_VM_ROOT:-/);
   assert.match(script, /mktemp -d "\$vm_root\/hsc\.XXXXXX"/);
   assert.match(script, /HOME="\$home" TMPDIR="\$home"/);
   assert.match(script, /--mount none/);
   assert.match(script, /--activate=false/);
   assert.match(script, /colima delete --force --data/);
+  assert.match(script, /PKG_CACHE_PATH=\$\(mktemp -d "\$\{RUNNER_TEMP:\?\}\/hsc-pkg\.XXXXXX"\)\s+export PKG_CACHE_PATH/);
   assert.match(script, /lipo -verify_arch x86_64/);
   assert.doesNotMatch(script, /--no-bytecode|--public-packages|--privileged|--volume|GITHUB_TOKEN/);
   assert.match(binaries, /path: \|\s+dist\/bin\/\$\{\{ matrix\.binary \}\}\s+dist\/bin\/THIRD_PARTY_NOTICES\.txt/);
