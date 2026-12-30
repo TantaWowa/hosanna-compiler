@@ -183,6 +183,12 @@ the current merge commit and both parents. Verified revisions use the Mac
 Studios for builds, regressions, benchmarks and package checks. Forks,
 outside collaborators and public copies use GitHub-hosted runners.
 
+Runner group access applies to the whole repository. A writer who can
+change workflows can request Studio labels directly. Keep the group
+private, restrict workflow changes to trusted maintainers and remove
+direct runner access before making the repository public. Public member
+builds would need a separate private dispatcher.
+
 Studios with the additional `hosanna-linux-ci` label need Colima, the Docker
 CLI and Rosetta. Each Linux target runs in a disposable VM without host
 mounts. Set `HSC_LINUX_VM_ROOT` to a short, writable scratch directory on
