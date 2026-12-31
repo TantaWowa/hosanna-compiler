@@ -1,4 +1,4 @@
-/* global require, __dirname, process, Buffer */
+/* global require, __dirname */
 /* eslint-disable @typescript-eslint/no-require-imports */
 'use strict';
 const assert = require('node:assert/strict');
@@ -6,19 +6,13 @@ const { test } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { spawnSync, execFileSync } = require('node:child_process');
-const { platforms, preparePackages, stableVersion, validateArtifacts } = require('./npm-distribution.cjs');
+const { execFileSync } = require('node:child_process');
+const { preparePackages, stableVersion, validateArtifacts } = require('./npm-distribution.cjs');
 
 function fixture(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'hsc-npm-contract-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const binaries = path.join(directory, 'binaries');
-  fs.mkdirSync(binaries);
-  for (const platform of platforms) {
-    fs.writeFileSync(path.join(binaries, `hscx-${platform.replace('darwin', 'macos')}`), Buffer.from(platform.startsWith('linux') ? '7f454c4600000000' : 'cffaedfe00000000', 'hex'));
-  }
-  fs.writeFileSync(path.join(binaries, 'THIRD_PARTY_NOTICES.txt'), 'Fixture notices\n');
-  return { version: '1.54.1', sourceSha: 'a'.repeat(40), binaries, output: path.join(directory, 'packages') };
+  return { version: '2.5.0', sourceSha: 'a'.repeat(40), output: path.join(directory, 'packages') };
 }
 
 test('keeps the root package unpublished and declares both component licenses', () => {
@@ -42,115 +36,51 @@ test('requires an immutable source revision before packing', t => {
   assert.equal(fs.existsSync(options.output), false);
 });
 
-test('packs the exact licenses, matching source link and reviewed files for every platform and launcher', t => {
-  const options = fixture(t);
-  // Neither a source file nor a credential dropped beside the binary is packed.
-  fs.writeFileSync(path.join(options.binaries, 'secret.key'), 'must-not-publish');
-  fs.writeFileSync(path.join(options.binaries, 'compiler.js'), 'private implementation');
-  const result = preparePackages(options);
-  assert.equal(result.packages.length, 5);
-  for (const entry of result.packages) {
-    const archive = path.join(options.output, entry.filename);
-    const packedFile = file => execFileSync('tar', ['-xOf', archive, `package/${file}`], { encoding: 'utf8' });
-    const listing = execFileSync('tar', ['-tzf', archive], { encoding: 'utf8' });
-    assert.doesNotMatch(listing, /secret|compiler\.js|\.map/);
-    assert.match(listing, /package\/LICENSE/);
-    const manifest = JSON.parse(packedFile('package.json'));
-    assert.equal(manifest.version, options.version);
-    assert.equal(manifest.license, entry.name === '@tantawowa/hsc' ? 'MPL-2.0' : '(MPL-2.0 AND 0BSD)');
-    for (const file of ['LICENSE', 'LICENSE-0BSD', 'LICENSING.md']) {
-      assert.equal(packedFile(file), fs.readFileSync(path.join(__dirname, '..', file), 'utf8'));
-    }
-    assert.match(packedFile('LICENSE'), /^Mozilla Public License Version 2.0/);
-    assert.match(packedFile('LICENSE-0BSD'), /Permission to use, copy, modify/);
-    const readme = packedFile('README.md');
-    assert.match(readme, /MPL-2.0/);
-    assert.match(readme, /0BSD/);
-    assert.ok(readme.includes(`https://github.com/TantaWowa/hosanna-compiler/tree/${options.sourceSha}`));
-    assert.doesNotMatch(readme, /proprietary|Hosanna Compiler Binary License/);
-    assert.equal(packedFile('THIRD_PARTY_NOTICES.txt'), 'Fixture notices\n');
-    assert.equal(manifest.scripts, undefined);
-    if (entry.name === '@tantawowa/hsc') {
-      assert.match(packedFile('bin/hsc.cjs'), /SPDX-License-Identifier: MPL-2.0/);
-      assert.equal(Object.keys(manifest.optionalDependencies).length, 4);
-      assert.deepEqual([...new Set(Object.values(manifest.optionalDependencies))], [options.version]);
-    } else {
-      assert.equal(manifest.cpu.length, 1);
-      assert.equal(manifest.os.length, 1);
-    }
+test('rejects non-release versions', () => {
+  for (const version of ['next', '01.2.3', '2.5.0-rc.1', '2.0', '../file']) {
+    assert.throws(() => stableVersion(version), /exact stable/);
   }
-  assert.equal(validateArtifacts(options.output, options.version).packages.length, 5);
-  fs.appendFileSync(path.join(options.output, result.packages[0].filename), 'tamper');
-  assert.throws(() => validateArtifacts(options.output, options.version), /integrity mismatch/);
 });
 
-test('rejects missing binaries and JavaScript disguised as an executable before packing', t => {
+test('packs only the portable CLI, its runtime modules, source reference and notices', t => {
   const options = fixture(t);
-  fs.writeFileSync(path.join(options.binaries, 'hscx-macos-arm64'), '#!/usr/bin/env node\nprivate code');
-  assert.throws(() => preparePackages(options), /native executable/);
-  assert.equal(fs.existsSync(options.output), false);
-  for (const version of ['latest', '../other', '1.2.3-next', '01.2.3', '']) assert.throws(() => stableVersion(version), /stable version/);
-});
-
-test('launcher forwards arguments and exit code and explains missing optional packages', t => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'hsc-launcher-'));
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(directory, 'bin'));
-  fs.copyFileSync(path.join(__dirname, '../distribution/npm/hsc.cjs'), path.join(directory, 'bin/hsc.cjs'));
-  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ version: '1.54.1' }));
-  const run = (...args) => spawnSync(process.execPath, [path.join(directory, 'bin/hsc.cjs'), ...args], { encoding: 'utf8' });
-  const absent = run('--help');
-  assert.equal(absent.status, 1);
-  assert.match(absent.stderr, /npm install --include=optional/);
-  const platformDirectory = path.join(directory, `node_modules/@tantawowa/hsc-${process.platform}-${process.arch}`);
-  fs.mkdirSync(path.join(platformDirectory, 'bin'), { recursive: true });
-  fs.writeFileSync(path.join(platformDirectory, 'package.json'), JSON.stringify({ version: '1.54.1' }));
-  fs.writeFileSync(path.join(platformDirectory, 'bin/hsc'), '#!/bin/sh\nprintf "%s\\n" "$@"\nexit 7\n', { mode: 0o755 });
-  const executed = run('--project', 'path with spaces/config.json');
-  assert.equal(executed.status, 7);
-  assert.equal(executed.stdout, '--project\npath with spaces/config.json\n');
-  fs.writeFileSync(path.join(platformDirectory, 'package.json'), JSON.stringify({ version: '1.54.0' }));
-  assert.match(run('--help').stderr, /Expected 1.54.1, found 1.54.0/);
-});
-
-test('private builds ship only the binary license, source terms, notices and approved executable or launcher', t => {
-  const options = { ...fixture(t), visibility: 'private' };
-  fs.writeFileSync(path.join(options.binaries, 'other.js'), 'not part of the package');
-  const { packages } = preparePackages(options);
-  const root = path.join(__dirname, '..');
-  const read = file => fs.readFileSync(path.join(root, file), 'utf8');
-  assert.equal(packages.length, 5);
-  for (const { name, filename } of packages) {
-    const archive = path.join(options.output, filename);
-    const packed = file => execFileSync('tar', ['-xOf', archive, `package/${file}`], { encoding: 'utf8' });
-    const list = execFileSync('tar', ['-tzf', archive], { encoding: 'utf8' }).trim().split('\n');
-    assert.deepEqual(list.sort(), [
-      'LICENSE', 'LICENSE-0BSD', 'README.md', 'THIRD_PARTY_NOTICES.txt', 'package.json',
-      'source-licenses/LICENSE', 'source-licenses/LICENSE-0BSD', 'source-licenses/LICENSING.md',
-      name === '@tantawowa/hsc' ? 'bin/hsc.cjs' : 'bin/hsc',
-    ].map(file => `package/${file}`).sort());
-    const manifest = JSON.parse(packed('package.json'));
-    if (name === '@tantawowa/hsc') assert.doesNotMatch(packed('bin/hsc.cjs'), /SPDX-License-Identifier: MPL-2.0/);
-    assert.equal(manifest.license, 'SEE LICENSE IN LICENSE');
-    assert.equal(manifest.name, name);
-    assert.equal(manifest.version, options.version);
-    assert.equal(manifest.scripts, undefined);
-    assert.equal(packed('LICENSE'), read('distribution/npm/private/LICENSE'));
-    assert.match(packed('LICENSE'), /^Hosanna Compiler Binary License/);
-    assert.equal(packed('LICENSE-0BSD'), read('LICENSE-0BSD'));
-    for (const file of ['LICENSE', 'LICENSE-0BSD', 'LICENSING.md']) assert.equal(packed(`source-licenses/${file}`), read(file));
-    assert.equal(packed('THIRD_PARTY_NOTICES.txt'), 'Fixture notices\n');
-    const readme = packed('README.md');
-    assert.ok(readme.includes(`https://github.com/TantaWowa/hosanna-compiler/tree/${options.sourceSha}`));
-    assert.ok(readme.includes(`@tantawowa/hsc@${options.version}`));
-    assert.match(readme, /Repository access is required/);
+  execFileSync('npm', ['run', 'build:distro'], { cwd: path.resolve(__dirname, '..') });
+  const receipt = preparePackages(options);
+  assert.equal(receipt.packages.length, 1);
+  assert.deepEqual(validateArtifacts(options.output, options.version, options), receipt);
+  const [entry] = receipt.packages;
+  assert.equal(entry.name, '@tantawowa/hsc');
+  const archive = path.join(options.output, entry.filename);
+  const list = execFileSync('tar', ['-tzf', archive], { encoding: 'utf8' }).trim().split('\n');
+  const read = file => execFileSync('tar', ['-xOzf', archive, 'package/' + file], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
+  const manifest = JSON.parse(read('package.json'));
+  assert.equal(manifest.name, entry.name);
+  assert.equal(manifest.version, options.version);
+  assert.equal(manifest.license, '(MPL-2.0 AND 0BSD)');
+  assert.deepEqual(manifest.bin, { hsc: 'bin/hsc.cjs' });
+  for (const property of ['scripts', 'devDependencies', 'optionalDependencies', 'os', 'cpu', 'libc', 'private']) {
+    assert.equal(manifest[property], undefined, property);
   }
-  const verify = overrides => validateArtifacts(options.output, options.version, { ...options, ...overrides });
-  assert.equal(verify({}).sourceSha, options.sourceSha);
-  assert.throws(() => verify({ visibility: 'public' }), /visibility/);
-  assert.throws(() => verify({ sourceSha: 'b'.repeat(40) }), /revision/);
-});
-
-test('unrecognised visibility never selects binary terms', t => {
-  assert.throws(() => preparePackages({ ...fixture(t), visibility: 'internal' }), /visibility/);
+  const lock = require('../package-lock.json');
+  for (const [name, version] of Object.entries(manifest.dependencies)) {
+    assert.equal(version, lock.packages['node_modules/' + name].version);
+  }
+  assert.ok(manifest.dependencies.typescript);
+  assert.equal(manifest.dependencies.pkg, undefined);
+  assert.match(read('bin/hsc.cjs'), /SPDX-License-Identifier: MPL-2.0/);
+  assert.match(read('bin/hsc.cjs'), /require\('\.\.\/dist\/cli\.js'\)/);
+  assert.match(read('dist/cli.js'), /ProgramBuilder/);
+  assert.match(read('dist/build-flags.js'), /package\.json/);
+  assert.match(read('dist/embedded-brs-files-map.js'), /hs_bridge_core\.brs/);
+  assert.doesNotMatch(read('dist/embedded-brs-files-map.js'), /hs_core_brs_tests/);
+  assert.doesNotMatch(list.join('\n'), /node_modules|hscx-|\.map\b|\/tests?\/|\/benchmarks\/|\.ts\b|\.node\b|pkg\.config/);
+  for (const file of ['LICENSE', 'LICENSE-0BSD', 'LICENSING.md']) {
+    assert.equal(read(file), fs.readFileSync(path.join(__dirname, '..', file), 'utf8'));
+  }
+  assert.match(read('THIRD_PARTY_NOTICES.txt'), /Microsoft/);
+  assert.ok(read('README.md').includes('https://github.com/TantaWowa/hosanna-compiler/tree/' + options.sourceSha));
+  assert.throws(() => preparePackages(options), /must be empty/);
+  assert.throws(() => validateArtifacts(options.output, options.version, { sourceSha: 'b'.repeat(40) }), /revision/);
+  fs.appendFileSync(archive, 'changed');
+  assert.throws(() => validateArtifacts(options.output, options.version), /integrity/);
 });

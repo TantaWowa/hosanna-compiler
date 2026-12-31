@@ -7,12 +7,12 @@ const env = {
   GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'TantaWowa/hosanna-compiler',
   GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main', RUNNER_ENVIRONMENT: 'github-hosted',
   GITHUB_WORKFLOW_REF: 'TantaWowa/hosanna-compiler/.github/workflows/npm-release.yml@refs/heads/main',
-  GITHUB_SHA: 'a'.repeat(40), RELEASE_SOURCE_SHA: 'a'.repeat(40), RELEASE_VISIBILITY: 'private',
+  GITHUB_SHA: 'a'.repeat(40), RELEASE_SOURCE_SHA: 'a'.repeat(40), RELEASE_VISIBILITY: 'public',
   ACTIONS_ID_TOKEN_REQUEST_URL: 'https://example.actions.githubusercontent.com/id?foo=bar',
   ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'secret-request',
 };
 
-test('checks all five package identities without persisting or printing any credentials', async () => {
+test('checks only the portable package identity without persisting or printing any credentials', async () => {
   const logs = [];
   const packages = [];
   await verifyTrust({
@@ -33,7 +33,8 @@ test('checks all five package identities without persisting or printing any cred
     },
   });
   assert.deepEqual(packages, distribution.packageNames);
-  assert.equal(logs.length, 5);
+  assert.deepEqual(packages, ['@tantawowa/hsc']);
+  assert.equal(logs.length, 1);
   assert.doesNotMatch(logs.join('\n'), /secret/);
 });
 
@@ -49,23 +50,19 @@ test('rejects untrusted workflow contexts and token endpoints before making requ
   assert.equal(count, 0);
 });
 
-test('reports every missing publisher, rejects malformed success and never logs response details', async () => {
-  let calls = 0;
-  await assert.rejects(verifyTrust({
-    env, log: () => assert.fail('No exchange succeeded'),
-    fetchImpl: async (_, { method }) => {
-      if (method === 'GET') return { status: 200, json: async () => ({ value: 'secret' }) };
-      calls++;
-      if (calls === 1) throw new Error('secret network address');
-      if (calls === 2) return { status: 201, json: async () => ({ value: 'secret' }) };
-      return { status: 404, json: async () => ({ message: 'secret failure' }) };
-    },
-  }), error => {
-    assert.doesNotMatch(error.message, /secret/);
-    assert.match(error.message, /HTTP 404/);
-    assert.match(error.message, /Missing npm exchange token/);
-    assert.equal(error.message.split('\n').length, 5);
-    return true;
-  });
-  assert.equal(calls, 5);
+test('rejects missing publishers, malformed exchanges and network errors without logging credentials', async () => {
+  for (const [exchange, message] of [
+    [() => { throw new Error('secret network address'); }, /failed/],
+    [() => ({ status: 201, json: async () => ({ value: 'secret' }) }), /Missing npm exchange token/],
+    [() => ({ status: 404, json: async () => ({ message: 'secret failure' }) }), /HTTP 404/],
+  ]) {
+    await assert.rejects(verifyTrust({
+      env, log: () => assert.fail('No exchange succeeded'),
+      fetchImpl: async (_, { method }) => method === 'GET' ? { status: 200, json: async () => ({ value: 'secret' }) } : exchange(),
+    }), error => {
+      assert.doesNotMatch(error.message, /secret/);
+      assert.match(error.message, message);
+      return true;
+    });
+  }
 });

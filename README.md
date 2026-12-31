@@ -25,7 +25,7 @@ A separate comparison checked **8,142 projects** against reviewed expectations.
 
 ## Install the compiler
 
-Install the native compiler and commit the manifest and lockfile together.
+Use Node.js 24.17 or later in the 24.x series. Install the compiler and commit the manifest and lockfile together.
 Use your project's Roku config for the first clean build. If you use
 [code libraries](#code-libraries-and-callbacks), rebuild them and the host
 with the same compiler. HSC 2.4.0 introduced core ABI 2 for method receivers.
@@ -34,14 +34,14 @@ HSC 2.4.2 adds helpers for converting numbers and strings to text.
 Use the matching `hs_bridge_core.brs`.
 
 ```sh
-npm install --save-dev --save-exact --include=optional @tantawowa/hsc@2.4.2
+npm install --save-dev --save-exact @tantawowa/hsc@2.5.0
 npm exec -- hsc --version
 npm exec -- hsc --project hsconfig.json --clearCache
 ```
 
-The launcher selects a native executable for macOS or glibc Linux on x64 or
-ARM64. All four targets compile for Roku. HSC 2.4.2 ships under the Hosanna
-Compiler Binary License and requires no key. See the
+The same package runs on every supported Node.js host. It includes readable
+JavaScript compiled from TypeScript, a small launcher and the embedded Roku
+runtime. No platform package or license key is needed. See the
 [installation instructions](distribution/scripts/INSTALL-INSTRUCTIONS.md).
 
 ## Build from source
@@ -60,9 +60,9 @@ After source changes, run `npm run build`; the linked `hsc` uses the new build.
 To use it in a consumer project, run `npm link hosanna-transpiler --no-save`
 there, then invoke `hsc` in npm scripts or `npm exec -- hsc --project hsconfig.json`.
 
-Keep the root source package `private: true`. Public distribution uses only the
-npm launcher and native `pkg` executables. See [compiler package distribution](RELEASE.md)
-and the [native npm release process](release-process.md).
+Keep the root source package `private: true`. The release workflow stages
+a single portable CLI package. See [compiler package distribution](RELEASE.md)
+and the [npm release process](release-process.md).
 
 ## BrightScript emission
 
@@ -167,12 +167,38 @@ Run `npm run lint`, `npm run type-check`, `npm run build`, and
 
 CI runs on ready pull requests targeting `main`. Drafts, PRs targeting other
 branches and pushes to `main` skip the suite. Marking a draft ready or
-retargeting a ready PR to `main` starts CI. The self-hosted Mac Studios run
-all three batches of `npm test` in parallel regardless of label, including
-`ci:full` and `ci:fast`. Merging requires both `build` and `Full regression`
-from GitHub Actions. Every batch must pass.
+retargeting a ready PR to `main` starts CI. All three batches of `npm test`
+run in parallel regardless of label, including `ci:full` and `ci:fast`.
+Merging requires both `build` and `Full regression` from GitHub Actions.
+Every batch must pass.
 
-Editing the PR title or description leaves the original jobs running.
+For private, same-repository PRs, the [runner check](.github/workflows/studio-route.yml)
+loads the policy from the base commit. The PR author, event sender, latest
+branch pusher and rerun requester each need current write access and
+organization membership. The only exception to membership is the
+`ops316` automation account with GitHub ID `359271984`. Both its login and
+ID must match. The check also verifies the current merge commit and both
+parents before using the Mac Studios for builds, regressions, benchmarks
+and package checks. Forks, other outside collaborators and public copies
+use GitHub-hosted runners.
+
+Set the repository variable `STUDIO_CANDIDATE_IDS` to a JSON array of
+account IDs including `359271984`, members with hidden affiliations and
+members who push to teammates' PRs. This lets those accounts reach the
+check. Each account still has to pass the live permission checks.
+
+Runner group access applies to the whole repository. A writer who can
+change workflows can request Studio labels directly. Keep the group
+private, restrict workflow changes to trusted maintainers and remove
+direct runner access before making the repository public. Public member
+builds would need a separate private dispatcher.
+
+Public CI uses standard GitHub-hosted runners for all contributors. The
+public repository has no direct access to self-hosted runners. Only a
+protected manual release on public `main` can publish the npm package.
+
+Editing a same-repository PR title or description leaves the original jobs
+running. Fork edits run the hosted checks again.
 GitHub evaluates only the latest run of each required workflow, so lightweight
 checks wait for the original build and all regression shards on the same PR
 and commit. Missing or unsuccessful results block merging.

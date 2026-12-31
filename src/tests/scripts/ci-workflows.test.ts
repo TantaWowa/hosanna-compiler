@@ -8,8 +8,9 @@ function workflow(name: string) {
 }
 
 const textEdit = "github.event.action == 'edited' && !github.event.changes.base";
-const readyPr = "!github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base)";
-const verifyEdit = `!github.event.pull_request.draft && ${textEdit}`;
+const sameSourceEdit = `${textEdit} && github.event.pull_request.head.repo.id == github.event.repository.id`;
+const readyPr = "!github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base || github.event.pull_request.head.repo.id != github.event.repository.id)";
+const verifyEdit = `!github.event.pull_request.draft && ${sameSourceEdit}`;
 
 it.each(['ci.yml', 'regression.yml'])('%s isolates required checks from label and standalone events', name => {
   const triggers = workflow(name).split('\non:\n')[1].split(/\n\S/)[0];
@@ -23,13 +24,13 @@ it.each(['ci.yml', 'regression.yml'])('%s isolates required checks from label an
 
 it.each(['ci.yml', 'regression.yml', 'npm-release.yml'])('%s keeps text edits out of the active concurrency group', name => {
   const group = workflow(name).split('\n').find(line => line.startsWith('  group: '));
-  expect(group).toContain(`${textEdit} && '-metadata' || ''`);
+  expect(group).toContain(`${name === 'npm-release.yml' ? textEdit : sameSourceEdit} && '-metadata' || ''`);
 });
 
 it.each([['ci.yml', 'build'], ['regression.yml', 'Full regression']])('%s verifies the original check on text edits', (file, check) => {
   const source = workflow(file);
-  expect(source).toContain(`run-name: "\${{ ${textEdit} && 'Verify' || 'Check' }} PR #\${{ github.event.number }}"`);
-  expect(source).toContain(`if: \${{ ${verifyEdit} }}`);
+  expect(source).toContain(`run-name: "\${{ ${sameSourceEdit} && 'Verify' || 'Check' }} PR #\${{ github.event.number }}"`);
+  expect(source).toContain(`if: \${{ !cancelled() && ${verifyEdit} }}`);
   expect(source).toContain(`name: \${{ ${verifyEdit} && '${check}' || 'Skipped verification' }}`);
   expect(source).toContain(`run: node scripts/verify-pr-check.mjs ${file}`);
   expect(source).toContain('actions: read');
@@ -39,12 +40,13 @@ it.each([['ci.yml', 'build'], ['regression.yml', 'Full regression']])('%s verifi
 it('reserves the compiler and all regression shards for real validation', () => {
   const build = workflow('ci.yml');
   const regression = workflow('regression.yml');
-  expect(build).toContain(`if: \${{ ${readyPr} }}`);
+  expect(build).toContain(`if: \${{ !cancelled() && ${readyPr} }}`);
   expect(build).toContain(`name: \${{ ${readyPr} && 'build' || 'Skipped build' }}`);
-  expect(regression).toContain(`if: \${{ ${readyPr} }}`);
+  expect(regression).toContain(`if: \${{ !cancelled() && needs.route.result != 'failure' && ${readyPr} }}`);
   expect(regression).toContain(`if: always() && ${readyPr}`);
   expect(regression).toContain(`name: \${{ ${readyPr} && 'Full regression' || 'Skipped regression' }}`);
   expect(regression).toContain('test "${{ needs.shard.result }}" = success');
+  expect(regression).toContain("--maxWorkers=${{ runner.environment == 'self-hosted' && 8 || 2 }}");
 });
 
 const repo = { id: 10, full_name: 'example/compiler' };
@@ -136,9 +138,10 @@ it('blocks the check when the Actions API is unavailable', async () => {
 
 it('still prepares distributions for manual runs and ready PRs retargeted to main', () => {
   const distribution = workflow('npm-release.yml');
-  expect(distribution).toContain(`if: github.event_name != 'pull_request' || (${readyPr})`);
+  const packagePr = "!github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base)";
+  expect(distribution).toContain(`!cancelled() && needs.route.result != 'failure' && (github.event_name != 'pull_request' ||\n      (${packagePr}))`);
   expect(distribution).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
-  for (const job of ['prepare', 'validate', 'packages']) {
+  for (const job of ['prepare', 'packages']) {
     expect(distribution).toContain(`name: \${{ ${textEdit} && 'Skipped ${job}' || '${job}' }}`);
   }
 });

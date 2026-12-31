@@ -4,18 +4,20 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-const binary = resolve(process.argv[2] || '');
+const archive = resolve(process.argv[2] || '');
 const version = process.argv[3];
-assert.ok(process.argv[2] && version, 'Usage: node scripts/smoke-npm-binary.mjs <binary> <version>');
+assert.ok(process.argv[2] && version, 'Usage: node scripts/smoke-npm-package.mjs <archive> <version>');
 const directory = mkdtempSync(join(tmpdir(), 'hsc-npm-smoke-'));
+const binary = join(directory, 'node_modules/@tantawowa/hsc/bin/hsc.cjs');
 const env = { ...process.env };
+delete env.NODE_PATH;
 delete env.HSC_LICENSE_KEY;
 delete env.KEYGEN_ADMIN_TOKEN;
 delete env.KEYGEN_ACCOUNT_ID;
 delete env.KEYGEN_PRODUCT_ID;
 
 function run(args) {
-  const result = spawnSync(binary, args, { cwd: directory, env, encoding: 'utf8', timeout: 120000 });
+  const result = spawnSync(process.execPath, [binary, ...args], { cwd: directory, env, encoding: 'utf8', timeout: 120000 });
   assert.ifError(result.error);
   assert.equal(result.status, 0, `${binary} ${args.join(' ')} failed:\n${result.stdout}\n${result.stderr}`);
   return `${result.stdout}\n${result.stderr}`;
@@ -41,13 +43,18 @@ function verifyCompilation(outDir, tsConfig) {
   }));
   run(['--project', 'hsconfig.json']);
   const output = brightScriptFiles(join(directory, outDir)).map(filename => readFileSync(filename, 'utf8')).join('\n');
-  assert.match(output, /compilerSmoke/i, 'Packaged executable must emit the synthetic function as BrightScript.');
-  assert.match(output, /\+\s*1/, 'Packaged executable must retain the synthetic function behavior.');
+  assert.match(output, /compilerSmoke/i, 'Installed CLI must emit the synthetic function as BrightScript.');
+  assert.match(output, /\+\s*1/, 'Installed CLI must retain the synthetic function behavior.');
 }
 
 try {
-  assert.ok(run(['--version']).includes(version), 'Packaged executable must report its package version.');
-  assert.ok(run(['--help']).includes('--project'), 'Packaged executable must expose the compiler CLI.');
+  writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: 'hsc-consumer', private: true }));
+  const installation = spawnSync('npm', ['install', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund', archive],
+    { cwd: directory, env, encoding: 'utf8', timeout: 180000 });
+  assert.ifError(installation.error);
+  assert.equal(installation.status, 0, installation.stderr);
+  assert.ok(run(['--version']).includes(version), 'Installed CLI must report its package version.');
+  assert.ok(run(['--help']).includes('--project'), 'Installed CLI must expose the compiler CLI.');
   mkdirSync(join(directory, 'src'));
   writeFileSync(join(directory, 'src/main.ts'), 'export function compilerSmoke(value: number): number { return value + 1; }\n');
   verifyCompilation('out');

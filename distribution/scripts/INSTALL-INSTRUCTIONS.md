@@ -1,26 +1,20 @@
 # Install the Hosanna compiler
 
-## Published native release
+## Portable compiler
 
-Install 2.4.2 and save the version exactly.
+Use Node.js 24.17 or later in the 24.x series. Install the package and
+commit the manifest and lockfile together.
 
 ```sh
-npm install --save-dev --save-exact --include=optional @tantawowa/hsc@2.4.2
+npm install --save-dev --save-exact @tantawowa/hsc@2.5.0
 npm exec -- hsc --version
 npm exec -- hsc --project hsconfig.json --clearCache
 ```
 
-The package selects the `pkg` executable matching the host OS and CPU. Supported hosts
-are macOS and Linux with glibc, on x64 or ARM64. Keep optional dependencies enabled
-because the executable is supplied through a platform package. Commit the
-package lock to keep the compiler version consistent in development and CI.
-
-HSC 2.4.2 runs locally without a license key. The npm packages include the
-Hosanna Compiler Binary License in `LICENSE`, the runtime terms in
-`LICENSE-0BSD` and third-party notices. The package README identifies the
-[matching source revision](https://github.com/TantaWowa/hosanna-compiler/tree/e4315095007546d2c7722f2a0d42ff1926d79474).
-Viewing the source requires repository access. The [source licensing guide](../../LICENSING.md)
-explains which generated fragments use 0BSD.
+The same compiled JavaScript runs across operating systems and CPUs.
+The package includes its MPL-2.0 compiler license, 0BSD runtime license,
+third-party notices and a link to its exact source revision. See the
+[source licensing guide](../../LICENSING.md) for generated code.
 
 Rebuild the host app and its [code libraries](../../README.md#code-libraries-and-callbacks)
 together. Generated code that uses explicit receivers or registered method
@@ -41,5 +35,5 @@ Use the project's local installation in automated builds.
 ## Build from source
 
 Follow [compiler package distribution](../../RELEASE.md) to build and link
-a local checkout. See the [native release process](../../release-process.md)
+a local checkout. See the [release process](../../release-process.md)
 for npm publication details.

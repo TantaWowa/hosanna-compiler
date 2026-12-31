@@ -1,5 +1,5 @@
 name: Compiler regression
-run-name: "${{ github.event.action == 'edited' && !github.event.changes.base && 'Verify' || 'Check' }} PR #${{ github.event.number }}"
+run-name: "${{ github.event.action == 'edited' && !github.event.changes.base && github.event.pull_request.head.repo.id == github.event.repository.id && 'Verify' || 'Check' }} PR #${{ github.event.number }}"
 
 on:
   pull_request:
@@ -10,32 +10,46 @@ permissions:
   contents: read
 
 concurrency:
-  group: regression-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && !github.event.changes.base && '-metadata' || '' }}
+  group: regression-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && !github.event.changes.base && github.event.pull_request.head.repo.id == github.event.repository.id && '-metadata' || '' }}
   cancel-in-progress: true
 
 jobs:
+  route:
+    if: ${{ !cancelled() && github.event.repository.private && github.event.pull_request.head.repo.id == github.event.repository.id && !github.event.pull_request.draft }}
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/studio-route.yml
+
   verify:
-    name: ${{ !github.event.pull_request.draft && github.event.action == 'edited' && !github.event.changes.base && 'Full regression' || 'Skipped verification' }}
-    if: ${{ !github.event.pull_request.draft && github.event.action == 'edited' && !github.event.changes.base }}
-    runs-on: ubuntu-latest
+    needs: route
+    name: ${{ !github.event.pull_request.draft && github.event.action == 'edited' && !github.event.changes.base && github.event.pull_request.head.repo.id == github.event.repository.id && 'Full regression' || 'Skipped verification' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && github.event.action == 'edited' && !github.event.changes.base && github.event.pull_request.head.repo.id == github.event.repository.id }}
+    runs-on: ${{ github.event.repository.private && (needs.route.result == 'failure' || needs.route.outputs.trusted == 'true') && fromJSON('["self-hosted","mac-studio","hosanna-member-ci"]') || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
       actions: read
       contents: read
     steps:
+      - name: Stop on a failed Studio authorization check
+        if: needs.route.result == 'failure'
+        run: exit 1
+      - name: Restore full checkouts on reused Studios
+        if: runner.environment == 'self-hosted'
+        run: if [ -d .git ]; then git config --local core.sparseCheckout false; fi
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
-          sparse-checkout: scripts/verify-pr-check.mjs
-          sparse-checkout-cone-mode: false
       - run: node scripts/verify-pr-check.mjs regression.yml
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
   shard:
+    needs: route
     name: Regression shard ${{ matrix.batch }}
-    if: ${{ !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base) }}
-    runs-on: [self-hosted, mac-studio, hosanna-member-ci]
+    if: ${{ !cancelled() && needs.route.result != 'failure' && !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base || github.event.pull_request.head.repo.id != github.event.repository.id) }}
+    runs-on: ${{ github.event.repository.private && needs.route.outputs.trusted == 'true' && fromJSON('["self-hosted","mac-studio","hosanna-member-ci"]') || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -48,21 +62,28 @@ jobs:
           for key in TMPDIR TMP TEMP BRS_TEST_TMP_FOLDER; do
             printf '%s=%s\n' "$key" "$RUNNER_TEMP"
           done >> "$GITHUB_ENV"
+      - name: Restore full checkouts on reused Studios
+        if: runner.environment == 'self-hosted'
+        run: if [ -d .git ]; then git config --local core.sparseCheckout false; fi
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+      - name: Install native test dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libcairo2-dev libjpeg-dev libpango1.0-dev libgif-dev librsvg2-dev libpixman-1-dev
+
       - run: npm ci --no-audit --no-fund --prefer-offline
       - name: Run regression tests
-        run: npm run test:batch${{ matrix.batch }} -- --minWorkers=1 --maxWorkers=8
+        run: npm run test:batch${{ matrix.batch }} -- --minWorkers=1 --maxWorkers=${{ runner.environment == 'self-hosted' && 8 || 2 }}
 
   regression:
-    name: ${{ !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base) && 'Full regression' || 'Skipped regression' }}
-    needs: shard
-    if: always() && !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base)
-    runs-on: [self-hosted, mac-studio, hosanna-member-ci]
+    name: ${{ !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base || github.event.pull_request.head.repo.id != github.event.repository.id) && 'Full regression' || 'Skipped regression' }}
+    needs: [route, shard]
+    if: always() && !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base || github.event.pull_request.head.repo.id != github.event.repository.id)
+    runs-on: ${{ github.event.repository.private && (needs.route.result == 'failure' || needs.route.outputs.trusted == 'true') && fromJSON('["self-hosted","mac-studio","hosanna-member-ci"]') || 'ubuntu-latest' }}
     steps:
       - name: Require every shard to pass
         run: test "${{ needs.shard.result }}" = success
